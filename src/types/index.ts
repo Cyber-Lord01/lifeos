@@ -128,6 +128,11 @@ export interface SubscriptionService {
   monthlyCost: number;
   iconType: 'audio' | 'movie' | 'bot' | 'cloud';
   tone: 'neutral' | 'coral' | 'lavender';
+  isActive?: boolean;
+  cycleInterval?: 'monthly' | 'yearly';
+  billingPeriodCost?: number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export type CompanionInsightFrequency =

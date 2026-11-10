@@ -20,15 +20,25 @@ export const FinancialOverviewCard: React.FC = () => {
 
   const [showPayConfirmModal, setShowPayConfirmModal] = useState(false);
 
-  const spendPercentage =
+  const remainingBudget = Number((budgetLimit - currentSpending).toFixed(2));
+  const isOverBudget = remainingBudget < 0 || (budgetLimit === 0 && currentSpending > 0);
+  const budgetPercentage =
     budgetLimit > 0
-      ? Math.min(Math.round((currentSpending / budgetLimit) * 100), 100)
+      ? Math.round((currentSpending / budgetLimit) * 100)
       : currentSpending > 0
       ? 100
       : 0;
-  const remainingAmount = Math.max(budgetLimit - currentSpending, 0);
+  const progressBarPercent = Math.min(100, Math.max(0, budgetPercentage));
 
-  const primaryBill = bills.find((b) => b.id === 'b-1') || bills[0];
+  // Dynamically select the next upcoming bill:
+  // 1. Unpaid bill due tomorrow
+  // 2. Any unpaid bill
+  // 3. Fallback to first bill (shows paid state if all are paid)
+  const unpaidBills = bills.filter((b) => !b.isPaid);
+  const primaryBill =
+    unpaidBills.find((b) => b.isDueTomorrow) ||
+    unpaidBills[0] ||
+    bills[0];
 
   const handleConfirmPayment = () => {
     if (primaryBill) {
@@ -68,19 +78,23 @@ export const FinancialOverviewCard: React.FC = () => {
                 of {formatCurrency(budgetLimit, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} limit
               </Text>
             </View>
-            <Text style={styles.percentUsedText}>{spendPercentage}% used</Text>
+            <Text style={[styles.percentUsedText, isOverBudget && styles.percentUsedTextOver]}>
+              {budgetPercentage}% used
+            </Text>
           </View>
 
           <ProgressBar
-            progress={spendPercentage}
+            progress={progressBarPercent}
             height={10}
-            color={Colors.primary}
+            color={isOverBudget ? Colors.error : Colors.primary}
             trackColor={Colors.surfaceContainerHigh}
           />
 
           <View style={styles.remainingRow}>
-            <Text style={styles.remainingText}>
-              {formatCurrency(remainingAmount)} remaining
+            <Text style={[styles.remainingText, isOverBudget && styles.remainingTextOver]}>
+              {remainingBudget >= 0
+                ? `${formatCurrency(remainingBudget)} remaining`
+                : `${formatCurrency(Math.abs(remainingBudget))} over budget`}
             </Text>
             <Text style={styles.daysLeftText}>7 days left in cycle</Text>
           </View>
@@ -254,6 +268,9 @@ const styles = StyleSheet.create({
     color: Colors.secondary,
     letterSpacing: 0.3,
   },
+  percentUsedTextOver: {
+    color: Colors.error,
+  },
   remainingRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -265,6 +282,9 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 14,
     color: Colors.onSurfaceVariant,
+  },
+  remainingTextOver: {
+    color: Colors.error,
   },
   daysLeftText: {
     fontFamily: Fonts.medium,

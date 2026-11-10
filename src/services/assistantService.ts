@@ -6,7 +6,7 @@ import {
   ChatMessage,
   BentoAction,
 } from '../types';
-import { formatCurrency } from '../utils/financeUtils';
+import { formatCurrency, calculateSubscriptionsSummary } from '../utils/financeUtils';
 
 export type AssistantIntent =
   | 'organize_week'
@@ -182,7 +182,7 @@ export function generateAssistantResponse(
   const intent = recognizeAssistantIntent(rawQuery);
   const unpaidBills = snapshot.bills.filter((b) => !b.isPaid);
   const primaryUnpaidBill =
-    unpaidBills.find((b) => b.id === 'b-1') || unpaidBills[0];
+    unpaidBills.find((b) => b.isDueTomorrow) || unpaidBills[0];
   const pendingPriorityTasks = snapshot.priorityTasks.filter((t) => !t.completed);
   const nextPendingTask =
     pendingPriorityTasks[0] || snapshot.tasks.find((t) => !t.completed);
@@ -333,13 +333,15 @@ export function generateAssistantResponse(
     }
 
     case 'review_subscriptions': {
+      const subSummary = calculateSubscriptionsSummary(snapshot.subscriptions);
       const subList = snapshot.subscriptions
+        .filter((s) => s.isActive !== false)
         .map((s) => `${s.name} (${s.priceLabel})`)
         .join(', ');
       return {
         id: `msg-${Date.now()}`,
         sender: 'assistant',
-        text: `You have 8 active subscriptions totaling $342/mo. Key recurring services this cycle include ${subList}, plus Figma Professional ($45.00) and Equinox Membership ($195.00).`,
+        text: `You have ${subSummary.activeCount} active subscriptions totaling ${subSummary.formattedMonthlyCost}/mo.${subList ? ` Key recurring services include ${subList}.` : ''}`,
         syncedBadgeText: 'Active Subscriptions Audited',
         timestamp,
       };

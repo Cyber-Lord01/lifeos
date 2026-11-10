@@ -34,8 +34,11 @@ export default function CopilotModal() {
   } = useLifeOS();
 
   const firstName = user.name.split(' ')[0] || 'Alex';
+  const unpaidBills = bills.filter((b) => !b.isPaid);
   const primaryUtilityBill =
-    bills.find((b) => b.id === 'b-1') || bills[0];
+    unpaidBills.find((b) => b.isDueTomorrow) ||
+    unpaidBills[0] ||
+    bills[0];
 
   const handleBack = () => {
     if (router.canGoBack()) {

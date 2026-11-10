@@ -1,22 +1,28 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import {
   Tag,
   AudioLines,
   Film,
   Bot,
   Cloud,
+  Plus,
 } from 'lucide-react-native';
 import { Colors, Fonts as FontFamily } from '../../constants/theme';
 import { SubscriptionService } from '../../types';
+import { calculateSubscriptionsSummary } from '../../utils/financeUtils';
 
 interface SubscriptionsRibbonSectionProps {
   subscriptions: SubscriptionService[];
+  onSelectSubscription?: (sub: SubscriptionService) => void;
+  onAddSubscriptionPress?: () => void;
 }
 
 export const SubscriptionsRibbonSection: React.FC<
   SubscriptionsRibbonSectionProps
-> = ({ subscriptions }) => {
+> = ({ subscriptions, onSelectSubscription, onAddSubscriptionPress }) => {
+  const { activeCount, formattedMonthlyCost } = calculateSubscriptionsSummary(subscriptions);
+
   const renderIcon = (sub: SubscriptionService) => {
     switch (sub.iconType) {
       case 'audio':
@@ -59,7 +65,9 @@ export const SubscriptionsRibbonSection: React.FC<
           <Tag size={16} color={Colors.tertiary} strokeWidth={2.1} />
           <Text style={styles.sectionTitle}>Subscriptions</Text>
         </View>
-        <Text style={styles.summaryRightText}>8 active ($342/mo)</Text>
+        <Text style={styles.summaryRightText}>
+          {activeCount} active ({formattedMonthlyCost}/mo)
+        </Text>
       </View>
 
       {/* Horizontal Scrollable Service Chips */}
@@ -68,15 +76,42 @@ export const SubscriptionsRibbonSection: React.FC<
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chipsScrollContent}
       >
-        {subscriptions.map((sub) => (
-          <View key={sub.id} style={styles.chipCard}>
-            {renderIcon(sub)}
-            <View style={styles.chipTextCol}>
-              <Text style={styles.chipName}>{sub.name}</Text>
-              <Text style={styles.chipPrice}>{sub.priceLabel}</Text>
+        {subscriptions.map((sub) => {
+          const isInactive = sub.isActive === false;
+          return (
+            <Pressable
+              key={sub.id}
+              onPress={() => onSelectSubscription && onSelectSubscription(sub)}
+              style={[styles.chipCard, isInactive && styles.chipCardInactive]}
+              accessibilityRole="button"
+              accessibilityLabel={`${sub.name}, ${sub.priceLabel}${isInactive ? ' (Paused)' : ''}`}
+            >
+              {renderIcon(sub)}
+              <View style={styles.chipTextCol}>
+                <Text style={[styles.chipName, isInactive && styles.chipTextInactive]}>
+                  {sub.name}
+                </Text>
+                <Text style={[styles.chipPrice, isInactive && styles.chipTextInactive]}>
+                  {isInactive ? 'Paused' : sub.priceLabel}
+                </Text>
+              </View>
+            </Pressable>
+          );
+        })}
+
+        {onAddSubscriptionPress ? (
+          <Pressable
+            onPress={onAddSubscriptionPress}
+            style={styles.addChipCard}
+            accessibilityRole="button"
+            accessibilityLabel="Add new subscription"
+          >
+            <View style={styles.addIconBox}>
+              <Plus size={14} color={Colors.primary} strokeWidth={2.4} />
             </View>
-          </View>
-        ))}
+            <Text style={styles.addChipText}>Add</Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
     </View>
   );
@@ -130,6 +165,40 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.03,
     shadowRadius: 6,
     elevation: 1,
+  },
+  chipCardInactive: {
+    opacity: 0.55,
+    backgroundColor: 'rgba(240, 242, 245, 0.75)',
+  },
+  chipTextInactive: {
+    color: Colors.outline,
+  },
+  addChipCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.7)',
+    borderWidth: 1,
+    borderColor: 'rgba(194, 200, 197, 0.3)',
+    borderStyle: 'dashed',
+    justifyContent: 'center',
+  },
+  addIconBox: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    backgroundColor: Colors.surfaceContainerLow,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addChipText: {
+    fontFamily: FontFamily.medium,
+    fontSize: 12,
+    lineHeight: 16,
+    color: Colors.primary,
   },
   chipIconBox: {
     width: 28,

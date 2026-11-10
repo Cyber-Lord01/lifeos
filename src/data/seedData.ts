@@ -485,6 +485,8 @@ export const initialSubscriptions: SubscriptionService[] = [
     monthlyCost: 11.99,
     iconType: 'audio',
     tone: 'neutral',
+    isActive: true,
+    cycleInterval: 'monthly',
   },
   {
     id: 'sub-2',
@@ -493,6 +495,8 @@ export const initialSubscriptions: SubscriptionService[] = [
     monthlyCost: 15.49,
     iconType: 'movie',
     tone: 'coral',
+    isActive: true,
+    cycleInterval: 'monthly',
   },
   {
     id: 'sub-3',
@@ -501,6 +505,8 @@ export const initialSubscriptions: SubscriptionService[] = [
     monthlyCost: 20.0,
     iconType: 'bot',
     tone: 'lavender',
+    isActive: true,
+    cycleInterval: 'monthly',
   },
   {
     id: 'sub-4',
@@ -509,6 +515,8 @@ export const initialSubscriptions: SubscriptionService[] = [
     monthlyCost: 9.99,
     iconType: 'cloud',
     tone: 'neutral',
+    isActive: true,
+    cycleInterval: 'monthly',
   },
 ];
 

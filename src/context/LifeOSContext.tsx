@@ -11,7 +11,14 @@ import {
   ChatMessage,
 } from '../types';
 import { Colors } from '../constants/theme';
-import { calculateMonthlyFinancials } from '../utils/financeUtils';
+import {
+  calculateMonthlyFinancials,
+  executePayBill,
+  executeUpdateBill,
+  executeDeleteBill,
+  executeDeleteTransaction,
+  executeUpdateTransaction,
+} from '../utils/financeUtils';
 import { generateAssistantResponse } from '../services/assistantService';
 import {
   initialUser,
@@ -96,6 +103,17 @@ export interface NewBillInput {
   iconName?: string;
 }
 
+export interface NewSubscriptionInput {
+  name: string;
+  monthlyCost: number;
+  priceLabel?: string;
+  iconType?: SubscriptionService['iconType'];
+  tone?: SubscriptionService['tone'];
+  isActive?: boolean;
+  cycleInterval?: 'monthly' | 'yearly';
+  billingPeriodCost?: number;
+}
+
 interface LifeOSContextType {
   isHydrated: boolean;
   user: UserProfile;
@@ -139,6 +157,10 @@ interface LifeOSContextType {
   updateBill: (id: string, updates: Partial<Bill>) => void;
   deleteBill: (id: string) => void;
   payBill: (id: string) => void;
+  addSubscription: (input: NewSubscriptionInput) => void;
+  updateSubscription: (id: string, updates: Partial<SubscriptionService>) => void;
+  deleteSubscription: (id: string) => void;
+  toggleSubscriptionStatus: (id: string) => void;
   setBudgetLimit: (newLimit: number) => void;
   dismissInsight: () => void;
   rescheduleConflictingMeeting: () => void;
@@ -451,13 +473,15 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const updateTransaction = (id: string, updates: Partial<Transaction>) => {
-    setTransactions((prev) =>
-      prev.map((tx) => (tx.id === id ? { ...tx, ...updates } : tx))
-    );
+    const result = executeUpdateTransaction(bills, transactions, id, updates);
+    setBills(result.bills);
+    setTransactions(result.transactions);
   };
 
   const deleteTransaction = (id: string) => {
-    setTransactions((prev) => prev.filter((tx) => tx.id !== id));
+    const result = executeDeleteTransaction(bills, transactions, id);
+    setBills(result.bills);
+    setTransactions(result.transactions);
   };
 
   const addBill = (input: NewBillInput) => {
@@ -480,49 +504,71 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const updateBill = (id: string, updates: Partial<Bill>) => {
-    setBills((prev) =>
-      prev.map((b) => (b.id === id ? { ...b, ...updates, updatedAt: new Date().toISOString() } : b))
-    );
+    const result = executeUpdateBill(bills, transactions, id, updates);
+    setBills(result.bills);
+    setTransactions(result.transactions);
   };
 
   const deleteBill = (id: string) => {
-    setBills((prev) => prev.filter((b) => b.id !== id));
+    const result = executeDeleteBill(bills, transactions, id);
+    setBills(result.bills);
+    setTransactions(result.transactions);
   };
 
   const payBill = (id: string) => {
-    setBills((prev) =>
-      prev.map((b) => {
-        if (b.id === id) {
-          return {
-            ...b,
-            isPaid: true,
-            paidAt: new Date().toISOString(),
-          };
+    const result = executePayBill(bills, transactions, id);
+    setBills(result.bills);
+    setTransactions(result.transactions);
+  };
+
+  const addSubscription = (input: NewSubscriptionInput) => {
+    const cost = Math.max(0, Number(input.monthlyCost) || 0);
+    const newSub: SubscriptionService = {
+      id: `sub-${Date.now()}`,
+      name: input.name.trim(),
+      monthlyCost: cost,
+      priceLabel: input.priceLabel || `$${cost.toFixed(2)}/mo`,
+      iconType: input.iconType || 'cloud',
+      tone: input.tone || 'neutral',
+      isActive: input.isActive !== undefined ? input.isActive : true,
+      cycleInterval: input.cycleInterval || 'monthly',
+      billingPeriodCost: input.billingPeriodCost,
+      createdAt: new Date().toISOString(),
+    };
+    setSubscriptions((prev) => [...prev, newSub]);
+  };
+
+  const updateSubscription = (id: string, updates: Partial<SubscriptionService>) => {
+    setSubscriptions((prev) =>
+      prev.map((s) => {
+        if (s.id === id) {
+          const updated = { ...s, ...updates, updatedAt: new Date().toISOString() };
+          if (updates.monthlyCost !== undefined && !updates.priceLabel) {
+            updated.priceLabel = `$${updates.monthlyCost.toFixed(2)}/mo`;
+          }
+          return updated;
         }
-        return b;
+        return s;
       })
     );
+  };
 
-    const bill = bills.find((b) => b.id === id);
-    if (bill && !bill.isPaid) {
-      const billTransaction: Transaction = {
-        id: `tx-bill-${id}`,
-        title: bill.merchant,
-        merchant: bill.merchant,
-        subtitle: `${bill.category.toUpperCase()} · Paid Today`,
-        amount: bill.amount,
-        currency: 'USD',
-        category: bill.category === 'utilities' ? 'Utilities' : 'Bills & Subscriptions',
-        transactionType: 'debit',
-        date: 'Today, Paid Bill',
-        monthKey: '2024-10',
-        weekBucket: 4,
-        iconName: bill.iconName === 'bolt' ? 'bolt' : 'cart',
-        isToday: true,
-        linkedBillId: id,
-      };
-      setTransactions((prev) => [billTransaction, ...prev]);
-    }
+  const deleteSubscription = (id: string) => {
+    setSubscriptions((prev) => prev.filter((s) => s.id !== id));
+  };
+
+  const toggleSubscriptionStatus = (id: string) => {
+    setSubscriptions((prev) =>
+      prev.map((s) =>
+        s.id === id
+          ? {
+              ...s,
+              isActive: s.isActive === false,
+              updatedAt: new Date().toISOString(),
+            }
+          : s
+      )
+    );
   };
 
   const setBudgetLimit = (newLimit: number) => {
@@ -815,6 +861,10 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateBill,
         deleteBill,
         payBill,
+        addSubscription,
+        updateSubscription,
+        deleteSubscription,
+        toggleSubscriptionStatus,
         setBudgetLimit,
         dismissInsight,
         rescheduleConflictingMeeting,

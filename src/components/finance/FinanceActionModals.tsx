@@ -20,8 +20,8 @@ import {
   ArrowUp,
 } from 'lucide-react-native';
 import { Colors, Fonts as FontFamily, BorderRadius } from '../../constants/theme';
-import { Transaction, Bill } from '../../types';
-import { NewTransactionInput, NewBillInput } from '../../context/LifeOSContext';
+import { Transaction, Bill, SubscriptionService } from '../../types';
+import { NewTransactionInput, NewBillInput, NewSubscriptionInput } from '../../context/LifeOSContext';
 import { formatCurrency } from '../../utils/financeUtils';
 
 /**
@@ -633,6 +633,296 @@ export const BudgetTargetModal: React.FC<BudgetTargetModalProps> = ({
             <Pressable onPress={handleApply} style={styles.saveBtn}>
               <Check size={16} color="#FFFFFF" strokeWidth={2.4} />
               <Text style={styles.saveBtnText}>Update Target</Text>
+            </Pressable>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+};
+
+/**
+ * 4. Subscription Management Modal (Add, Edit, Pause/Resume, Delete)
+ */
+export interface SubscriptionEditorModalProps {
+  visible: boolean;
+  editingSub: SubscriptionService | null;
+  onClose: () => void;
+  onSaveNew: (input: NewSubscriptionInput) => void;
+  onSaveEdit: (id: string, updates: Partial<SubscriptionService>) => void;
+  onDelete: (id: string) => void;
+  onToggleStatus: (id: string) => void;
+}
+
+const SUB_ICON_OPTIONS: Array<{ label: string; iconType: SubscriptionService['iconType'] }> = [
+  { label: 'Audio', iconType: 'audio' },
+  { label: 'Streaming', iconType: 'movie' },
+  { label: 'AI & Bot', iconType: 'bot' },
+  { label: 'Cloud Storage', iconType: 'cloud' },
+];
+
+export const SubscriptionEditorModal: React.FC<SubscriptionEditorModalProps> = ({
+  visible,
+  editingSub,
+  onClose,
+  onSaveNew,
+  onSaveEdit,
+  onDelete,
+  onToggleStatus,
+}) => {
+  const [name, setName] = useState('');
+  const [costStr, setCostStr] = useState('');
+  const [cycleInterval, setCycleInterval] = useState<'monthly' | 'yearly'>('monthly');
+  const [iconType, setIconType] = useState<SubscriptionService['iconType']>('cloud');
+  const [isActive, setIsActive] = useState(true);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (editingSub) {
+      setName(editingSub.name);
+      setCostStr(String(editingSub.monthlyCost));
+      setCycleInterval(editingSub.cycleInterval || 'monthly');
+      setIconType(editingSub.iconType || 'cloud');
+      setIsActive(editingSub.isActive !== false);
+    } else {
+      setName('');
+      setCostStr('');
+      setCycleInterval('monthly');
+      setIconType('cloud');
+      setIsActive(true);
+    }
+    setConfirmingDelete(false);
+    setErrorMsg('');
+  }, [editingSub, visible]);
+
+  const handleSave = () => {
+    const parsedCost = parseFloat(costStr);
+    if (!name.trim()) {
+      setErrorMsg('Please enter a service name.');
+      return;
+    }
+    if (!Number.isFinite(parsedCost) || parsedCost <= 0) {
+      setErrorMsg('Please enter a valid positive monthly cost.');
+      return;
+    }
+
+    const priceLabel =
+      cycleInterval === 'yearly'
+        ? `$${(parsedCost * 12).toFixed(2)}/yr ($${parsedCost.toFixed(2)}/mo)`
+        : `$${parsedCost.toFixed(2)}/mo`;
+
+    if (editingSub) {
+      onSaveEdit(editingSub.id, {
+        name: name.trim(),
+        monthlyCost: Number(parsedCost.toFixed(2)),
+        priceLabel,
+        cycleInterval,
+        iconType,
+        isActive,
+      });
+    } else {
+      onSaveNew({
+        name: name.trim(),
+        monthlyCost: Number(parsedCost.toFixed(2)),
+        priceLabel,
+        cycleInterval,
+        iconType,
+        isActive,
+      });
+    }
+    onClose();
+  };
+
+  const handleDelete = () => {
+    if (!editingSub) return;
+    if (!confirmingDelete) {
+      setConfirmingDelete(true);
+      return;
+    }
+    onDelete(editingSub.id);
+    onClose();
+  };
+
+  const handleToggle = () => {
+    if (editingSub) {
+      onToggleStatus(editingSub.id);
+      setIsActive((prev) => !prev);
+    } else {
+      setIsActive((prev) => !prev);
+    }
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <KeyboardAvoidingView
+        style={styles.overlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <Pressable style={styles.backdrop} onPress={onClose} />
+
+        <View style={styles.sheet}>
+          <View style={styles.sheetHeader}>
+            <View>
+              <Text style={styles.overline}>
+                {editingSub ? 'MANAGE SUBSCRIPTION' : 'ADD RECURRING SERVICE'}
+              </Text>
+              <Text style={styles.sheetTitle}>
+                {editingSub ? editingSub.name : 'New Subscription'}
+              </Text>
+            </View>
+            <Pressable onPress={onClose} style={styles.closeBtn}>
+              <X size={18} color={Colors.onSurfaceVariant} strokeWidth={2.2} />
+            </Pressable>
+          </View>
+
+          <ScrollView showsVerticalScrollIndicator={false}>
+            {errorMsg ? (
+              <View style={styles.errorBanner}>
+                <AlertTriangle size={15} color="#93000A" strokeWidth={2} />
+                <Text style={styles.errorText}>{errorMsg}</Text>
+              </View>
+            ) : null}
+
+            {/* Service Name */}
+            <Text style={styles.fieldLabel}>SERVICE NAME</Text>
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              placeholder="e.g. Spotify, Notion, Figma"
+              placeholderTextColor={Colors.outline}
+              style={styles.textInput}
+            />
+
+            {/* Cost & Cycle Row */}
+            <View style={styles.typeRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.fieldLabel}>MONTHLY COST ($)</Text>
+                <TextInput
+                  value={costStr}
+                  onChangeText={setCostStr}
+                  placeholder="12.99"
+                  placeholderTextColor={Colors.outline}
+                  keyboardType="decimal-pad"
+                  style={styles.textInput}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.fieldLabel}>CYCLE</Text>
+                <View style={styles.typeRow}>
+                  <Pressable
+                    onPress={() => setCycleInterval('monthly')}
+                    style={[
+                      styles.typePill,
+                      cycleInterval === 'monthly' && styles.typePillActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.typePillText,
+                        cycleInterval === 'monthly' && styles.typePillTextActive,
+                      ]}
+                    >
+                      Monthly
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setCycleInterval('yearly')}
+                    style={[
+                      styles.typePill,
+                      cycleInterval === 'yearly' && styles.typePillActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.typePillText,
+                        cycleInterval === 'yearly' && styles.typePillTextActive,
+                      ]}
+                    >
+                      Yearly
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+
+            {/* Status: Active vs Paused */}
+            <Text style={styles.fieldLabel}>SUBSCRIPTION STATUS</Text>
+            <View style={styles.typeRow}>
+              <Pressable
+                onPress={() => setIsActive(true)}
+                style={[styles.typePill, isActive && styles.typePillActive]}
+              >
+                <Text style={[styles.typePillText, isActive && styles.typePillTextActive]}>
+                  Active (Recurring)
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setIsActive(false)}
+                style={[styles.typePill, !isActive && styles.typePillActive]}
+              >
+                <Text style={[styles.typePillText, !isActive && styles.typePillTextActive]}>
+                  Paused (Excluded)
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* Icon Category */}
+            <Text style={styles.fieldLabel}>ICON TYPE</Text>
+            <View style={styles.chipsWrap}>
+              {SUB_ICON_OPTIONS.map((opt) => (
+                <Pressable
+                  key={opt.iconType}
+                  onPress={() => setIconType(opt.iconType)}
+                  style={[
+                    styles.chip,
+                    iconType === opt.iconType && styles.chipActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      iconType === opt.iconType && styles.chipTextActive,
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
+
+          <View style={styles.footerRow}>
+            {editingSub ? (
+              <Pressable
+                onPress={handleDelete}
+                style={[styles.deleteBtn, confirmingDelete && styles.deleteBtnConfirm]}
+              >
+                <Trash2
+                  size={15}
+                  color={confirmingDelete ? '#FFFFFF' : '#93000A'}
+                  strokeWidth={2}
+                />
+                <Text
+                  style={[
+                    styles.deleteBtnText,
+                    confirmingDelete && styles.deleteBtnTextConfirm,
+                  ]}
+                >
+                  {confirmingDelete ? 'Confirm' : 'Delete'}
+                </Text>
+              </Pressable>
+            ) : (
+              <Pressable onPress={onClose} style={styles.cancelBtn}>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </Pressable>
+            )}
+
+            <Pressable onPress={handleSave} style={styles.saveBtn}>
+              <Check size={16} color="#FFFFFF" strokeWidth={2.4} />
+              <Text style={styles.saveBtnText}>
+                {editingSub ? 'Save Subscription' : 'Add Subscription'}
+              </Text>
             </Pressable>
           </View>
         </View>

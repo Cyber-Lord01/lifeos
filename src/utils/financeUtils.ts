@@ -1,4 +1,4 @@
-import { Transaction, Bill } from '../types';
+import { Transaction, Bill, SubscriptionService } from '../types';
 
 export interface CurrencyFormatOptions {
   currency?: string;
@@ -224,4 +224,296 @@ export function calculateBillsSummary(bills: Bill[]) {
     totalCount: bills.length,
     unpaidTotal,
   };
+}
+
+export interface SubscriptionsSummary {
+  activeCount: number;
+  totalCount: number;
+  monthlyRecurringCost: number;
+  formattedMonthlyCost: string;
+}
+
+/**
+ * Derives active subscription count and normalized recurring monthly cost
+ * strictly from actual subscription records, handling inactive services and billing cycles.
+ */
+export function calculateSubscriptionsSummary(
+  subscriptions: SubscriptionService[]
+): SubscriptionsSummary {
+  if (!Array.isArray(subscriptions)) {
+    return {
+      activeCount: 0,
+      totalCount: 0,
+      monthlyRecurringCost: 0,
+      formattedMonthlyCost: '$0.00',
+    };
+  }
+
+  const activeSubs = subscriptions.filter((s) => s.isActive !== false);
+  const monthlyRecurringCost = Number(
+    activeSubs
+      .reduce((sum, sub) => {
+        const cost = Number(sub.monthlyCost);
+        const validCost = Number.isFinite(cost) && cost > 0 ? cost : 0;
+        if (sub.cycleInterval === 'yearly') {
+          const periodCost = Number(sub.billingPeriodCost);
+          const normalized =
+            Number.isFinite(periodCost) && periodCost > 0 ? periodCost / 12 : validCost;
+          return sum + normalized;
+        }
+        return sum + validCost;
+      }, 0)
+      .toFixed(2)
+  );
+
+  return {
+    activeCount: activeSubs.length,
+    totalCount: subscriptions.length,
+    monthlyRecurringCost,
+    formattedMonthlyCost: formatCurrency(monthlyRecurringCost, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }),
+  };
+}
+
+/**
+ * 1. Pay Bill: Creates exactly one linked debit transaction and marks bill as paid.
+ * Idempotent: If bill is already paid or a linked transaction already exists, does not duplicate.
+ */
+export function executePayBill(
+  bills: Bill[],
+  transactions: Transaction[],
+  billId: string
+): {
+  bills: Bill[];
+  transactions: Transaction[];
+  createdTransaction: Transaction | null;
+} {
+  const targetBill = bills.find((b) => b.id === billId);
+  if (!targetBill) {
+    return { bills, transactions, createdTransaction: null };
+  }
+
+  const existingTx = transactions.find(
+    (tx) => tx.linkedBillId === billId || tx.id === `tx-bill-${billId}`
+  );
+
+  // If already paid and transaction exists, do nothing (prevent duplicate payments)
+  if (targetBill.isPaid && existingTx) {
+    return { bills, transactions, createdTransaction: null };
+  }
+
+  const updatedBills = bills.map((b) =>
+    b.id === billId
+      ? {
+          ...b,
+          isPaid: true,
+          paidAt: b.paidAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        }
+      : b
+  );
+
+  if (existingTx) {
+    return { bills: updatedBills, transactions, createdTransaction: null };
+  }
+
+  const newTx: Transaction = {
+    id: `tx-bill-${billId}`,
+    title: targetBill.merchant,
+    merchant: targetBill.merchant,
+    subtitle: `${targetBill.category.toUpperCase()} · Paid Bill`,
+    amount: targetBill.amount,
+    currency: targetBill.currency || 'USD',
+    category: targetBill.category === 'utilities' ? 'Utilities' : 'Bills & Subscriptions',
+    transactionType: 'debit',
+    date: 'Today, Paid Bill',
+    monthKey: '2024-10',
+    weekBucket: 4,
+    iconName: targetBill.iconName === 'bolt' ? 'bolt' : 'cart',
+    isToday: true,
+    linkedBillId: billId,
+  };
+
+  return {
+    bills: updatedBills,
+    transactions: [newTx, ...transactions],
+    createdTransaction: newTx,
+  };
+}
+
+/**
+ * 2. Update Bill: Synchronizes linked payment transactions when a bill is modified.
+ * - If amount/merchant/category changes, updates the linked transaction.
+ * - If isPaid becomes false, removes the linked payment transaction.
+ * - If isPaid becomes true, ensures the linked transaction exists.
+ */
+export function executeUpdateBill(
+  bills: Bill[],
+  transactions: Transaction[],
+  billId: string,
+  updates: Partial<Bill>
+): { bills: Bill[]; transactions: Transaction[] } {
+  const targetBill = bills.find((b) => b.id === billId);
+  if (!targetBill) {
+    return { bills, transactions };
+  }
+
+  const updatedBill: Bill = {
+    ...targetBill,
+    ...updates,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const updatedBills = bills.map((b) => (b.id === billId ? updatedBill : b));
+
+  const existingTx = transactions.find(
+    (tx) => tx.linkedBillId === billId || tx.id === `tx-bill-${billId}`
+  );
+
+  // Case A: Bill payment unmarked (isPaid turned to false)
+  if (updates.isPaid === false) {
+    const remainingTransactions = transactions.filter(
+      (tx) => tx.linkedBillId !== billId && tx.id !== `tx-bill-${billId}`
+    );
+    return { bills: updatedBills, transactions: remainingTransactions };
+  }
+
+  // Case B: Bill was paid, and properties (amount, merchant, category) changed
+  if (updatedBill.isPaid && existingTx) {
+    const updatedTransactions = transactions.map((tx) => {
+      if (tx.linkedBillId === billId || tx.id === `tx-bill-${billId}`) {
+        return {
+          ...tx,
+          title: updates.merchant !== undefined ? updates.merchant : tx.title,
+          merchant: updates.merchant !== undefined ? updates.merchant : tx.merchant,
+          amount: updates.amount !== undefined ? updates.amount : tx.amount,
+          category:
+            updates.category !== undefined
+              ? updates.category === 'utilities'
+                ? 'Utilities'
+                : 'Bills & Subscriptions'
+              : tx.category,
+        };
+      }
+      return tx;
+    });
+    return { bills: updatedBills, transactions: updatedTransactions };
+  }
+
+  // Case C: Bill marked paid via updates, but no transaction exists yet
+  if (updates.isPaid === true && !existingTx) {
+    const newTx: Transaction = {
+      id: `tx-bill-${billId}`,
+      title: updatedBill.merchant,
+      merchant: updatedBill.merchant,
+      subtitle: `${updatedBill.category.toUpperCase()} · Paid Bill`,
+      amount: updatedBill.amount,
+      currency: updatedBill.currency || 'USD',
+      category: updatedBill.category === 'utilities' ? 'Utilities' : 'Bills & Subscriptions',
+      transactionType: 'debit',
+      date: 'Today, Paid Bill',
+      monthKey: '2024-10',
+      weekBucket: 4,
+      iconName: updatedBill.iconName === 'bolt' ? 'bolt' : 'cart',
+      isToday: true,
+      linkedBillId: billId,
+    };
+    return { bills: updatedBills, transactions: [newTx, ...transactions] };
+  }
+
+  return { bills: updatedBills, transactions };
+}
+
+/**
+ * 3. Delete Bill: Removes the bill AND removes any orphaned linked transaction.
+ */
+export function executeDeleteBill(
+  bills: Bill[],
+  transactions: Transaction[],
+  billId: string
+): { bills: Bill[]; transactions: Transaction[] } {
+  const remainingBills = bills.filter((b) => b.id !== billId);
+  const remainingTransactions = transactions.filter(
+    (tx) => tx.linkedBillId !== billId && tx.id !== `tx-bill-${billId}`
+  );
+  return { bills: remainingBills, transactions: remainingTransactions };
+}
+
+/**
+ * 4. Delete Transaction: If the deleted transaction was linked to a paid bill,
+ * automatically reverts that bill's isPaid status to false.
+ */
+export function executeDeleteTransaction(
+  bills: Bill[],
+  transactions: Transaction[],
+  transactionId: string
+): { bills: Bill[]; transactions: Transaction[] } {
+  const targetTx = transactions.find((tx) => tx.id === transactionId);
+  const remainingTransactions = transactions.filter((tx) => tx.id !== transactionId);
+
+  if (!targetTx) {
+    return { bills, transactions: remainingTransactions };
+  }
+
+  const linkedBillId =
+    targetTx.linkedBillId ||
+    (targetTx.id.startsWith('tx-bill-') ? targetTx.id.replace('tx-bill-', '') : null);
+
+  if (linkedBillId) {
+    const updatedBills = bills.map((b) =>
+      b.id === linkedBillId
+        ? {
+            ...b,
+            isPaid: false,
+            paidAt: undefined,
+            updatedAt: new Date().toISOString(),
+          }
+        : b
+    );
+    return { bills: updatedBills, transactions: remainingTransactions };
+  }
+
+  return { bills, transactions: remainingTransactions };
+}
+
+/**
+ * 5. Update Transaction: If linked transaction amount or merchant changes, synchronizes the linked bill.
+ */
+export function executeUpdateTransaction(
+  bills: Bill[],
+  transactions: Transaction[],
+  transactionId: string,
+  updates: Partial<Transaction>
+): { bills: Bill[]; transactions: Transaction[] } {
+  const updatedTransactions = transactions.map((tx) =>
+    tx.id === transactionId ? { ...tx, ...updates } : tx
+  );
+
+  const targetTx = transactions.find((tx) => tx.id === transactionId);
+  if (!targetTx) {
+    return { bills, transactions: updatedTransactions };
+  }
+
+  const linkedBillId =
+    targetTx.linkedBillId ||
+    (targetTx.id.startsWith('tx-bill-') ? targetTx.id.replace('tx-bill-', '') : null);
+
+  if (linkedBillId && (updates.amount !== undefined || updates.merchant !== undefined)) {
+    const updatedBills = bills.map((b) => {
+      if (b.id === linkedBillId) {
+        return {
+          ...b,
+          amount: updates.amount !== undefined ? updates.amount : b.amount,
+          merchant: updates.merchant !== undefined ? updates.merchant : b.merchant,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      return b;
+    });
+    return { bills: updatedBills, transactions: updatedTransactions };
+  }
+
+  return { bills, transactions: updatedTransactions };
 }

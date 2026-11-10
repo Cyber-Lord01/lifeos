@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Colors, Spacing } from '../../constants/theme';
 import { useLifeOS } from '../../context/LifeOSContext';
-import { Transaction, Bill } from '../../types';
+import { Transaction, Bill, SubscriptionService } from '../../types';
 import { calculateMonthlyFinancials } from '../../utils/financeUtils';
 import { FloatingCopilotPill } from '../../components/common/FloatingCopilotPill';
 import { FinanceTopBar } from '../../components/finance/FinanceTopBar';
@@ -23,6 +23,7 @@ import {
   TransactionEditorModal,
   BillEditorModal,
   BudgetTargetModal,
+  SubscriptionEditorModal,
 } from '../../components/finance/FinanceActionModals';
 
 export default function FinanceScreen() {
@@ -39,6 +40,10 @@ export default function FinanceScreen() {
     updateBill,
     deleteBill,
     payBill,
+    addSubscription,
+    updateSubscription,
+    deleteSubscription,
+    toggleSubscriptionStatus,
     setBudgetLimit,
   } = useLifeOS();
 
@@ -50,6 +55,9 @@ export default function FinanceScreen() {
 
   const [billModalVisible, setBillModalVisible] = useState(false);
   const [editingBill, setEditingBill] = useState<Bill | null>(null);
+
+  const [subModalVisible, setSubModalVisible] = useState(false);
+  const [editingSub, setEditingSub] = useState<SubscriptionService | null>(null);
 
   const [budgetModalVisible, setBudgetModalVisible] = useState(false);
 
@@ -81,6 +89,16 @@ export default function FinanceScreen() {
   const handleOpenEditBill = (bill: Bill) => {
     setEditingBill(bill);
     setBillModalVisible(true);
+  };
+
+  const handleOpenAddSub = () => {
+    setEditingSub(null);
+    setSubModalVisible(true);
+  };
+
+  const handleOpenEditSub = (sub: SubscriptionService) => {
+    setEditingSub(sub);
+    setSubModalVisible(true);
   };
 
   return (
@@ -124,7 +142,11 @@ export default function FinanceScreen() {
           />
 
           {/* 6. Active Subscriptions Horizontal Ribbon */}
-          <SubscriptionsRibbonSection subscriptions={subscriptions} />
+          <SubscriptionsRibbonSection
+            subscriptions={subscriptions}
+            onSelectSubscription={handleOpenEditSub}
+            onAddSubscriptionPress={handleOpenAddSub}
+          />
 
           {/* 7. Recent Transactions Feed */}
           <RecentTransactionsSection
@@ -167,6 +189,16 @@ export default function FinanceScreen() {
           currentBudget={budgetLimit}
           onClose={() => setBudgetModalVisible(false)}
           onSaveBudget={setBudgetLimit}
+        />
+
+        <SubscriptionEditorModal
+          visible={subModalVisible}
+          editingSub={editingSub}
+          onClose={() => setSubModalVisible(false)}
+          onSaveNew={addSubscription}
+          onSaveEdit={updateSubscription}
+          onDelete={deleteSubscription}
+          onToggleStatus={toggleSubscriptionStatus}
         />
       </View>
     </SafeAreaView>
