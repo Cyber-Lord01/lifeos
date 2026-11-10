@@ -4,43 +4,80 @@
 
 export type LifeDomain = 'work' | 'health' | 'finance' | 'personal';
 
+export type TaskPriority = 'high' | 'medium' | 'low';
+
 export type RitualTime = 'morning' | 'afternoon' | 'evening';
+
+export interface ChecklistItem {
+  id: string;
+  title: string;
+  completed: boolean;
+}
 
 export interface Task {
   id: string;
   title: string;
+  description?: string;
   domain: LifeDomain;
+  priority: TaskPriority;
   ritualTime: RitualTime;
   completed: boolean;
+  completedAt?: string;
   dueDate?: string;
   timeSlot?: string;
   checklistTotal?: number;
   checklistCompleted?: number;
+  checklist?: ChecklistItem[];
   isPriority?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface CalendarEvent {
   id: string;
   title: string;
-  startTime: string; // e.g., '10:30 AM'
-  endTime: string;   // e.g., '11:30 AM'
+  description?: string;
+  startTime: string; // e.g., '11:30 AM'
+  endTime: string;   // e.g., '12:30 PM'
   date: string;      // YYYY-MM-DD
+  monthShort?: string; // e.g., 'OCT'
+  dayNumber?: string;  // e.g., '24'
   category: LifeDomain | 'deep-work' | 'ritual';
   location?: string;
-  attendees?: string[]; // avatar or name
+  hasVideoCall?: boolean;
+  attendees?: string[];
   isDeepWork?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface Bill {
   id: string;
   merchant: string;
   amount: number;
+  currency?: string;
   dueDate: string;
+  isDueTomorrow?: boolean;
   category: 'utilities' | 'software' | 'fitness' | 'lifestyle';
   isPaid: boolean;
+  paidAt?: string;
   isSubscription?: boolean;
   cycleInterval?: 'monthly' | 'yearly';
   iconName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface Transaction {
+  id: string;
+  title: string;
+  merchant?: string;
+  amount: number;
+  currency: string;
+  category: string;
+  transactionType: 'debit' | 'credit';
+  date: string;
+  isToday?: boolean;
 }
 
 export interface UserProfile {

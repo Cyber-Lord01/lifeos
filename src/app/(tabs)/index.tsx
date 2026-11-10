@@ -1,37 +1,40 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { ScreenContainer } from '../../components/common/ScreenContainer';
-import { GlassCard } from '../../components/common/GlassCard';
 import { FloatingCopilotPill } from '../../components/common/FloatingCopilotPill';
-import { CalmProgressRing } from '../../components/common/CalmProgressRing';
-import { Typography, Colors, Spacing } from '../../constants/theme';
-import { useLifeOS } from '../../context/LifeOSContext';
+import { DashboardTopBar } from '../../components/dashboard/DashboardTopBar';
+import { GreetingHeader } from '../../components/dashboard/GreetingHeader';
+import { TodaysFocusCard } from '../../components/dashboard/TodaysFocusCard';
+import { AiInsightCard } from '../../components/dashboard/AiInsightCard';
+import { PriorityTasksSection } from '../../components/dashboard/PriorityTasksSection';
+import { UpNextSection } from '../../components/dashboard/UpNextSection';
+import { FinancialOverviewCard } from '../../components/dashboard/FinancialOverviewCard';
+import { Spacing } from '../../constants/theme';
 
 export default function HomeDashboardScreen() {
-  const { user, completedTasksCount, totalTasksCount, momentumPercentage } = useLifeOS();
-
   return (
     <>
-      <ScreenContainer>
-        {/* Foundation Header */}
-        <View style={styles.header}>
-          <Text style={Typography.bodySm}>Thursday, Oct 24</Text>
-          <Text style={Typography.displayLg}>Good morning, {user.name.split(' ')[0]}.</Text>
-        </View>
+      <ScreenContainer contentContainerStyle={styles.scrollContent}>
+        {/* 1. Top Application Bar */}
+        <DashboardTopBar />
 
-        {/* Foundation Focus Card */}
-        <GlassCard style={styles.focusCard}>
-          <View style={styles.focusRow}>
-            <View style={styles.focusTextContainer}>
-              <Text style={Typography.titleMd}>Today's Focus</Text>
-              <Text style={Typography.bodyMd}>Steady momentum</Text>
-              <Text style={[Typography.bodySm, { color: Colors.primary, marginTop: 4 }]}>
-                {completedTasksCount} of {totalTasksCount} rituals completed
-              </Text>
-            </View>
-            <CalmProgressRing progress={momentumPercentage} size={72} strokeWidth={6} />
-          </View>
-        </GlassCard>
+        {/* 2. Greeting & Live Status Header */}
+        <GreetingHeader />
+
+        {/* 3. Today's Focus Card with SVG Progress Ring & Micro Stats */}
+        <TodaysFocusCard />
+
+        {/* 4. Contextual AI Insight Card */}
+        <AiInsightCard />
+
+        {/* 5. Priority Tasks Section */}
+        <PriorityTasksSection />
+
+        {/* 6. Upcoming Schedule Preview ("Up Next") */}
+        <UpNextSection />
+
+        {/* 7. Financial Overview & Upcoming Bill Card */}
+        <FinancialOverviewCard />
       </ScreenContainer>
 
       {/* Floating Copilot Trigger */}
@@ -41,20 +44,7 @@ export default function HomeDashboardScreen() {
 }
 
 const styles = StyleSheet.create({
-  header: {
-    marginBottom: Spacing.xl,
-    marginTop: Spacing.sm,
-  },
-  focusCard: {
-    marginBottom: Spacing.lg,
-  },
-  focusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  focusTextContainer: {
-    flex: 1,
-    paddingRight: Spacing.md,
+  scrollContent: {
+    paddingBottom: Spacing.bottomDockOffset + 56, // Extra clearance for FloatingCopilotPill + Dock
   },
 });
