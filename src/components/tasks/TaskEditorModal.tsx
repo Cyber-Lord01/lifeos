@@ -149,6 +149,7 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
               style={styles.closeBtn}
               accessibilityRole="button"
               accessibilityLabel="Close task editor"
+              hitSlop={10}
             >
               <X size={20} color={Colors.onSurfaceVariant} />
             </Pressable>
@@ -185,6 +186,10 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
                         styles.optionPill,
                         isSelected && styles.optionPillActive,
                       ]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
+                      accessibilityLabel={`Priority: ${item.label}`}
+                      hitSlop={6}
                     >
                       <Text
                         style={[
@@ -214,6 +219,10 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
                         styles.optionPill,
                         isSelected && styles.optionPillActive,
                       ]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
+                      accessibilityLabel={`Time of day: ${item.label}`}
+                      hitSlop={6}
                     >
                       <Text
                         style={[
@@ -246,6 +255,10 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
                         styles.optionPill,
                         isSelected && styles.optionPillActive,
                       ]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
+                      accessibilityLabel={`Category: ${item.label}`}
+                      hitSlop={6}
                     >
                       <Text
                         style={[
@@ -298,6 +311,10 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
                       key={sub.id}
                       onPress={() => onToggleSubtask(editingTask.id, sub.id)}
                       style={styles.subtaskRow}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: sub.completed }}
+                      accessibilityLabel={`${sub.title}, ${sub.completed ? 'completed' : 'pending'}`}
+                      hitSlop={6}
                     >
                       <View
                         style={[

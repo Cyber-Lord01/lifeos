@@ -84,7 +84,9 @@ export const SubscriptionsRibbonSection: React.FC<
               onPress={() => onSelectSubscription && onSelectSubscription(sub)}
               style={[styles.chipCard, isInactive && styles.chipCardInactive]}
               accessibilityRole="button"
-              accessibilityLabel={`${sub.name}, ${sub.priceLabel}${isInactive ? ' (Paused)' : ''}`}
+              accessibilityState={{ disabled: isInactive }}
+              accessibilityLabel={`${sub.name}, ${sub.priceLabel}${isInactive ? ' (Paused)' : ' (Active)'}`}
+              hitSlop={6}
             >
               {renderIcon(sub)}
               <View style={styles.chipTextCol}>

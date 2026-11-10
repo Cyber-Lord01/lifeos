@@ -126,6 +126,7 @@ export const CopilotMessageItem: React.FC<CopilotMessageItemProps> = ({
                       ? bento.appliedLabel || 'Applied to Calendar'
                       : bento.primaryActionLabel
                   }
+                  hitSlop={8}
                 >
                   {bento.applied && (
                     <Check size={14} color="#FFFFFF" strokeWidth={2.4} />
@@ -146,6 +147,7 @@ export const CopilotMessageItem: React.FC<CopilotMessageItemProps> = ({
                     ]}
                     accessibilityRole="button"
                     accessibilityLabel={bento.secondaryActionLabel}
+                    hitSlop={8}
                   >
                     <Text style={styles.bentoSecondaryBtnText}>
                       {bento.secondaryActionLabel}

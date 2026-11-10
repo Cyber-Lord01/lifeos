@@ -71,8 +71,9 @@ export const CalendarMonthCard: React.FC<CalendarMonthCardProps> = ({
                       !cell.inCurrentMonth && !isSelected && styles.dayCellMuted,
                     ]}
                     accessibilityRole="button"
-                    accessibilityLabel={`Select date ${cell.dateStr}`}
+                    accessibilityLabel={`Date ${cell.dateStr}${isSelected ? ', selected' : ''}`}
                     accessibilityState={{ selected: isSelected }}
+                    hitSlop={4}
                   >
                     <View
                       style={[

@@ -33,8 +33,12 @@ export const DashboardTopBar: React.FC = () => {
             pressed && styles.buttonPressed,
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Notifications"
-          hitSlop={6}
+          accessibilityLabel={
+            unreadNotificationsCount > 0
+              ? `Notifications, ${unreadNotificationsCount} unread`
+              : 'Notifications, no unread'
+          }
+          hitSlop={10}
         >
           <Bell size={21} color={Colors.onSurfaceVariant} strokeWidth={1.9} />
           {unreadNotificationsCount > 0 && <View style={styles.unreadDot} />}
@@ -47,7 +51,8 @@ export const DashboardTopBar: React.FC = () => {
             pressed && styles.buttonPressed,
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Open Profile"
+          accessibilityLabel={`Profile, ${user.name}`}
+          hitSlop={8}
         >
           {user.avatarUrl ? (
             <Image

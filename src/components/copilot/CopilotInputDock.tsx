@@ -41,6 +41,7 @@ export const CopilotInputDock: React.FC<CopilotInputDockProps> = ({
           ]}
           accessibilityRole="button"
           accessibilityLabel="Add attachment or quick prompt"
+          hitSlop={8}
         >
           <Plus size={20} color={Colors.onSurfaceVariant} strokeWidth={2.1} />
         </Pressable>
@@ -58,6 +59,7 @@ export const CopilotInputDock: React.FC<CopilotInputDockProps> = ({
           }
           placeholderTextColor={Colors.outline}
           style={styles.textInput}
+          accessibilityLabel="Ask LifeOS Copilot anything"
         />
 
         {/* Calm Voice Ripple Button */}
@@ -69,7 +71,9 @@ export const CopilotInputDock: React.FC<CopilotInputDockProps> = ({
             pressed && styles.buttonPressed,
           ]}
           accessibilityRole="button"
+          accessibilityState={{ selected: voiceActive }}
           accessibilityLabel="Voice input"
+          hitSlop={8}
         >
           <Mic
             size={19}
@@ -90,7 +94,8 @@ export const CopilotInputDock: React.FC<CopilotInputDockProps> = ({
             pressed && styles.buttonPressed,
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Send query"
+          accessibilityLabel="Send message to LifeOS Copilot"
+          hitSlop={8}
         >
           <ArrowUp size={19} color="#FFFFFF" strokeWidth={2.4} />
         </Pressable>

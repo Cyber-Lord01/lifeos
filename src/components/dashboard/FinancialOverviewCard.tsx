@@ -182,6 +182,9 @@ export const FinancialOverviewCard: React.FC = () => {
                     styles.modalCancelBtn,
                     pressed && styles.pressed,
                   ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel payment confirmation"
+                  hitSlop={8}
                 >
                   <Text style={styles.modalCancelText}>Cancel</Text>
                 </Pressable>
@@ -192,6 +195,9 @@ export const FinancialOverviewCard: React.FC = () => {
                     styles.modalConfirmBtn,
                     pressed && styles.pressed,
                   ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Confirm payment of $${primaryBill.amount.toFixed(2)} for ${primaryBill.merchant}`}
+                  hitSlop={8}
                 >
                   <Text style={styles.modalConfirmText}>
                     Confirm (${primaryBill.amount.toFixed(2)})

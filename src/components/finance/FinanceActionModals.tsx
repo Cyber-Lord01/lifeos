@@ -153,14 +153,20 @@ export const TransactionEditorModal: React.FC<TransactionEditorModalProps> = ({
                 {editingTx ? 'Update Transaction' : 'Record Transaction'}
               </Text>
             </View>
-            <Pressable onPress={onClose} style={styles.closeBtn}>
+            <Pressable
+              onPress={onClose}
+              style={styles.closeBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Close transaction editor"
+              hitSlop={8}
+            >
               <X size={18} color={Colors.onSurfaceVariant} strokeWidth={2.2} />
             </Pressable>
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false}>
             {errorMsg ? (
-              <View style={styles.errorBanner}>
+              <View style={styles.errorBanner} accessibilityRole="alert">
                 <AlertTriangle size={15} color="#93000A" strokeWidth={2} />
                 <Text style={styles.errorText}>{errorMsg}</Text>
               </View>
@@ -175,6 +181,9 @@ export const TransactionEditorModal: React.FC<TransactionEditorModalProps> = ({
                   styles.typePill,
                   transactionType === 'debit' && styles.typePillActive,
                 ]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: transactionType === 'debit' }}
+                accessibilityLabel="Expense debit"
               >
                 <ArrowUp
                   size={14}
@@ -200,6 +209,9 @@ export const TransactionEditorModal: React.FC<TransactionEditorModalProps> = ({
                   styles.typePill,
                   transactionType === 'credit' && styles.typePillActive,
                 ]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: transactionType === 'credit' }}
+                accessibilityLabel="Income credit"
               >
                 <ArrowDown
                   size={14}
@@ -251,6 +263,10 @@ export const TransactionEditorModal: React.FC<TransactionEditorModalProps> = ({
                     key={c.label}
                     onPress={() => setCategory(c.label)}
                     style={[styles.chip, active && styles.chipActive]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={`Category: ${c.label}`}
+                    hitSlop={6}
                   >
                     <Text
                       style={[
@@ -274,6 +290,11 @@ export const TransactionEditorModal: React.FC<TransactionEditorModalProps> = ({
                   styles.deleteBtn,
                   confirmingDelete && styles.deleteBtnConfirm,
                 ]}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  confirmingDelete ? 'Confirm delete transaction' : 'Delete transaction'
+                }
+                hitSlop={8}
               >
                 <Trash2
                   size={15}
@@ -290,12 +311,24 @@ export const TransactionEditorModal: React.FC<TransactionEditorModalProps> = ({
                 </Text>
               </Pressable>
             ) : (
-              <Pressable onPress={onClose} style={styles.cancelBtn}>
+              <Pressable
+                onPress={onClose}
+                style={styles.cancelBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel transaction editing"
+                hitSlop={8}
+              >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </Pressable>
             )}
 
-            <Pressable onPress={handleSave} style={styles.saveBtn}>
+            <Pressable
+              onPress={handleSave}
+              style={styles.saveBtn}
+              accessibilityRole="button"
+              accessibilityLabel={editingTx ? 'Save transaction changes' : 'Record transaction'}
+              hitSlop={8}
+            >
               <Check size={16} color="#FFFFFF" strokeWidth={2.4} />
               <Text style={styles.saveBtnText}>
                 {editingTx ? 'Save Changes' : 'Add Transaction'}
@@ -435,14 +468,20 @@ export const BillEditorModal: React.FC<BillEditorModalProps> = ({
                 {editingBill ? editingBill.merchant : 'Schedule Bill'}
               </Text>
             </View>
-            <Pressable onPress={onClose} style={styles.closeBtn}>
+            <Pressable
+              onPress={onClose}
+              style={styles.closeBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Close bill editor"
+              hitSlop={8}
+            >
               <X size={18} color={Colors.onSurfaceVariant} strokeWidth={2.2} />
             </Pressable>
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false}>
             {errorMsg ? (
-              <View style={styles.errorBanner}>
+              <View style={styles.errorBanner} accessibilityRole="alert">
                 <AlertTriangle size={15} color="#93000A" strokeWidth={2} />
                 <Text style={styles.errorText}>{errorMsg}</Text>
               </View>
@@ -467,6 +506,9 @@ export const BillEditorModal: React.FC<BillEditorModalProps> = ({
                 <Pressable
                   onPress={handlePayPress}
                   style={styles.payNowButton}
+                  accessibilityRole="button"
+                  accessibilityLabel={confirmingPay ? 'Confirm bill payment' : 'Pay bill now'}
+                  hitSlop={8}
                 >
                   <Zap size={14} color="#FFFFFF" strokeWidth={2.2} />
                   <Text style={styles.payNowButtonText}>
@@ -513,6 +555,11 @@ export const BillEditorModal: React.FC<BillEditorModalProps> = ({
                   styles.deleteBtn,
                   confirmingDelete && styles.deleteBtnConfirm,
                 ]}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  confirmingDelete ? 'Confirm delete bill' : 'Delete bill'
+                }
+                hitSlop={8}
               >
                 <Trash2
                   size={15}
@@ -529,12 +576,24 @@ export const BillEditorModal: React.FC<BillEditorModalProps> = ({
                 </Text>
               </Pressable>
             ) : (
-              <Pressable onPress={onClose} style={styles.cancelBtn}>
+              <Pressable
+                onPress={onClose}
+                style={styles.cancelBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel bill editing"
+                hitSlop={8}
+              >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </Pressable>
             )}
 
-            <Pressable onPress={handleSave} style={styles.saveBtn}>
+            <Pressable
+              onPress={handleSave}
+              style={styles.saveBtn}
+              accessibilityRole="button"
+              accessibilityLabel={editingBill ? 'Save bill changes' : 'Add bill'}
+              hitSlop={8}
+            >
               <Check size={16} color="#FFFFFF" strokeWidth={2.4} />
               <Text style={styles.saveBtnText}>
                 {editingBill ? 'Save Bill' : 'Add Bill'}
@@ -588,7 +647,13 @@ export const BudgetTargetModal: React.FC<BudgetTargetModalProps> = ({
               <Text style={styles.overline}>MONTHLY SPEND TARGET</Text>
               <Text style={styles.sheetTitle}>Adjust Budget Limit</Text>
             </View>
-            <Pressable onPress={onClose} style={styles.closeBtn}>
+            <Pressable
+              onPress={onClose}
+              style={styles.closeBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Close budget modal"
+              hitSlop={8}
+            >
               <X size={18} color={Colors.onSurfaceVariant} strokeWidth={2.2} />
             </Pressable>
           </View>
@@ -610,6 +675,10 @@ export const BudgetTargetModal: React.FC<BudgetTargetModalProps> = ({
                   styles.chip,
                   parseFloat(budgetStr) === preset && styles.chipActive,
                 ]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: parseFloat(budgetStr) === preset }}
+                accessibilityLabel={`Preset $${preset}`}
+                hitSlop={6}
               >
                 <Text
                   style={[
@@ -627,10 +696,22 @@ export const BudgetTargetModal: React.FC<BudgetTargetModalProps> = ({
           </View>
 
           <View style={styles.footerRow}>
-            <Pressable onPress={onClose} style={styles.cancelBtn}>
+            <Pressable
+              onPress={onClose}
+              style={styles.cancelBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel budget adjustment"
+              hitSlop={8}
+            >
               <Text style={styles.cancelBtnText}>Cancel</Text>
             </Pressable>
-            <Pressable onPress={handleApply} style={styles.saveBtn}>
+            <Pressable
+              onPress={handleApply}
+              style={styles.saveBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Update monthly budget target"
+              hitSlop={8}
+            >
               <Check size={16} color="#FFFFFF" strokeWidth={2.4} />
               <Text style={styles.saveBtnText}>Update Target</Text>
             </Pressable>
@@ -771,14 +852,20 @@ export const SubscriptionEditorModal: React.FC<SubscriptionEditorModalProps> = (
                 {editingSub ? editingSub.name : 'New Subscription'}
               </Text>
             </View>
-            <Pressable onPress={onClose} style={styles.closeBtn}>
+            <Pressable
+              onPress={onClose}
+              style={styles.closeBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Close subscription editor"
+              hitSlop={8}
+            >
               <X size={18} color={Colors.onSurfaceVariant} strokeWidth={2.2} />
             </Pressable>
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false}>
             {errorMsg ? (
-              <View style={styles.errorBanner}>
+              <View style={styles.errorBanner} accessibilityRole="alert">
                 <AlertTriangle size={15} color="#93000A" strokeWidth={2} />
                 <Text style={styles.errorText}>{errorMsg}</Text>
               </View>
@@ -852,6 +939,10 @@ export const SubscriptionEditorModal: React.FC<SubscriptionEditorModalProps> = (
               <Pressable
                 onPress={() => setIsActive(true)}
                 style={[styles.typePill, isActive && styles.typePillActive]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isActive }}
+                accessibilityLabel="Active recurring subscription"
+                hitSlop={6}
               >
                 <Text style={[styles.typePillText, isActive && styles.typePillTextActive]}>
                   Active (Recurring)
@@ -860,6 +951,10 @@ export const SubscriptionEditorModal: React.FC<SubscriptionEditorModalProps> = (
               <Pressable
                 onPress={() => setIsActive(false)}
                 style={[styles.typePill, !isActive && styles.typePillActive]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: !isActive }}
+                accessibilityLabel="Paused subscription"
+                hitSlop={6}
               >
                 <Text style={[styles.typePillText, !isActive && styles.typePillTextActive]}>
                   Paused (Excluded)
@@ -878,6 +973,10 @@ export const SubscriptionEditorModal: React.FC<SubscriptionEditorModalProps> = (
                     styles.chip,
                     iconType === opt.iconType && styles.chipActive,
                   ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: iconType === opt.iconType }}
+                  accessibilityLabel={`Icon type: ${opt.label}`}
+                  hitSlop={6}
                 >
                   <Text
                     style={[
@@ -897,6 +996,11 @@ export const SubscriptionEditorModal: React.FC<SubscriptionEditorModalProps> = (
               <Pressable
                 onPress={handleDelete}
                 style={[styles.deleteBtn, confirmingDelete && styles.deleteBtnConfirm]}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  confirmingDelete ? 'Confirm delete subscription' : 'Delete subscription'
+                }
+                hitSlop={8}
               >
                 <Trash2
                   size={15}
@@ -913,12 +1017,24 @@ export const SubscriptionEditorModal: React.FC<SubscriptionEditorModalProps> = (
                 </Text>
               </Pressable>
             ) : (
-              <Pressable onPress={onClose} style={styles.cancelBtn}>
+              <Pressable
+                onPress={onClose}
+                style={styles.cancelBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel subscription editing"
+                hitSlop={8}
+              >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </Pressable>
             )}
 
-            <Pressable onPress={handleSave} style={styles.saveBtn}>
+            <Pressable
+              onPress={handleSave}
+              style={styles.saveBtn}
+              accessibilityRole="button"
+              accessibilityLabel={editingSub ? 'Save subscription changes' : 'Add subscription'}
+              hitSlop={8}
+            >
               <Check size={16} color="#FFFFFF" strokeWidth={2.4} />
               <Text style={styles.saveBtnText}>
                 {editingSub ? 'Save Subscription' : 'Add Subscription'}

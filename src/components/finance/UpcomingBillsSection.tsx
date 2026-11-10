@@ -90,6 +90,7 @@ export const UpcomingBillsSection: React.FC<UpcomingBillsSectionProps> = ({
                 pressed && styles.pressed,
               ]}
               accessibilityRole="button"
+              accessibilityState={{ checked: bill.isPaid }}
               accessibilityLabel={`${bill.merchant}, ${formatCurrency(bill.amount)}, ${bill.isPaid ? 'Paid' : bill.dueDate}`}
             >
               <View style={styles.leftRow}>

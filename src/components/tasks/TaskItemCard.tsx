@@ -36,11 +36,14 @@ export const TaskItemCard: React.FC<TaskItemCardProps> = ({
       >
         <Pressable
           onPress={() => onToggle(task.id)}
-          hitSlop={8}
+          hitSlop={12}
           style={[
             styles.morningCheckbox,
             isCompleted ? styles.morningCheckboxChecked : styles.morningCheckboxUnchecked,
           ]}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: isCompleted }}
+          accessibilityLabel={`Mark ${task.title} as ${isCompleted ? 'incomplete' : 'complete'}`}
         >
           {isCompleted && <Check size={14} color="#FFFFFF" strokeWidth={2.8} />}
         </Pressable>

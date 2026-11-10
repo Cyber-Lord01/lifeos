@@ -78,7 +78,9 @@ export const CalendarWeekScheduleView: React.FC<CalendarWeekScheduleViewProps> =
                 onPress={() => onSelectDate(dayDateStr)}
                 style={styles.dayTopRow}
                 accessibilityRole="button"
-                accessibilityLabel={`Select ${heading}`}
+                accessibilityState={{ selected: isSelected }}
+                accessibilityLabel={`${heading}, ${dayEvents.length} events${isSelected ? ', selected' : ''}`}
+                hitSlop={6}
               >
                 <View style={styles.dayTitleGroup}>
                   <View
@@ -134,7 +136,8 @@ export const CalendarWeekScheduleView: React.FC<CalendarWeekScheduleViewProps> =
                           pressed && styles.eventRowPressed,
                         ]}
                         accessibilityRole="button"
-                        accessibilityLabel={`Event: ${ev.title}`}
+                        accessibilityLabel={`${ev.title}, ${ev.startTime} to ${ev.endTime}`}
+                        hitSlop={6}
                       >
                         <View style={[styles.categoryIndicatorBar, { backgroundColor: dotColor }]} />
 
@@ -176,6 +179,9 @@ export const CalendarWeekScheduleView: React.FC<CalendarWeekScheduleViewProps> =
                 <Pressable
                   onPress={() => onAddEventOnDate(dayDateStr)}
                   style={styles.emptyDayRow}
+                  accessibilityRole="button"
+                  accessibilityLabel={`No scheduled events on ${heading}. Tap to add event`}
+                  hitSlop={8}
                 >
                   <Sparkles size={13} color={Colors.secondary} strokeWidth={1.8} />
                   <Text style={styles.emptyDayText}>No scheduled events · Open focus day</Text>

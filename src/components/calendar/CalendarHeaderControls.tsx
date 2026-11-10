@@ -42,7 +42,8 @@ export const CalendarHeaderControls: React.FC<CalendarHeaderControlsProps> = ({
                 pressed && styles.buttonPressed,
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Previous"
+              accessibilityLabel="Previous month or period"
+              hitSlop={10}
             >
               <ChevronLeft size={18} color="#424846" strokeWidth={2.2} />
             </Pressable>
@@ -53,7 +54,8 @@ export const CalendarHeaderControls: React.FC<CalendarHeaderControlsProps> = ({
                 pressed && styles.buttonPressed,
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Next"
+              accessibilityLabel="Next month or period"
+              hitSlop={10}
             >
               <ChevronRight size={18} color="#424846" strokeWidth={2.2} />
             </Pressable>
@@ -69,6 +71,7 @@ export const CalendarHeaderControls: React.FC<CalendarHeaderControlsProps> = ({
             ]}
             accessibilityRole="button"
             accessibilityLabel="Jump to Today"
+            hitSlop={8}
           >
             <Text style={styles.todayPillText}>Today</Text>
           </Pressable>
@@ -81,6 +84,7 @@ export const CalendarHeaderControls: React.FC<CalendarHeaderControlsProps> = ({
             ]}
             accessibilityRole="button"
             accessibilityLabel="Add new calendar event"
+            hitSlop={8}
           >
             <Plus size={18} color="#FFFFFF" strokeWidth={2.4} />
           </Pressable>
@@ -102,6 +106,8 @@ export const CalendarHeaderControls: React.FC<CalendarHeaderControlsProps> = ({
               ]}
               accessibilityRole="tab"
               accessibilityState={{ selected: isActive }}
+              accessibilityLabel={`${label} calendar view`}
+              hitSlop={6}
             >
               <Text
                 style={[

@@ -286,6 +286,10 @@ export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
                       styles.categoryChip,
                       isSelected && styles.categoryChipSelected,
                     ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
+                    accessibilityLabel={`Category: ${cat.label}`}
+                    hitSlop={6}
                   >
                     <View
                       style={[
@@ -325,6 +329,10 @@ export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
                       styles.presetPill,
                       active && styles.presetPillActive,
                     ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={`Time slot: ${preset.displayStart} to ${preset.displayEnd}`}
+                    hitSlop={6}
                   >
                     <Clock
                       size={12}
@@ -365,6 +373,10 @@ export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
                   styles.togglePill,
                   hasVideoCall && styles.togglePillActive,
                 ]}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: hasVideoCall }}
+                accessibilityLabel="Include Zoom video meeting link"
+                hitSlop={6}
               >
                 <Video
                   size={14}
@@ -387,6 +399,10 @@ export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
                   styles.togglePill,
                   focusModeOn && styles.togglePillActive,
                 ]}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: focusModeOn }}
+                accessibilityLabel="Enable Focus Mode Do Not Disturb"
+                hitSlop={6}
               >
                 <Sparkles
                   size={14}

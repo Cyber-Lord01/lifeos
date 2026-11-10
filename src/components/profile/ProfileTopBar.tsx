@@ -46,8 +46,12 @@ export const ProfileTopBar: React.FC<ProfileTopBarProps> = ({
             pressed && styles.buttonPressed,
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Notifications"
-          hitSlop={6}
+          accessibilityLabel={
+            unreadNotificationsCount > 0
+              ? `Notifications, ${unreadNotificationsCount} unread`
+              : 'Notifications, no unread'
+          }
+          hitSlop={10}
         >
           <Bell size={21} color={Colors.onSurfaceVariant} strokeWidth={1.9} />
           {unreadNotificationsCount > 0 && <View style={styles.unreadDot} />}
@@ -60,7 +64,8 @@ export const ProfileTopBar: React.FC<ProfileTopBarProps> = ({
             pressed && styles.buttonPressed,
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Edit Profile"
+          accessibilityLabel={`Edit Profile, ${user.name}`}
+          hitSlop={8}
         >
           {user.avatarUrl ? (
             <Image

@@ -995,6 +995,7 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
               style={styles.closeIconBtn}
               accessibilityRole="button"
               accessibilityLabel="Close modal"
+              hitSlop={8}
             >
               <X size={19} color={Colors.onSurfaceVariant} />
             </Pressable>

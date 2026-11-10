@@ -354,6 +354,7 @@ export default function TasksScreen() {
           ]}
           accessibilityRole="button"
           accessibilityLabel="Create New Task"
+          hitSlop={8}
         >
           <Plus size={20} color={Colors.onPrimary} strokeWidth={2.4} />
           <Text style={styles.newTaskFabLabel}>New Task</Text>

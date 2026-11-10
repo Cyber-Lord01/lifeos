@@ -7,19 +7,22 @@ interface CheckboxButtonProps {
   checked: boolean;
   onToggle: () => void;
   size?: number;
+  accessibilityLabel?: string;
 }
 
 export const CheckboxButton: React.FC<CheckboxButtonProps> = ({
   checked,
   onToggle,
   size = 20,
+  accessibilityLabel,
 }) => {
   return (
     <Pressable
       onPress={onToggle}
-      hitSlop={10}
+      hitSlop={12}
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
+      accessibilityLabel={accessibilityLabel || (checked ? 'Task completed' : 'Mark task as complete')}
       style={({ pressed }) => [
         styles.box,
         {

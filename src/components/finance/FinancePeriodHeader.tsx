@@ -61,7 +61,9 @@ export const FinancePeriodHeader: React.FC<FinancePeriodHeaderProps> = ({
             pressed && styles.pillPressed,
           ]}
           accessibilityRole="button"
+          accessibilityState={{ expanded: dropdownOpen }}
           accessibilityLabel={`Selected month ${currentMeta.label}. Tap to switch month`}
+          hitSlop={8}
         >
           <Calendar size={15} color={Colors.primary} strokeWidth={2.1} />
           <Text style={styles.monthPillText}>{currentMeta.label}</Text>
@@ -88,6 +90,10 @@ export const FinancePeriodHeader: React.FC<FinancePeriodHeaderProps> = ({
                   styles.dropdownItem,
                   isSelected && styles.dropdownItemActive,
                 ]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSelected }}
+                accessibilityLabel={`Select period: ${option.label}`}
+                hitSlop={6}
               >
                 <Text
                   style={[

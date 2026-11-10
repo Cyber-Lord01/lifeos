@@ -84,7 +84,9 @@ export const TasksSearchBar: React.FC<TasksSearchBarProps> = ({
             pressed && styles.buttonPressed,
           ]}
           accessibilityRole="button"
+          accessibilityState={{ expanded: showAdvancedFilters }}
           accessibilityLabel="Filter tasks by category or priority"
+          hitSlop={8}
         >
           <SlidersHorizontal
             size={19}
@@ -109,6 +111,10 @@ export const TasksSearchBar: React.FC<TasksSearchBarProps> = ({
                   key={opt.key}
                   onPress={() => onSelectDomain(opt.key)}
                   style={[styles.chip, isSelected && styles.chipActive]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  accessibilityLabel={`Filter domain: ${opt.label}`}
+                  hitSlop={6}
                 >
                   <Text
                     style={[styles.chipText, isSelected && styles.chipTextActive]}
@@ -127,6 +133,10 @@ export const TasksSearchBar: React.FC<TasksSearchBarProps> = ({
                   key={opt.key}
                   onPress={() => onSelectPriority(opt.key)}
                   style={[styles.chip, isSelected && styles.chipActive]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  accessibilityLabel={`Filter priority: ${opt.label}`}
+                  hitSlop={6}
                 >
                   <Text
                     style={[styles.chipText, isSelected && styles.chipTextActive]}

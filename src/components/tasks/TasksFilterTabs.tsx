@@ -47,6 +47,7 @@ export const TasksFilterTabs: React.FC<TasksFilterTabsProps> = ({
               accessibilityRole="tab"
               accessibilityState={{ selected: isSelected }}
               accessibilityLabel={`${tab.label}, ${tab.count} tasks`}
+              hitSlop={8}
             >
               <Text
                 style={[

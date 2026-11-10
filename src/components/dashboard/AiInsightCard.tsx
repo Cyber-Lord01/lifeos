@@ -133,6 +133,9 @@ export const AiInsightCard: React.FC = () => {
                   styles.modalCancelBtn,
                   pressed && styles.pressed,
                 ]}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel schedule adjustment"
+                hitSlop={8}
               >
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </Pressable>
@@ -143,6 +146,9 @@ export const AiInsightCard: React.FC = () => {
                   styles.modalConfirmBtn,
                   pressed && styles.pressed,
                 ]}
+                accessibilityRole="button"
+                accessibilityLabel="Confirm schedule adjustment to 7:45 PM"
+                hitSlop={8}
               >
                 <Text style={styles.modalConfirmText}>Confirm Move</Text>
               </Pressable>

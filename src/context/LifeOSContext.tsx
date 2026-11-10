@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useMemo, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import {
   Task,
@@ -197,6 +197,38 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const saveGenerationRef = useRef(0);
   const isResettingRef = useRef(false);
 
+  // Synchronous refs for stable callbacks to read latest state without churning callback identities
+  const billsRef = useRef(bills);
+  billsRef.current = bills;
+  const transactionsRef = useRef(transactions);
+  transactionsRef.current = transactions;
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
+  const subscriptionsRef = useRef(subscriptions);
+  subscriptionsRef.current = subscriptions;
+  const userRef = useRef(user);
+  userRef.current = user;
+
+  const latestAssistantSnapshotRef = useRef({
+    userName: initialUser.name,
+    tasks: initialTasks,
+    priorityTasks: initialTasks.filter((t) => t.isPriority),
+    activeTasksCount: initialTasks.filter((t) => !t.completed).length,
+    completedTasksCount: 0,
+    totalTasksCount: initialTasks.length,
+    momentumPercentage: 0,
+    events: initialEvents,
+    meetingsCount: 0,
+    bills: initialBills,
+    subscriptions: initialSubscriptions,
+    budgetLimit: INITIAL_BUDGET_LIMIT,
+    currentSpending: 0,
+    monthlyIncome: 0,
+    netSavings: 0,
+  });
+
   // Hydrate application state from persistence on mount
   useEffect(() => {
     let isMounted = true;
@@ -353,7 +385,25 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [bills]
   );
 
-  const toggleTask = (id: string) => {
+  latestAssistantSnapshotRef.current = {
+    userName: user.name,
+    tasks,
+    priorityTasks,
+    activeTasksCount,
+    completedTasksCount,
+    totalTasksCount,
+    momentumPercentage,
+    events,
+    meetingsCount,
+    bills,
+    subscriptions,
+    budgetLimit,
+    currentSpending,
+    monthlyIncome,
+    netSavings,
+  };
+
+  const toggleTask = useCallback((id: string) => {
     setTasks((prev) =>
       prev.map((t) => {
         if (t.id === id) {
@@ -369,9 +419,9 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return t;
       })
     );
-  };
+  }, []);
 
-  const addTask = (input: NewTaskInput) => {
+  const addTask = useCallback((input: NewTaskInput) => {
     const newTask: Task = {
       id: `task-${Date.now()}`,
       title: input.title,
@@ -391,19 +441,19 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       createdAt: new Date().toISOString(),
     };
     setTasks((prev) => [newTask, ...prev]);
-  };
+  }, []);
 
-  const updateTask = (id: string, updates: Partial<Task>) => {
+  const updateTask = useCallback((id: string, updates: Partial<Task>) => {
     setTasks((prev) =>
       prev.map((t) => (t.id === id ? { ...t, ...updates, updatedAt: new Date().toISOString() } : t))
     );
-  };
+  }, []);
 
-  const deleteTask = (id: string) => {
+  const deleteTask = useCallback((id: string) => {
     setTasks((prev) => prev.filter((t) => t.id !== id));
-  };
+  }, []);
 
-  const toggleSubtask = (taskId: string, subtaskId: string) => {
+  const toggleSubtask = useCallback((taskId: string, subtaskId: string) => {
     setTasks((prev) =>
       prev.map((t) => {
         if (t.id === taskId && t.checklist) {
@@ -420,9 +470,9 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return t;
       })
     );
-  };
+  }, []);
 
-  const addEvent = (input: NewCalendarEventInput) => {
+  const addEvent = useCallback((input: NewCalendarEventInput) => {
     const newEvent: CalendarEvent = {
       id: `event-${Date.now()}`,
       title: input.title,
@@ -447,19 +497,19 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       createdAt: new Date().toISOString(),
     };
     setEvents((prev) => [...prev, newEvent]);
-  };
+  }, []);
 
-  const updateEvent = (id: string, updates: Partial<CalendarEvent>) => {
+  const updateEvent = useCallback((id: string, updates: Partial<CalendarEvent>) => {
     setEvents((prev) =>
       prev.map((e) => (e.id === id ? { ...e, ...updates, updatedAt: new Date().toISOString() } : e))
     );
-  };
+  }, []);
 
-  const deleteEvent = (id: string) => {
+  const deleteEvent = useCallback((id: string) => {
     setEvents((prev) => prev.filter((e) => e.id !== id));
-  };
+  }, []);
 
-  const addTransaction = (input: NewTransactionInput) => {
+  const addTransaction = useCallback((input: NewTransactionInput) => {
     const newTx: Transaction = {
       id: `tx-${Date.now()}`,
       title: input.title,
@@ -477,21 +527,21 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       isToday: input.isToday !== undefined ? input.isToday : true,
     };
     setTransactions((prev) => [newTx, ...prev]);
-  };
+  }, []);
 
-  const updateTransaction = (id: string, updates: Partial<Transaction>) => {
-    const result = executeUpdateTransaction(bills, transactions, id, updates);
+  const updateTransaction = useCallback((id: string, updates: Partial<Transaction>) => {
+    const result = executeUpdateTransaction(billsRef.current, transactionsRef.current, id, updates);
     setBills(result.bills);
     setTransactions(result.transactions);
-  };
+  }, []);
 
-  const deleteTransaction = (id: string) => {
-    const result = executeDeleteTransaction(bills, transactions, id);
+  const deleteTransaction = useCallback((id: string) => {
+    const result = executeDeleteTransaction(billsRef.current, transactionsRef.current, id);
     setBills(result.bills);
     setTransactions(result.transactions);
-  };
+  }, []);
 
-  const addBill = (input: NewBillInput) => {
+  const addBill = useCallback((input: NewBillInput) => {
     const newBill: Bill = {
       id: `bill-${Date.now()}`,
       merchant: input.merchant,
@@ -508,27 +558,27 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       createdAt: new Date().toISOString(),
     };
     setBills((prev) => [newBill, ...prev]);
-  };
+  }, []);
 
-  const updateBill = (id: string, updates: Partial<Bill>) => {
-    const result = executeUpdateBill(bills, transactions, id, updates);
+  const updateBill = useCallback((id: string, updates: Partial<Bill>) => {
+    const result = executeUpdateBill(billsRef.current, transactionsRef.current, id, updates);
     setBills(result.bills);
     setTransactions(result.transactions);
-  };
+  }, []);
 
-  const deleteBill = (id: string) => {
-    const result = executeDeleteBill(bills, transactions, id);
+  const deleteBill = useCallback((id: string) => {
+    const result = executeDeleteBill(billsRef.current, transactionsRef.current, id);
     setBills(result.bills);
     setTransactions(result.transactions);
-  };
+  }, []);
 
-  const payBill = (id: string) => {
-    const result = executePayBill(bills, transactions, id);
+  const payBill = useCallback((id: string) => {
+    const result = executePayBill(billsRef.current, transactionsRef.current, id);
     setBills(result.bills);
     setTransactions(result.transactions);
-  };
+  }, []);
 
-  const addSubscription = (input: NewSubscriptionInput) => {
+  const addSubscription = useCallback((input: NewSubscriptionInput) => {
     const cost = Math.max(0, Number(input.monthlyCost) || 0);
     const newSub: SubscriptionService = {
       id: `sub-${Date.now()}`,
@@ -543,9 +593,9 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       createdAt: new Date().toISOString(),
     };
     setSubscriptions((prev) => [...prev, newSub]);
-  };
+  }, []);
 
-  const updateSubscription = (id: string, updates: Partial<SubscriptionService>) => {
+  const updateSubscription = useCallback((id: string, updates: Partial<SubscriptionService>) => {
     setSubscriptions((prev) =>
       prev.map((s) => {
         if (s.id === id) {
@@ -558,13 +608,13 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return s;
       })
     );
-  };
+  }, []);
 
-  const deleteSubscription = (id: string) => {
+  const deleteSubscription = useCallback((id: string) => {
     setSubscriptions((prev) => prev.filter((s) => s.id !== id));
-  };
+  }, []);
 
-  const toggleSubscriptionStatus = (id: string) => {
+  const toggleSubscriptionStatus = useCallback((id: string) => {
     setSubscriptions((prev) =>
       prev.map((s) =>
         s.id === id
@@ -576,17 +626,17 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : s
       )
     );
-  };
+  }, []);
 
-  const setBudgetLimit = (newLimit: number) => {
+  const setBudgetLimit = useCallback((newLimit: number) => {
     setBudgetLimitState(newLimit);
-  };
+  }, []);
 
-  const dismissInsight = () => {
+  const dismissInsight = useCallback(() => {
     setHasInsightDismissed(true);
-  };
+  }, []);
 
-  const rescheduleConflictingMeeting = () => {
+  const rescheduleConflictingMeeting = useCallback(() => {
     setIsInsightRescheduled(true);
     setTasks((prev) =>
       prev.map((t) =>
@@ -613,68 +663,71 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : e
       )
     );
-  };
+  }, []);
 
-  const markNotificationsRead = () => {
+  const markNotificationsRead = useCallback(() => {
     setUnreadNotificationsCount(0);
-  };
+  }, []);
 
-  const applyBentoAction = (actionId: string) => {
-    setChatMessages((prev) =>
-      prev.map((msg) => {
-        if (msg.bentoAction && msg.bentoAction.id === actionId) {
-          const action = msg.bentoAction;
+  const applyBentoAction = useCallback(
+    (actionId: string) => {
+      setChatMessages((prev) =>
+        prev.map((msg) => {
+          if (msg.bentoAction && msg.bentoAction.id === actionId) {
+            const action = msg.bentoAction;
 
-          if (action.type === 'schedule_adjust') {
-            rescheduleConflictingMeeting();
-          } else if (action.type === 'bill_preauthorize' && action.targetEntityId) {
-            payBill(action.targetEntityId);
-          } else if (action.type === 'complete_task' && action.targetEntityId) {
-            const targetId = action.targetEntityId;
-            setTasks((prev) =>
-              prev.map((t) => {
-                if (t.id === targetId) {
-                  if (t.completed) return t; // Idempotent: already completed
-                  return {
-                    ...t,
-                    completed: true,
-                    completedAt:
-                      t.completedAt ||
-                      new Date().toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      }),
-                    updatedAt: new Date().toISOString(),
-                  };
-                }
-                return t;
-              })
-            );
-          } else if (action.type === 'create_task') {
-            addTask({
-              title: action.payloadTitle || 'Follow-up Task',
-              domain: 'personal',
-              priority: 'medium',
-              ritualTime: 'evening',
-              scheduleBucket: 'today',
-            });
+            if (action.type === 'schedule_adjust') {
+              rescheduleConflictingMeeting();
+            } else if (action.type === 'bill_preauthorize' && action.targetEntityId) {
+              payBill(action.targetEntityId);
+            } else if (action.type === 'complete_task' && action.targetEntityId) {
+              const targetId = action.targetEntityId;
+              setTasks((prevTasks) =>
+                prevTasks.map((t) => {
+                  if (t.id === targetId) {
+                    if (t.completed) return t; // Idempotent: already completed
+                    return {
+                      ...t,
+                      completed: true,
+                      completedAt:
+                        t.completedAt ||
+                        new Date().toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        }),
+                      updatedAt: new Date().toISOString(),
+                    };
+                  }
+                  return t;
+                })
+              );
+            } else if (action.type === 'create_task') {
+              addTask({
+                title: action.payloadTitle || 'Follow-up Task',
+                domain: 'personal',
+                priority: 'medium',
+                ritualTime: 'evening',
+                scheduleBucket: 'today',
+              });
+            }
+
+            return {
+              ...msg,
+              bentoAction: {
+                ...action,
+                applied: true,
+                cancelled: false,
+              },
+            };
           }
+          return msg;
+        })
+      );
+    },
+    [rescheduleConflictingMeeting, payBill, addTask]
+  );
 
-          return {
-            ...msg,
-            bentoAction: {
-              ...action,
-              applied: true,
-              cancelled: false,
-            },
-          };
-        }
-        return msg;
-      })
-    );
-  };
-
-  const cancelBentoAction = (actionId: string) => {
+  const cancelBentoAction = useCallback((actionId: string) => {
     setChatMessages((prev) =>
       prev.map((msg) => {
         if (msg.bentoAction && msg.bentoAction.id === actionId) {
@@ -690,9 +743,9 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return msg;
       })
     );
-  };
+  }, []);
 
-  const sendChatMessage = (text: string) => {
+  const sendChatMessage = useCallback((text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
 
@@ -707,23 +760,7 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setChatMessages((prev) => [...prev, userMessage]);
     setIsAssistantThinking(true);
 
-    const snapshot = {
-      userName: user.name,
-      tasks,
-      priorityTasks,
-      activeTasksCount,
-      completedTasksCount,
-      totalTasksCount,
-      momentumPercentage,
-      events,
-      meetingsCount,
-      bills,
-      subscriptions,
-      budgetLimit,
-      currentSpending,
-      monthlyIncome,
-      netSavings,
-    };
+    const snapshot = latestAssistantSnapshotRef.current;
 
     setTimeout(() => {
       const replyTime = new Date().toLocaleTimeString([], {
@@ -734,9 +771,9 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setChatMessages((prev) => [...prev, response]);
       setIsAssistantThinking(false);
     }, 380);
-  };
+  }, []);
 
-  const updateUserProfile = (updates: Partial<UserProfile>) => {
+  const updateUserProfile = useCallback((updates: Partial<UserProfile>) => {
     setUser((prev) => ({
       ...prev,
       ...updates,
@@ -767,9 +804,9 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         )
       );
     }
-  };
+  }, []);
 
-  const toggleConnectedAccount = (integrationId: string) => {
+  const toggleConnectedAccount = useCallback((integrationId: string) => {
     setUser((prev) => {
       const nextAccounts = prev.connectedAccounts.map((acc) =>
         acc.id === integrationId ? { ...acc, connected: !acc.connected } : acc
@@ -779,9 +816,9 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         connectedAccounts: nextAccounts,
       };
     });
-  };
+  }, []);
 
-  const clearCompanionHistory = () => {
+  const clearCompanionHistory = useCallback(() => {
     setChatMessages([
       {
         id: `msg-reset-${Date.now()}`,
@@ -793,9 +830,9 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }),
       },
     ]);
-  };
+  }, []);
 
-  const resetProfileAndPreferences = async () => {
+  const resetProfileAndPreferences = useCallback(async () => {
     isResettingRef.current = true;
     saveGenerationRef.current++; // invalidates any pending debounced writes
 
@@ -817,94 +854,164 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setTimeout(() => {
       isResettingRef.current = false;
     }, 100);
-  };
+  }, []);
 
-  const exportLifeDataJson = () => {
+  const exportLifeDataJson = useCallback(() => {
+    const currentTasks = tasksRef.current;
+    const currentEvents = eventsRef.current;
+    const currentBills = billsRef.current;
+    const currentTransactions = transactionsRef.current;
+    const currentSubs = subscriptionsRef.current;
+    const currentUser = userRef.current;
+
     const payload = {
       exportedAt: new Date().toISOString(),
       appVersion: 'LifeOS v2.4.0 (Build 412)',
       storageMode: 'local-first-on-device',
-      profile: user,
+      profile: currentUser,
       summary: {
-        tasksCount: tasks.length,
-        eventsCount: events.length,
-        billsCount: bills.length,
-        transactionsCount: transactions.length,
-        subscriptionsCount: subscriptions.length,
+        tasksCount: currentTasks.length,
+        eventsCount: currentEvents.length,
+        billsCount: currentBills.length,
+        transactionsCount: currentTransactions.length,
+        subscriptionsCount: currentSubs.length,
         budgetLimit,
       },
+      tasks: currentTasks,
+      events: currentEvents,
+      bills: currentBills,
+      transactions: currentTransactions,
+      subscriptions: currentSubs,
+    };
+    return JSON.stringify(payload, null, 2);
+  }, [budgetLimit]);
+
+  // Memoize the full context value to prevent unnecessary consumer re-renders
+  const contextValue = useMemo<LifeOSContextType>(
+    () => ({
+      isHydrated,
+      user,
       tasks,
+      priorityTasks,
       events,
       bills,
       transactions,
       subscriptions,
-    };
-    return JSON.stringify(payload, null, 2);
-  };
+      chatMessages,
+      isAssistantThinking,
+      hasInsightDismissed,
+      isInsightRescheduled,
+      unreadNotificationsCount,
+      budgetLimit,
+      currentSpending,
+      monthlyIncome,
+      netSavings,
+      todaySpent,
+      meetingsCount,
+      dueTomorrowCount,
+      activeTasksCount,
+      completedTasksCount,
+      totalTasksCount,
+      remainingTodayCount,
+      upcomingTasksCount,
+      completedHistoryCount,
+      momentumPercentage,
+      toggleTask,
+      addTask,
+      updateTask,
+      deleteTask,
+      toggleSubtask,
+      addEvent,
+      updateEvent,
+      deleteEvent,
+      addTransaction,
+      updateTransaction,
+      deleteTransaction,
+      addBill,
+      updateBill,
+      deleteBill,
+      payBill,
+      addSubscription,
+      updateSubscription,
+      deleteSubscription,
+      toggleSubscriptionStatus,
+      setBudgetLimit,
+      dismissInsight,
+      rescheduleConflictingMeeting,
+      markNotificationsRead,
+      applyBentoAction,
+      cancelBentoAction,
+      sendChatMessage,
+      updateUserProfile,
+      toggleConnectedAccount,
+      clearCompanionHistory,
+      resetProfileAndPreferences,
+      exportLifeDataJson,
+    }),
+    [
+      isHydrated,
+      user,
+      tasks,
+      priorityTasks,
+      events,
+      bills,
+      transactions,
+      subscriptions,
+      chatMessages,
+      isAssistantThinking,
+      hasInsightDismissed,
+      isInsightRescheduled,
+      unreadNotificationsCount,
+      budgetLimit,
+      currentSpending,
+      monthlyIncome,
+      netSavings,
+      todaySpent,
+      meetingsCount,
+      dueTomorrowCount,
+      activeTasksCount,
+      completedTasksCount,
+      totalTasksCount,
+      remainingTodayCount,
+      upcomingTasksCount,
+      completedHistoryCount,
+      momentumPercentage,
+      toggleTask,
+      addTask,
+      updateTask,
+      deleteTask,
+      toggleSubtask,
+      addEvent,
+      updateEvent,
+      deleteEvent,
+      addTransaction,
+      updateTransaction,
+      deleteTransaction,
+      addBill,
+      updateBill,
+      deleteBill,
+      payBill,
+      addSubscription,
+      updateSubscription,
+      deleteSubscription,
+      toggleSubscriptionStatus,
+      setBudgetLimit,
+      dismissInsight,
+      rescheduleConflictingMeeting,
+      markNotificationsRead,
+      applyBentoAction,
+      cancelBentoAction,
+      sendChatMessage,
+      updateUserProfile,
+      toggleConnectedAccount,
+      clearCompanionHistory,
+      resetProfileAndPreferences,
+      exportLifeDataJson,
+    ]
+  );
 
   return (
-    <LifeOSContext.Provider
-      value={{
-        isHydrated,
-        user,
-        tasks,
-        priorityTasks,
-        events,
-        bills,
-        transactions,
-        subscriptions,
-        chatMessages,
-        isAssistantThinking,
-        hasInsightDismissed,
-        isInsightRescheduled,
-        unreadNotificationsCount,
-        budgetLimit,
-        currentSpending,
-        monthlyIncome,
-        netSavings,
-        todaySpent,
-        meetingsCount,
-        dueTomorrowCount,
-        activeTasksCount,
-        completedTasksCount,
-        totalTasksCount,
-        remainingTodayCount,
-        upcomingTasksCount,
-        completedHistoryCount,
-        momentumPercentage,
-        toggleTask,
-        addTask,
-        updateTask,
-        deleteTask,
-        toggleSubtask,
-        addEvent,
-        updateEvent,
-        deleteEvent,
-        addTransaction,
-        updateTransaction,
-        deleteTransaction,
-        addBill,
-        updateBill,
-        deleteBill,
-        payBill,
-        addSubscription,
-        updateSubscription,
-        deleteSubscription,
-        toggleSubscriptionStatus,
-        setBudgetLimit,
-        dismissInsight,
-        rescheduleConflictingMeeting,
-        markNotificationsRead,
-        applyBentoAction,
-        cancelBentoAction,
-        sendChatMessage,
-        updateUserProfile,
-        toggleConnectedAccount,
-        clearCompanionHistory,
-        resetProfileAndPreferences,
-        exportLifeDataJson,
-      }}
-    >
+    <LifeOSContext.Provider value={contextValue}>
       {!isHydrated ? (
         <View style={styles.hydrationLoadingContainer}>
           <ActivityIndicator size="small" color={Colors.primary} />

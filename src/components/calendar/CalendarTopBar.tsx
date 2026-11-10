@@ -48,7 +48,12 @@ export const CalendarTopBar: React.FC<CalendarTopBarProps> = ({
             pressed && styles.buttonPressed,
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Notifications"
+          accessibilityLabel={
+            unreadNotificationsCount > 0
+              ? `Notifications, ${unreadNotificationsCount} unread`
+              : 'Notifications, no unread'
+          }
+          hitSlop={10}
         >
           <Bell size={20} color="#424846" strokeWidth={2} />
           {unreadNotificationsCount > 0 && <View style={styles.unreadDot} />}
@@ -61,7 +66,8 @@ export const CalendarTopBar: React.FC<CalendarTopBarProps> = ({
             pressed && styles.buttonPressed,
           ]}
           accessibilityRole="button"
-          accessibilityLabel="User Profile"
+          accessibilityLabel={`Profile, ${user.name}`}
+          hitSlop={8}
         >
           {user.avatarUrl ? (
             <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />

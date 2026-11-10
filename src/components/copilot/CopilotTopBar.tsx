@@ -30,9 +30,9 @@ export const CopilotTopBar: React.FC<CopilotTopBarProps> = ({
             styles.backButton,
             pressed && styles.buttonPressed,
           ]}
-          hitSlop={8}
+          hitSlop={10}
           accessibilityRole="button"
-          accessibilityLabel="Go Back"
+          accessibilityLabel="Go back to previous screen"
         >
           <ChevronLeft size={22} color={Colors.onSurface} strokeWidth={2.2} />
         </Pressable>
@@ -52,7 +52,8 @@ export const CopilotTopBar: React.FC<CopilotTopBarProps> = ({
           pressed && styles.buttonPressed,
         ]}
         accessibilityRole="button"
-        accessibilityLabel="User Profile"
+        accessibilityLabel={`User Profile, ${user.name}`}
+        hitSlop={8}
       >
         {user.avatarUrl ? (
           <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />

@@ -114,6 +114,7 @@ export const RecentTransactionsSection: React.FC<
           accessibilityLabel={
             showAll ? 'Show recent transactions' : 'View all transactions'
           }
+          hitSlop={8}
         >
           <Text style={styles.viewAllText}>
             {showAll ? 'Show less' : 'View all'}

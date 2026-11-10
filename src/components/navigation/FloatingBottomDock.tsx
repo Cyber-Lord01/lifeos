@@ -73,10 +73,10 @@ export const FloatingBottomDock: React.FC<BottomTabBarProps> = ({
                 onPress={onPress}
                 onLongPress={onLongPress}
                 style={styles.tabButton}
-                accessibilityRole="button"
-                accessibilityState={isFocused ? { selected: true } : {}}
-                accessibilityLabel={`${tabConfig.label} tab`}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isFocused }}
+                accessibilityLabel={`${tabConfig.label}, tab ${index + 1} of ${state.routes.length}${isFocused ? ', active' : ''}`}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <View style={styles.iconWrapper}>
                   <IconComponent

@@ -65,12 +65,14 @@ export const PriorityTasksSection: React.FC = () => {
                 isCompleted && styles.taskCardCompleted,
                 pressed && styles.cardPressed,
               ]}
-              accessibilityRole="button"
-              accessibilityLabel={`${task.title}, ${isCompleted ? 'Completed' : 'Pending'}`}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: isCompleted }}
+              accessibilityLabel={`${task.title}, priority ${task.priority}, ${isCompleted ? 'completed' : 'not completed'}`}
             >
               <CheckboxButton
                 checked={isCompleted}
                 onToggle={() => toggleTask(task.id)}
+                accessibilityLabel={`Toggle ${task.title}`}
               />
 
               <View style={styles.taskContent}>
