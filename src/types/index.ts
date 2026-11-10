@@ -88,7 +88,10 @@ export interface Bill {
   amount: number;
   currency?: string;
   dueDate: string;
+  dueBadgeLabel?: string; // e.g., 'Due in 1 day'
   isDueTomorrow?: boolean;
+  isAutoPay?: boolean;
+  paymentMethodLabel?: string; // e.g., 'Review', 'Direct Debit', 'Visa · 8492'
   category: 'utilities' | 'software' | 'fitness' | 'lifestyle';
   isPaid: boolean;
   paidAt?: string;
@@ -103,12 +106,28 @@ export interface Transaction {
   id: string;
   title: string;
   merchant?: string;
+  subtitle?: string; // e.g., 'Groceries · Today, 10:15 AM'
+  badgeLabel?: string; // e.g., 'Salary'
   amount: number;
   currency: string;
   category: string;
   transactionType: 'debit' | 'credit';
   date: string;
+  monthKey?: string; // e.g., '2024-10', '2024-09', '2024-08'
+  weekBucket?: 1 | 2 | 3 | 4;
+  iconName?: 'cart' | 'salary' | 'coffee' | 'car' | 'bolt' | 'home' | 'sparkles';
   isToday?: boolean;
+  isCycleAggregate?: boolean;
+  linkedBillId?: string;
+}
+
+export interface SubscriptionService {
+  id: string;
+  name: string;
+  priceLabel: string; // e.g., '$11.99/mo'
+  monthlyCost: number;
+  iconType: 'audio' | 'movie' | 'bot' | 'cloud';
+  tone: 'neutral' | 'coral' | 'lavender';
 }
 
 export interface UserProfile {

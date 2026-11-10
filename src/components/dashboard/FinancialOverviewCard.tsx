@@ -12,6 +12,7 @@ import { GlassCard } from '../common/GlassCard';
 import { ProgressBar } from '../common/ProgressBar';
 import { Colors, Fonts, Spacing, BorderRadius } from '../../constants/theme';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { formatCurrency } from '../../utils/financeUtils';
 
 export const FinancialOverviewCard: React.FC = () => {
   const router = useRouter();
@@ -19,10 +20,12 @@ export const FinancialOverviewCard: React.FC = () => {
 
   const [showPayConfirmModal, setShowPayConfirmModal] = useState(false);
 
-  const spendPercentage = Math.min(
-    Math.round((currentSpending / budgetLimit) * 100),
-    100
-  );
+  const spendPercentage =
+    budgetLimit > 0
+      ? Math.min(Math.round((currentSpending / budgetLimit) * 100), 100)
+      : currentSpending > 0
+      ? 100
+      : 0;
   const remainingAmount = Math.max(budgetLimit - currentSpending, 0);
 
   const primaryBill = bills.find((b) => b.id === 'b-1') || bills[0];
@@ -59,14 +62,10 @@ export const FinancialOverviewCard: React.FC = () => {
           <View style={styles.amountRow}>
             <View style={styles.amountLeft}>
               <Text style={styles.spentAmount}>
-                $
-                {currentSpending.toLocaleString('en-US', {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
+                {formatCurrency(currentSpending)}
               </Text>
               <Text style={styles.limitText}>
-                of ${budgetLimit.toLocaleString('en-US')} limit
+                of {formatCurrency(budgetLimit, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} limit
               </Text>
             </View>
             <Text style={styles.percentUsedText}>{spendPercentage}% used</Text>
@@ -81,12 +80,7 @@ export const FinancialOverviewCard: React.FC = () => {
 
           <View style={styles.remainingRow}>
             <Text style={styles.remainingText}>
-              $
-              {remainingAmount.toLocaleString('en-US', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}{' '}
-              remaining
+              {formatCurrency(remainingAmount)} remaining
             </Text>
             <Text style={styles.daysLeftText}>7 days left in cycle</Text>
           </View>

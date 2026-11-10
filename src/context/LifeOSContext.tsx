@@ -5,9 +5,11 @@ import {
   CalendarEventCategory,
   Bill,
   Transaction,
+  SubscriptionService,
   UserProfile,
   ChatMessage,
 } from '../types';
+import { calculateMonthlyFinancials } from '../utils/financeUtils';
 
 export interface NewTaskInput {
   title: string;
@@ -44,6 +46,32 @@ export interface NewCalendarEventInput {
   focusModeOn?: boolean;
 }
 
+export interface NewTransactionInput {
+  title: string;
+  merchant?: string;
+  amount: number;
+  category: string;
+  transactionType: 'debit' | 'credit';
+  date?: string;
+  monthKey?: string;
+  weekBucket?: 1 | 2 | 3 | 4;
+  badgeLabel?: string;
+  iconName?: Transaction['iconName'];
+  isToday?: boolean;
+}
+
+export interface NewBillInput {
+  merchant: string;
+  amount: number;
+  dueDate: string;
+  dueBadgeLabel?: string;
+  isDueTomorrow?: boolean;
+  isAutoPay?: boolean;
+  paymentMethodLabel?: string;
+  category: Bill['category'];
+  iconName?: string;
+}
+
 interface LifeOSContextType {
   user: UserProfile;
   tasks: Task[];
@@ -51,12 +79,15 @@ interface LifeOSContextType {
   events: CalendarEvent[];
   bills: Bill[];
   transactions: Transaction[];
+  subscriptions: SubscriptionService[];
   chatMessages: ChatMessage[];
   hasInsightDismissed: boolean;
   isInsightRescheduled: boolean;
   unreadNotificationsCount: number;
   budgetLimit: number;
   currentSpending: number;
+  monthlyIncome: number;
+  netSavings: number;
   todaySpent: number;
   meetingsCount: number;
   dueTomorrowCount: number;
@@ -75,7 +106,14 @@ interface LifeOSContextType {
   addEvent: (input: NewCalendarEventInput) => void;
   updateEvent: (id: string, updates: Partial<CalendarEvent>) => void;
   deleteEvent: (id: string) => void;
+  addTransaction: (input: NewTransactionInput) => void;
+  updateTransaction: (id: string, updates: Partial<Transaction>) => void;
+  deleteTransaction: (id: string) => void;
+  addBill: (input: NewBillInput) => void;
+  updateBill: (id: string, updates: Partial<Bill>) => void;
+  deleteBill: (id: string) => void;
   payBill: (id: string) => void;
+  setBudgetLimit: (newLimit: number) => void;
   dismissInsight: () => void;
   rescheduleConflictingMeeting: () => void;
   markNotificationsRead: () => void;
@@ -506,62 +544,279 @@ const initialBills: Bill[] = [
     merchant: 'Nordic Clean Energy',
     amount: 128.4,
     currency: 'USD',
-    dueDate: 'Due tomorrow, Oct 25',
+    dueDate: 'Due Tomorrow, Oct 25',
+    dueBadgeLabel: 'Due in 1 day',
     isDueTomorrow: true,
+    isAutoPay: false,
+    paymentMethodLabel: 'Review',
     category: 'utilities',
     isPaid: false,
     iconName: 'bolt',
   },
   {
     id: 'b-2',
-    merchant: 'Google One & Cloud Suite',
-    amount: 19.99,
+    merchant: 'Figma Professional',
+    amount: 45.0,
     currency: 'USD',
-    dueDate: 'Due in 3 days, Oct 27',
+    dueDate: 'Due Oct 28',
     isDueTomorrow: false,
+    isAutoPay: true,
+    paymentMethodLabel: 'Direct Debit',
     category: 'software',
     isPaid: false,
     isSubscription: true,
     cycleInterval: 'monthly',
-    iconName: 'cloud',
+    iconName: 'brush',
   },
   {
     id: 'b-3',
-    merchant: 'Equinox Health & Fitness',
+    merchant: 'Equinox Membership',
     amount: 195.0,
     currency: 'USD',
-    dueDate: 'Due in 6 days, Oct 30',
+    dueDate: 'Due Oct 30 · Monthly',
     isDueTomorrow: false,
+    isAutoPay: false,
+    paymentMethodLabel: 'Visa · 8492',
     category: 'fitness',
     isPaid: false,
     isSubscription: true,
     cycleInterval: 'monthly',
-    iconName: 'activity',
+    iconName: 'fitness',
+  },
+];
+
+const initialSubscriptions: SubscriptionService[] = [
+  {
+    id: 'sub-1',
+    name: 'Spotify',
+    priceLabel: '$11.99/mo',
+    monthlyCost: 11.99,
+    iconType: 'audio',
+    tone: 'neutral',
+  },
+  {
+    id: 'sub-2',
+    name: 'Netflix',
+    priceLabel: '$15.49/mo',
+    monthlyCost: 15.49,
+    iconType: 'movie',
+    tone: 'coral',
+  },
+  {
+    id: 'sub-3',
+    name: 'Claude Pro',
+    priceLabel: '$20.00/mo',
+    monthlyCost: 20.0,
+    iconType: 'bot',
+    tone: 'lavender',
+  },
+  {
+    id: 'sub-4',
+    name: 'iCloud 2TB',
+    priceLabel: '$9.99/mo',
+    monthlyCost: 9.99,
+    iconType: 'cloud',
+    tone: 'neutral',
   },
 ];
 
 const initialTransactions: Transaction[] = [
+  // Top 4 visible Recent Transactions for October 2024 matching Stitch
   {
     id: 'tx-1',
-    title: 'Artisan Roast Coffee & Pastry',
-    merchant: 'Blue Bottle Coffee',
-    amount: 14.5,
+    title: 'Whole Foods Market',
+    merchant: 'Whole Foods Market',
+    subtitle: 'Groceries · Today, 10:15 AM',
+    amount: 64.2,
     currency: 'USD',
-    category: 'Dining',
+    category: 'Groceries',
     transactionType: 'debit',
-    date: 'Today, 8:15 AM',
+    date: 'Today, 10:15 AM',
+    monthKey: '2024-10',
+    weekBucket: 4,
+    iconName: 'cart',
     isToday: true,
   },
   {
     id: 'tx-2',
-    title: 'Organic Farmers Market',
-    merchant: 'Green Valley Market',
-    amount: 28.0,
+    title: 'Acme Corp Payroll',
+    merchant: 'Acme Corp Payroll',
+    subtitle: 'Direct Deposit · Yesterday',
+    badgeLabel: 'Salary',
+    amount: 2925.0,
+    currency: 'USD',
+    category: 'Direct Deposit',
+    transactionType: 'credit',
+    date: 'Yesterday',
+    monthKey: '2024-10',
+    weekBucket: 4,
+    iconName: 'salary',
+    isToday: false,
+  },
+  {
+    id: 'tx-3',
+    title: 'Blue Bottle Coffee',
+    merchant: 'Blue Bottle Coffee',
+    subtitle: 'Dining · Yesterday, 3:40 PM',
+    amount: 6.5,
+    currency: 'USD',
+    category: 'Dining',
+    transactionType: 'debit',
+    date: 'Yesterday, 3:40 PM',
+    monthKey: '2024-10',
+    weekBucket: 4,
+    iconName: 'coffee',
+    isToday: false,
+  },
+  {
+    id: 'tx-4',
+    title: 'Uber Technologies',
+    merchant: 'Uber Technologies',
+    subtitle: 'Transport · Oct 22, 9:15 PM',
+    amount: 24.8,
+    currency: 'USD',
+    category: 'Transport',
+    transactionType: 'debit',
+    date: 'Oct 22, 9:15 PM',
+    monthKey: '2024-10',
+    weekBucket: 4,
+    iconName: 'car',
+    isToday: false,
+  },
+
+  // Earlier October 2024 ledger records (visible when "View all" is expanded)
+  // Week 4 earlier debit ($464.50 + $64.20 + $6.50 + $24.80 = $560.00 W4 total)
+  {
+    id: 'tx-oct-w4',
+    title: 'Nordic Home & Studio Reserve',
+    merchant: 'Nordic Home & Studio Reserve',
+    subtitle: 'Housing · Oct 21, 11:00 AM',
+    amount: 464.5,
+    currency: 'USD',
+    category: 'Housing',
+    transactionType: 'debit',
+    date: 'Oct 21, 11:00 AM',
+    monthKey: '2024-10',
+    weekBucket: 4,
+    iconName: 'home',
+    isToday: false,
+    isCycleAggregate: true,
+  },
+  // Week 3 debit ($590.00 W3 total)
+  {
+    id: 'tx-oct-w3',
+    title: 'Autumn Wellness & Essentials',
+    merchant: 'Autumn Wellness & Essentials',
+    subtitle: 'Lifestyle · Oct 18, 2:15 PM',
+    amount: 590.0,
+    currency: 'USD',
+    category: 'Lifestyle',
+    transactionType: 'debit',
+    date: 'Oct 18, 2:15 PM',
+    monthKey: '2024-10',
+    weekBucket: 3,
+    iconName: 'sparkles',
+    isToday: false,
+    isCycleAggregate: true,
+  },
+  // Week 2 debit ($710.00 W2 total) & Mid-Month Payroll Credit (+$2,925.00 -> +$5,850.00 monthly income)
+  {
+    id: 'tx-oct-w2',
+    title: 'Scandinavian Transit & Dining',
+    merchant: 'Scandinavian Transit & Dining',
+    subtitle: 'Travel · Oct 11, 6:40 PM',
+    amount: 710.0,
+    currency: 'USD',
+    category: 'Travel',
+    transactionType: 'debit',
+    date: 'Oct 11, 6:40 PM',
+    monthKey: '2024-10',
+    weekBucket: 2,
+    iconName: 'car',
+    isToday: false,
+    isCycleAggregate: true,
+  },
+  {
+    id: 'tx-oct-pay1',
+    title: 'Acme Corp Payroll',
+    merchant: 'Acme Corp Payroll',
+    subtitle: 'Direct Deposit · Oct 10',
+    badgeLabel: 'Salary',
+    amount: 2925.0,
+    currency: 'USD',
+    category: 'Direct Deposit',
+    transactionType: 'credit',
+    date: 'Oct 10',
+    monthKey: '2024-10',
+    weekBucket: 2,
+    iconName: 'salary',
+    isToday: false,
+    isCycleAggregate: true,
+  },
+  // Week 1 debit ($620.00 W1 total -> W1 $620 + W2 $710 + W3 $590 + W4 $560 = $2,480.00)
+  {
+    id: 'tx-oct-w1',
+    title: 'October Residence & Utilities Split',
+    merchant: 'October Residence & Utilities Split',
+    subtitle: 'Utilities · Oct 4, 9:00 AM',
+    amount: 620.0,
+    currency: 'USD',
+    category: 'Utilities',
+    transactionType: 'debit',
+    date: 'Oct 4, 9:00 AM',
+    monthKey: '2024-10',
+    weekBucket: 1,
+    iconName: 'home',
+    isToday: false,
+    isCycleAggregate: true,
+  },
+
+  // September 2024 records for Month Selector switching
+  {
+    id: 'tx-sep-1',
+    title: 'Whole Foods Market',
+    merchant: 'Whole Foods Market',
+    subtitle: 'Groceries · Sep 28, 11:20 AM',
+    amount: 540.0,
     currency: 'USD',
     category: 'Groceries',
     transactionType: 'debit',
-    date: 'Today, 9:20 AM',
-    isToday: true,
+    date: 'Sep 28, 11:20 AM',
+    monthKey: '2024-09',
+    weekBucket: 4,
+    iconName: 'cart',
+    isToday: false,
+  },
+  {
+    id: 'tx-sep-2',
+    title: 'Acme Corp Payroll',
+    merchant: 'Acme Corp Payroll',
+    subtitle: 'Direct Deposit · Sep 25',
+    badgeLabel: 'Salary',
+    amount: 5850.0,
+    currency: 'USD',
+    category: 'Direct Deposit',
+    transactionType: 'credit',
+    date: 'Sep 25',
+    monthKey: '2024-09',
+    weekBucket: 4,
+    iconName: 'salary',
+    isToday: false,
+  },
+  {
+    id: 'tx-sep-3',
+    title: 'Copenhagen Design Retreat',
+    merchant: 'Copenhagen Design Retreat',
+    subtitle: 'Travel · Sep 14, 4:00 PM',
+    amount: 1680.0,
+    currency: 'USD',
+    category: 'Travel',
+    transactionType: 'debit',
+    date: 'Sep 14, 4:00 PM',
+    monthKey: '2024-09',
+    weekBucket: 2,
+    iconName: 'car',
+    isToday: false,
   },
 ];
 
@@ -610,12 +865,12 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [events, setEvents] = useState<CalendarEvent[]>(initialEvents);
   const [bills, setBills] = useState<Bill[]>(initialBills);
   const [transactions, setTransactions] = useState<Transaction[]>(initialTransactions);
+  const [subscriptions] = useState<SubscriptionService[]>(initialSubscriptions);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(initialChatMessages);
   const [hasInsightDismissed, setHasInsightDismissed] = useState<boolean>(false);
   const [isInsightRescheduled, setIsInsightRescheduled] = useState<boolean>(false);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(2);
-  const [budgetLimit] = useState<number>(3800);
-  const [baseMonthlySpend] = useState<number>(2437.5); // $2,437.50 + $42.50 today = $2,480.00
+  const [budgetLimit, setBudgetLimitState] = useState<number>(3800);
 
   const priorityTasks = useMemo(
     () => tasks.filter((t) => t.isPriority),
@@ -659,18 +914,25 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [completedTasksCount, totalTasksCount]
   );
 
+  const octoberFinancials = useMemo(
+    () => calculateMonthlyFinancials(transactions, '2024-10', budgetLimit),
+    [transactions, budgetLimit]
+  );
+
   const todaySpent = useMemo(
     () =>
-      transactions
-        .filter((tx) => tx.isToday && tx.transactionType === 'debit')
-        .reduce((sum, tx) => sum + tx.amount, 0),
+      Number(
+        transactions
+          .filter((tx) => tx.isToday && tx.transactionType === 'debit')
+          .reduce((sum, tx) => sum + tx.amount, 0)
+          .toFixed(2)
+      ),
     [transactions]
   );
 
-  const currentSpending = useMemo(
-    () => baseMonthlySpend + todaySpent,
-    [baseMonthlySpend, todaySpent]
-  );
+  const currentSpending = octoberFinancials.monthlySpending;
+  const monthlyIncome = octoberFinancials.monthlyIncome;
+  const netSavings = octoberFinancials.netSavings;
 
   // Today's meetings count (Oct 24 work & product meetings = 2 initially)
   const meetingsCount = useMemo(
@@ -827,6 +1089,101 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setEvents((prev) => prev.filter((e) => e.id !== id));
   };
 
+  const addTransaction = (input: NewTransactionInput) => {
+    const cleanAmount = Math.abs(Number(input.amount) || 0);
+    if (cleanAmount <= 0 || !input.title.trim()) return;
+
+    const dateStr = input.date?.trim() || 'Today, Just now';
+    const categoryStr = input.category?.trim() || 'General';
+    const newTx: Transaction = {
+      id: `tx-${Date.now()}`,
+      title: input.title.trim(),
+      merchant: input.merchant?.trim() || input.title.trim(),
+      subtitle: `${categoryStr} · ${dateStr}`,
+      badgeLabel:
+        input.badgeLabel ||
+        (input.transactionType === 'credit' ? 'Income' : undefined),
+      amount: Number(cleanAmount.toFixed(2)),
+      currency: 'USD',
+      category: categoryStr,
+      transactionType: input.transactionType,
+      date: dateStr,
+      monthKey: input.monthKey || '2024-10',
+      weekBucket: input.weekBucket || 4,
+      iconName:
+        input.iconName ||
+        (input.transactionType === 'credit' ? 'salary' : 'cart'),
+      isToday: input.isToday ?? dateStr.toLowerCase().includes('today'),
+      isCycleAggregate: false,
+    };
+
+    setTransactions((prev) => [newTx, ...prev]);
+  };
+
+  const updateTransaction = (id: string, updates: Partial<Transaction>) => {
+    setTransactions((prev) =>
+      prev.map((tx) => {
+        if (tx.id !== id) return tx;
+        const nextCat = updates.category ?? tx.category;
+        const nextDate = updates.date ?? tx.date;
+        return {
+          ...tx,
+          ...updates,
+          subtitle:
+            updates.subtitle ?? `${nextCat} · ${nextDate}`,
+        };
+      })
+    );
+  };
+
+  const deleteTransaction = (id: string) => {
+    setTransactions((prev) => prev.filter((tx) => tx.id !== id));
+  };
+
+  const addBill = (input: NewBillInput) => {
+    const cleanAmount = Math.abs(Number(input.amount) || 0);
+    if (cleanAmount <= 0 || !input.merchant.trim()) return;
+
+    const nowIso = new Date().toISOString();
+    const newBill: Bill = {
+      id: `b-${Date.now()}`,
+      merchant: input.merchant.trim(),
+      amount: Number(cleanAmount.toFixed(2)),
+      currency: 'USD',
+      dueDate: input.dueDate.trim() || 'Due Oct 31',
+      dueBadgeLabel: input.dueBadgeLabel,
+      isDueTomorrow: Boolean(input.isDueTomorrow),
+      isAutoPay: Boolean(input.isAutoPay),
+      paymentMethodLabel:
+        input.paymentMethodLabel || (input.isAutoPay ? 'Direct Debit' : 'Review'),
+      category: input.category || 'utilities',
+      isPaid: false,
+      iconName: input.iconName || 'bolt',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    setBills((prev) => [...prev, newBill]);
+  };
+
+  const updateBill = (id: string, updates: Partial<Bill>) => {
+    setBills((prev) =>
+      prev.map((b) =>
+        b.id === id
+          ? {
+              ...b,
+              ...updates,
+              updatedAt: new Date().toISOString(),
+            }
+          : b
+      )
+    );
+  };
+
+  const deleteBill = (id: string) => {
+    setBills((prev) => prev.filter((b) => b.id !== id));
+  };
+
   const payBill = (id: string) => {
     const targetBill = bills.find((b) => b.id === id);
     if (!targetBill || targetBill.isPaid) return;
@@ -838,25 +1195,39 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ...b,
               isPaid: true,
               paidAt: 'Today',
+              isDueTomorrow: false,
             }
           : b
       )
     );
 
-    setTransactions((prev) => [
-      {
-        id: `tx-bill-${Date.now()}`,
+    // Prevent accidental double-counting if a transaction linked to this bill already exists
+    setTransactions((prev) => {
+      if (prev.some((tx) => tx.linkedBillId === id)) {
+        return prev;
+      }
+      const billTx: Transaction = {
+        id: `tx-bill-${id}`,
+        linkedBillId: id,
         title: targetBill.merchant,
         merchant: targetBill.merchant,
+        subtitle: `Bill Payment · Today, Just now`,
         amount: targetBill.amount,
-        currency: 'USD',
+        currency: targetBill.currency || 'USD',
         category: 'Utilities',
         transactionType: 'debit',
-        date: 'Just now',
+        date: 'Today, Just now',
+        monthKey: '2024-10',
+        weekBucket: 4,
+        iconName: 'bolt',
         isToday: true,
-      },
-      ...prev,
-    ]);
+      };
+      return [billTx, ...prev];
+    });
+  };
+
+  const setBudgetLimit = (newLimit: number) => {
+    setBudgetLimitState(Math.max(0, Number.isFinite(newLimit) ? newLimit : 0));
   };
 
   const dismissInsight = () => {
@@ -932,12 +1303,15 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         events,
         bills,
         transactions,
+        subscriptions,
         chatMessages,
         hasInsightDismissed,
         isInsightRescheduled,
         unreadNotificationsCount,
         budgetLimit,
         currentSpending,
+        monthlyIncome,
+        netSavings,
         todaySpent,
         meetingsCount,
         dueTomorrowCount,
@@ -956,7 +1330,14 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         addEvent,
         updateEvent,
         deleteEvent,
+        addTransaction,
+        updateTransaction,
+        deleteTransaction,
+        addBill,
+        updateBill,
+        deleteBill,
         payBill,
+        setBudgetLimit,
         dismissInsight,
         rescheduleConflictingMeeting,
         markNotificationsRead,

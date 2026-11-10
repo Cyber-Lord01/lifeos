@@ -6,6 +6,7 @@ import { GlassCard } from '../common/GlassCard';
 import { CalmProgressRing } from '../common/CalmProgressRing';
 import { Colors, Fonts, Spacing, BorderRadius } from '../../constants/theme';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { formatCurrency } from '../../utils/financeUtils';
 
 export const TodaysFocusCard: React.FC = () => {
   const router = useRouter();
@@ -109,7 +110,7 @@ export const TodaysFocusCard: React.FC = () => {
         >
           <View style={styles.statValueRow}>
             <CreditCard size={14} color={Colors.primary} strokeWidth={2.2} />
-            <Text style={styles.statValueText}>${todaySpent.toFixed(2)}</Text>
+            <Text style={styles.statValueText}>{formatCurrency(todaySpent)}</Text>
           </View>
           <Text style={styles.statLabelText}>Spent today</Text>
         </Pressable>
