@@ -8,6 +8,8 @@ export type TaskPriority = 'high' | 'medium' | 'low';
 
 export type RitualTime = 'morning' | 'afternoon' | 'evening';
 
+export type TaskScheduleBucket = 'today' | 'upcoming';
+
 export interface ChecklistItem {
   id: string;
   title: string;
@@ -19,11 +21,17 @@ export interface Task {
   title: string;
   description?: string;
   domain: LifeDomain;
+  projectTag?: string;
   priority: TaskPriority;
   ritualTime: RitualTime;
+  scheduleBucket?: TaskScheduleBucket;
+  showOnTodayView?: boolean;
+  isDailyGoal?: boolean;
+  isRoutine?: boolean;
   completed: boolean;
   completedAt?: string;
   dueDate?: string;
+  dueLabel?: string;
   timeSlot?: string;
   checklistTotal?: number;
   checklistCompleted?: number;

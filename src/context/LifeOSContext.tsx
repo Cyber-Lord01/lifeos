@@ -8,6 +8,20 @@ import {
   ChatMessage,
 } from '../types';
 
+export interface NewTaskInput {
+  title: string;
+  description?: string;
+  domain: Task['domain'];
+  projectTag?: string;
+  priority: Task['priority'];
+  ritualTime: Task['ritualTime'];
+  scheduleBucket?: Task['scheduleBucket'];
+  dueLabel?: string;
+  timeSlot?: string;
+  isPriority?: boolean;
+  isRoutine?: boolean;
+}
+
 interface LifeOSContextType {
   user: UserProfile;
   tasks: Task[];
@@ -24,10 +38,18 @@ interface LifeOSContextType {
   todaySpent: number;
   meetingsCount: number;
   dueTomorrowCount: number;
+  activeTasksCount: number;
   completedTasksCount: number;
   totalTasksCount: number;
+  remainingTodayCount: number;
+  upcomingTasksCount: number;
+  completedHistoryCount: number;
   momentumPercentage: number;
   toggleTask: (id: string) => void;
+  addTask: (input: NewTaskInput) => void;
+  updateTask: (id: string, updates: Partial<Task>) => void;
+  deleteTask: (id: string) => void;
+  toggleSubtask: (taskId: string, subtaskId: string) => void;
   payBill: (id: string) => void;
   dismissInsight: () => void;
   rescheduleConflictingMeeting: () => void;
@@ -37,87 +59,216 @@ interface LifeOSContextType {
 }
 
 const initialTasks: Task[] = [
+  // Morning Completed Rituals (5 completed today)
   {
     id: 't-m1',
     title: 'Morning mindfulness & journal',
     domain: 'health',
+    projectTag: 'Health',
     priority: 'medium',
     ritualTime: 'morning',
+    scheduleBucket: 'today',
+    showOnTodayView: true,
+    isDailyGoal: true,
     completed: true,
-    completedAt: '7:45 AM',
-    timeSlot: '7:30 AM',
-  },
-  {
-    id: 't-m2',
-    title: 'Hydration & mobility stretch',
-    domain: 'health',
-    priority: 'low',
-    ritualTime: 'morning',
-    completed: true,
-    completedAt: '8:10 AM',
+    completedAt: '8:00 AM',
     timeSlot: '8:00 AM',
-  },
-  {
-    id: 't-m3',
-    title: 'Review daily priorities & calendar sync',
-    domain: 'work',
-    priority: 'medium',
-    ritualTime: 'morning',
-    completed: true,
-    completedAt: '8:35 AM',
-    timeSlot: '8:30 AM',
-  },
-  {
-    id: 't-m4',
-    title: 'Send weekly financial summary to accountant',
-    domain: 'finance',
-    priority: 'medium',
-    ritualTime: 'morning',
-    completed: true,
-    completedAt: '8:50 AM',
-    timeSlot: '8:45 AM',
-  },
-  {
-    id: 't-1',
-    title: 'Finalise Q4 Product Roadmap presentation',
-    domain: 'work',
-    priority: 'high',
-    ritualTime: 'afternoon',
-    completed: false,
-    isPriority: true,
-    timeSlot: '11:30 AM',
-    checklistTotal: 4,
-    checklistCompleted: 2,
-  },
-  {
-    id: 't-2',
-    title: 'Review quarterly dental insurance renewal',
-    domain: 'personal',
-    priority: 'medium',
-    ritualTime: 'afternoon',
-    completed: false,
-    isPriority: true,
-    timeSlot: '2:00 PM',
+    dueLabel: '8:00 AM',
   },
   {
     id: 't-3',
     title: 'Buy anniversary dinner reservations',
     domain: 'personal',
+    projectTag: 'Personal',
     priority: 'medium',
     ritualTime: 'morning',
+    scheduleBucket: 'today',
+    showOnTodayView: false,
+    isDailyGoal: true,
     completed: true,
     completedAt: '9:00 AM',
     isPriority: true,
     timeSlot: '9:00 AM',
+    dueLabel: 'Today, 9:00 AM',
   },
+  {
+    id: 't-m2',
+    title: 'Hydration & mobility stretch',
+    domain: 'health',
+    projectTag: 'Health',
+    priority: 'low',
+    ritualTime: 'morning',
+    scheduleBucket: 'today',
+    showOnTodayView: false,
+    isDailyGoal: true,
+    completed: true,
+    completedAt: '7:45 AM',
+    timeSlot: '7:30 AM',
+    dueLabel: '7:30 AM',
+  },
+  {
+    id: 't-m3',
+    title: 'Review daily priorities & calendar sync',
+    domain: 'work',
+    projectTag: 'Work',
+    priority: 'medium',
+    ritualTime: 'morning',
+    scheduleBucket: 'today',
+    showOnTodayView: false,
+    isDailyGoal: true,
+    completed: true,
+    completedAt: '8:25 AM',
+    timeSlot: '8:15 AM',
+    dueLabel: '8:15 AM',
+  },
+  {
+    id: 't-m4',
+    title: 'Morning espresso & gratitude reflection',
+    domain: 'personal',
+    projectTag: 'Ritual',
+    priority: 'low',
+    ritualTime: 'morning',
+    scheduleBucket: 'today',
+    showOnTodayView: false,
+    isDailyGoal: true,
+    completed: true,
+    completedAt: '8:45 AM',
+    timeSlot: '8:35 AM',
+    dueLabel: '8:35 AM',
+  },
+
+  // Afternoon Priority Tasks (3 pending today)
+  {
+    id: 't-1',
+    title: 'Finalise Q4 Product Roadmap presentation',
+    description: 'Align key milestones with Studio Team before the 11:30 AM sync.',
+    domain: 'work',
+    projectTag: 'Design Strategy',
+    priority: 'high',
+    ritualTime: 'afternoon',
+    scheduleBucket: 'today',
+    showOnTodayView: true,
+    isDailyGoal: true,
+    completed: false,
+    isPriority: true,
+    timeSlot: '11:30 AM',
+    dueLabel: 'Today, 11:30 AM',
+    checklistTotal: 4,
+    checklistCompleted: 3,
+    checklist: [
+      { id: 'st-1', title: 'Audit Q3 velocity & delivery metrics', completed: true },
+      { id: 'st-2', title: 'Draft Q4 mobile architecture timeline', completed: true },
+      { id: 'st-3', title: 'Finalize Design System token slides', completed: true },
+      { id: 'st-4', title: 'Export executive summary deck', completed: false },
+    ],
+  },
+  {
+    id: 't-2',
+    title: 'Review quarterly dental insurance renewal',
+    description: 'Verify updated family coverage tier and annual deductible.',
+    domain: 'personal',
+    projectTag: 'Life Admin',
+    priority: 'medium',
+    ritualTime: 'afternoon',
+    scheduleBucket: 'today',
+    showOnTodayView: true,
+    isDailyGoal: true,
+    completed: false,
+    isPriority: true,
+    timeSlot: '2:00 PM',
+    dueLabel: 'Today, 2:00 PM',
+  },
+  {
+    id: 't-4',
+    title: 'Send weekly financial summary to accountant',
+    description: 'Attach October expense ledger and clean energy invoice.',
+    domain: 'finance',
+    projectTag: 'Finance',
+    priority: 'low',
+    ritualTime: 'afternoon',
+    scheduleBucket: 'today',
+    showOnTodayView: true,
+    isDailyGoal: true,
+    completed: false,
+    isPriority: false,
+    timeSlot: '5:30 PM',
+    dueLabel: 'Today, 5:30 PM',
+  },
+
+  // Evening Routine (1 routine today)
   {
     id: 't-8',
     title: '45-min Zone 2 cardio run',
+    description: 'Steady aerobic pace along the riverside trail.',
     domain: 'health',
-    priority: 'medium',
+    projectTag: 'Fitness',
+    priority: 'low',
     ritualTime: 'evening',
+    scheduleBucket: 'today',
+    showOnTodayView: true,
+    isDailyGoal: false,
+    isRoutine: true,
     completed: false,
-    timeSlot: '5:30 PM',
+    timeSlot: '6:45 PM',
+    dueLabel: 'Due 6:45 PM',
+  },
+
+  // Upcoming Scheduled Tasks (4 additional active tasks -> 8 active total)
+  {
+    id: 't-u1',
+    title: 'Prepare Q4 Board Deck executive summary',
+    domain: 'work',
+    projectTag: 'Strategy',
+    priority: 'high',
+    ritualTime: 'morning',
+    scheduleBucket: 'upcoming',
+    showOnTodayView: false,
+    isDailyGoal: false,
+    completed: false,
+    timeSlot: '10:00 AM',
+    dueLabel: 'Tomorrow, 10:00 AM',
+  },
+  {
+    id: 't-u2',
+    title: 'Schedule annual ophthalmology checkup',
+    domain: 'health',
+    projectTag: 'Health',
+    priority: 'medium',
+    ritualTime: 'afternoon',
+    scheduleBucket: 'upcoming',
+    showOnTodayView: false,
+    isDailyGoal: false,
+    completed: false,
+    timeSlot: '2:30 PM',
+    dueLabel: 'Fri, Oct 25',
+  },
+  {
+    id: 't-u3',
+    title: 'Rebalance index portfolio allocation',
+    domain: 'finance',
+    projectTag: 'Investments',
+    priority: 'medium',
+    ritualTime: 'afternoon',
+    scheduleBucket: 'upcoming',
+    showOnTodayView: false,
+    isDailyGoal: false,
+    completed: false,
+    timeSlot: '4:00 PM',
+    dueLabel: 'Sat, Oct 26',
+  },
+  {
+    id: 't-u4',
+    title: 'Weekly meal prep & organic grocery order',
+    domain: 'health',
+    projectTag: 'Nutrition',
+    priority: 'low',
+    ritualTime: 'morning',
+    scheduleBucket: 'upcoming',
+    showOnTodayView: false,
+    isDailyGoal: false,
+    completed: false,
+    timeSlot: '11:00 AM',
+    dueLabel: 'Sun, Oct 27',
   },
 ];
 
@@ -296,12 +447,44 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [tasks]
   );
 
+  // Active (uncompleted) tasks across all tasks: initially 8
+  const activeTasksCount = useMemo(
+    () => tasks.filter((t) => !t.completed).length,
+    [tasks]
+  );
+
+  // Completed tasks: initially 5
   const completedTasksCount = useMemo(
     () => tasks.filter((t) => t.completed).length,
     [tasks]
   );
 
-  const totalTasksCount = tasks.length;
+  // Daily goal tasks count: initially 8 (5 completed morning + 3 afternoon priority),
+  // dynamically adjusting when today tasks are added or deleted
+  const totalTasksCount = useMemo(() => {
+    const dailyGoalCount = tasks.filter(
+      (t) => t.isDailyGoal || (t.scheduleBucket === 'today' && t.completed)
+    ).length;
+    return Math.max(dailyGoalCount, completedTasksCount);
+  }, [tasks, completedTasksCount]);
+
+  // Remaining tasks for today: initially 3 (8 - 5)
+  const remainingTodayCount = useMemo(
+    () => Math.max(0, totalTasksCount - completedTasksCount),
+    [totalTasksCount, completedTasksCount]
+  );
+
+  // Upcoming badge count: initially 9 (8 active + 1 scheduled recurring commitment)
+  const upcomingTasksCount = useMemo(
+    () => activeTasksCount + 1,
+    [activeTasksCount]
+  );
+
+  // Completed history badge count: initially 14 (9 earlier this week + 5 completed today)
+  const completedHistoryCount = useMemo(
+    () => 9 + completedTasksCount,
+    [completedTasksCount]
+  );
 
   const momentumPercentage = useMemo(
     () => (totalTasksCount > 0 ? Math.round((completedTasksCount / totalTasksCount) * 100) : 0),
@@ -340,9 +523,76 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ...t,
               completed: !t.completed,
               completedAt: !t.completed ? nowTime : undefined,
+              updatedAt: nowTime,
             }
           : t
       )
+    );
+  };
+
+  const addTask = (input: NewTaskInput) => {
+    const nowIso = new Date().toISOString();
+    const isTodayBucket = (input.scheduleBucket || 'today') === 'today';
+    const newTask: Task = {
+      id: `t-${Date.now()}`,
+      title: input.title.trim(),
+      description: input.description?.trim(),
+      domain: input.domain,
+      projectTag:
+        input.projectTag?.trim() ||
+        input.domain.charAt(0).toUpperCase() + input.domain.slice(1),
+      priority: input.priority,
+      ritualTime: input.ritualTime,
+      scheduleBucket: input.scheduleBucket || 'today',
+      showOnTodayView: isTodayBucket,
+      isDailyGoal: isTodayBucket && !input.isRoutine,
+      isRoutine: input.isRoutine ?? input.ritualTime === 'evening',
+      isPriority: input.isPriority ?? input.priority === 'high',
+      completed: false,
+      timeSlot: input.timeSlot || '4:00 PM',
+      dueLabel:
+        input.dueLabel ||
+        (isTodayBucket ? `Today, ${input.timeSlot || '4:00 PM'}` : `Tomorrow, ${input.timeSlot || '10:00 AM'}`),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    setTasks((prev) => [newTask, ...prev]);
+  };
+
+  const updateTask = (id: string, updates: Partial<Task>) => {
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              ...updates,
+              updatedAt: new Date().toISOString(),
+            }
+          : t
+      )
+    );
+  };
+
+  const deleteTask = (id: string) => {
+    setTasks((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const toggleSubtask = (taskId: string, subtaskId: string) => {
+    setTasks((prev) =>
+      prev.map((t) => {
+        if (t.id !== taskId || !t.checklist) return t;
+        const updatedChecklist = t.checklist.map((item) =>
+          item.id === subtaskId ? { ...item, completed: !item.completed } : item
+        );
+        const completedCount = updatedChecklist.filter((i) => i.completed).length;
+        return {
+          ...t,
+          checklist: updatedChecklist,
+          checklistCompleted: completedCount,
+          checklistTotal: updatedChecklist.length,
+        };
+      })
     );
   };
 
@@ -385,7 +635,9 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const rescheduleConflictingMeeting = () => {
     setTasks((prev) =>
       prev.map((t) =>
-        t.id === 't-8' ? { ...t, timeSlot: '6:30 PM' } : t
+        t.id === 't-8'
+          ? { ...t, timeSlot: '6:30 PM', dueLabel: 'Due 6:30 PM' }
+          : t
       )
     );
     setEvents((prev) =>
@@ -452,10 +704,18 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         todaySpent,
         meetingsCount,
         dueTomorrowCount,
+        activeTasksCount,
         completedTasksCount,
         totalTasksCount,
+        remainingTodayCount,
+        upcomingTasksCount,
+        completedHistoryCount,
         momentumPercentage,
         toggleTask,
+        addTask,
+        updateTask,
+        deleteTask,
+        toggleSubtask,
         payBill,
         dismissInsight,
         rescheduleConflictingMeeting,
