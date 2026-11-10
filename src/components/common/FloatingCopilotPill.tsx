@@ -21,7 +21,8 @@ export const FloatingCopilotPill: React.FC<FloatingCopilotPillProps> = ({ onPres
     }
   };
 
-  const bottomPosition = Spacing.bottomDockOffset + insets.bottom + 12;
+  // 64px dock height + safe area bottom + 16px buffer
+  const bottomPosition = 64 + Math.max(insets.bottom, 8) + 16;
 
   return (
     <Pressable
@@ -32,9 +33,10 @@ export const FloatingCopilotPill: React.FC<FloatingCopilotPillProps> = ({ onPres
         pressed && styles.pressed,
       ]}
       accessibilityRole="button"
-      accessibilityLabel="Open LifeOS AI Companion"
+      accessibilityLabel="Open LifeOS Copilot AI Assistant"
+      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
     >
-      <Sparkles size={18} color={Colors.primary} />
+      <Sparkles size={18} color={Colors.primary} strokeWidth={2.2} />
       <Text style={[Typography.labelMd, styles.labelText]}>Copilot</Text>
     </Pressable>
   );
@@ -51,12 +53,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     backgroundColor: Colors.tertiaryFixed,
     borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.6)',
     shadowColor: Colors.primary,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.18,
     shadowRadius: 18,
-    elevation: 6,
-    zIndex: 99,
+    elevation: 8,
+    zIndex: 60,
   },
   labelText: {
     fontWeight: '600',
