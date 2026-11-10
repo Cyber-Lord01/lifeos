@@ -58,7 +58,12 @@ export const CopilotTopBar: React.FC<CopilotTopBarProps> = ({
           <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />
         ) : (
           <View style={styles.avatarFallback}>
-            <Text style={styles.avatarInitials}>AM</Text>
+            <Text style={styles.avatarInitials}>
+              {user.name
+                .split(' ')
+                .map((n) => n[0])
+                .join('') || 'AM'}
+            </Text>
           </View>
         )}
       </Pressable>

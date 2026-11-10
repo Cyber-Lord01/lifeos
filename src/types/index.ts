@@ -130,16 +130,47 @@ export interface SubscriptionService {
   tone: 'neutral' | 'coral' | 'lavender';
 }
 
+export type CompanionInsightFrequency =
+  | 'Calm & Balanced'
+  | 'Essential Only'
+  | 'Proactive & Detailed'
+  | 'Paused';
+
+export type LocalAiPrivacyMode =
+  | 'On-device processing prioritised'
+  | 'Strict ephemeral context';
+
+export interface ConnectedIntegration {
+  id: string;
+  name: string;
+  category: string;
+  connected: boolean;
+  statusNote: string;
+}
+
 export interface UserProfile {
   name: string;
   email: string;
   avatarUrl?: string;
   tier: string;
+  isVerified?: boolean;
+  rhythmStreakDays: number;
+  onTimeIntentPct: number;
+  mindScoreLabel: string;
   wakeTime: string;
   windDownTime: string;
   dailyRitualGoal: number;
+  focusModeTriggers: boolean;
+  activeDomains: LifeDomain[];
+  morningBriefingEnabled: boolean;
+  morningBriefingTime: string;
+  smartBillWarnings: boolean;
+  companionInsightFrequency: CompanionInsightFrequency;
   themePreference: 'system' | 'light' | 'dark';
   hapticsEnabled: boolean;
+  connectedAccounts: ConnectedIntegration[];
+  localAiPrivacyMode: LocalAiPrivacyMode;
+  biometricLockEnabled: boolean;
 }
 
 export interface BentoBulletItem {

@@ -103,10 +103,13 @@ export default function CopilotModal() {
             )}
 
             {/* Proactive Intelligence Hint Card */}
-            <ProactiveInsightBanner
-              primaryBill={primaryUtilityBill}
-              onConfirmPreauthorize={payBill}
-            />
+            {user.smartBillWarnings &&
+              user.companionInsightFrequency !== 'Paused' && (
+                <ProactiveInsightBanner
+                  primaryBill={primaryUtilityBill}
+                  onConfirmPreauthorize={payBill}
+                />
+              )}
           </View>
         </ScrollView>
 

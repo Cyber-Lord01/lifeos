@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useMemo } from 'react';
+import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   Task,
   CalendarEvent,
@@ -11,6 +12,8 @@ import {
 } from '../types';
 import { calculateMonthlyFinancials } from '../utils/financeUtils';
 import { generateAssistantResponse } from '../services/assistantService';
+
+const PROFILE_STORAGE_KEY = '@lifeos/user_profile_v1';
 
 export interface NewTaskInput {
   title: string;
@@ -122,6 +125,11 @@ interface LifeOSContextType {
   applyBentoAction: (actionId: string) => void;
   cancelBentoAction: (actionId: string) => void;
   sendChatMessage: (text: string) => void;
+  updateUserProfile: (updates: Partial<UserProfile>) => void;
+  toggleConnectedAccount: (integrationId: string) => void;
+  clearCompanionHistory: () => void;
+  resetProfileAndPreferences: () => void;
+  exportLifeDataJson: () => string;
 }
 
 const initialTasks: Task[] = [
@@ -879,21 +887,56 @@ const initialChatMessages: ChatMessage[] = [
 
 const initialUser: UserProfile = {
   name: 'Alex Mercer',
-  email: 'alex.mercer@serene.life',
+  email: 'alex.mercer@mindfuldesign.co',
   avatarUrl:
     'https://lh3.googleusercontent.com/aida-public/AB6AXuD9ysvzorDML4ySi_4zCS2xxNcWQlpKPilo2MIG8D19-q_4O5LpM8kaDApFE-1XBeQQ3it7UPkqIZTrbOOiJ22VyfrrtQH978BQN7JCss-XyqbXohHH97KFBe3XZhO7B9fgt0MTBzKXFpRMboQA-uhU65CCrgpqECoBx6NJagBnB6GrbKRm4v9JdIYkuJNF9T13zqysehebJd9gWrTYA8yZhqdKfAUP5V3_YqpTfVaW',
-  tier: 'LifeOS Member',
+  tier: 'LifeOS Pro Member',
+  isVerified: true,
+  rhythmStreakDays: 34,
+  onTimeIntentPct: 94,
+  mindScoreLabel: 'Calm',
   wakeTime: '7:30 AM',
   windDownTime: '10:00 PM',
   dailyRitualGoal: 8,
+  focusModeTriggers: true,
+  activeDomains: ['work', 'health', 'finance', 'personal'],
+  morningBriefingEnabled: true,
+  morningBriefingTime: '8:00 AM',
+  smartBillWarnings: true,
+  companionInsightFrequency: 'Calm & Balanced',
   themePreference: 'light',
   hapticsEnabled: true,
+  connectedAccounts: [
+    {
+      id: 'gcal',
+      name: 'Google Calendar',
+      category: 'Calendar & Events',
+      connected: true,
+      statusNote: 'Local sandbox schedule feed active (OAuth cloud sync requires backend)',
+    },
+    {
+      id: 'plaid',
+      name: 'Plaid',
+      category: 'Financial Ledger',
+      connected: true,
+      statusNote: 'Local ledger & Monzo feed simulated (Live bank link requires backend)',
+    },
+    {
+      id: 'notion',
+      name: 'Notion',
+      category: 'Workspace & Notes',
+      connected: true,
+      statusNote: 'Local project tags linked (Remote workspace API requires backend)',
+    },
+  ],
+  localAiPrivacyMode: 'On-device processing prioritised',
+  biometricLockEnabled: true,
 };
 
 const LifeOSContext = createContext<LifeOSContextType | undefined>(undefined);
 
 export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user] = useState<UserProfile>(initialUser);
+  const [user, setUser] = useState<UserProfile>(initialUser);
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [events, setEvents] = useState<CalendarEvent[]>(initialEvents);
   const [bills, setBills] = useState<Bill[]>(initialBills);
@@ -905,6 +948,45 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isInsightRescheduled, setIsInsightRescheduled] = useState<boolean>(false);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(2);
   const [budgetLimit, setBudgetLimitState] = useState<number>(3800);
+
+  // Hydrate persisted profile preferences on mount
+  useEffect(() => {
+    let isMounted = true;
+    const hydrateProfile = async () => {
+      try {
+        const storedJson = await AsyncStorage.getItem(PROFILE_STORAGE_KEY);
+        if (storedJson && isMounted) {
+          const parsed = JSON.parse(storedJson) as Partial<UserProfile>;
+          setUser((prev) => ({
+            ...prev,
+            ...parsed,
+            activeDomains:
+              Array.isArray(parsed.activeDomains) && parsed.activeDomains.length > 0
+                ? parsed.activeDomains
+                : prev.activeDomains,
+            connectedAccounts:
+              Array.isArray(parsed.connectedAccounts) && parsed.connectedAccounts.length > 0
+                ? parsed.connectedAccounts
+                : prev.connectedAccounts,
+          }));
+        }
+      } catch {
+        // Fallback to initialUser if AsyncStorage is unavailable
+      }
+    };
+    hydrateProfile();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const persistProfile = async (nextProfile: UserProfile) => {
+    try {
+      await AsyncStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(nextProfile));
+    } catch {
+      // Ignore storage write errors in restricted environments
+    }
+  };
 
   const priorityTasks = useMemo(
     () => tasks.filter((t) => t.isPriority),
@@ -1392,7 +1474,7 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       netSavings,
     };
 
-    setTimeout(() => {
+      setTimeout(() => {
       const replyTime = new Date().toLocaleTimeString([], {
         hour: '2-digit',
         minute: '2-digit',
@@ -1401,6 +1483,99 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setChatMessages((prev) => [...prev, replyMsg]);
       setIsAssistantThinking(false);
     }, 380);
+  };
+
+  const updateUserProfile = (updates: Partial<UserProfile>) => {
+    setUser((prev) => {
+      const nextProfile: UserProfile = {
+        ...prev,
+        ...updates,
+      };
+      persistProfile(nextProfile);
+      return nextProfile;
+    });
+
+    // If focusModeTriggers is toggled, reflect on today's deep-work block
+    if (typeof updates.focusModeTriggers === 'boolean') {
+      const focusEnabled = updates.focusModeTriggers;
+      setEvents((prev) =>
+        prev.map((e) =>
+          e.isDeepWork
+            ? {
+                ...e,
+                focusModeOn: focusEnabled,
+                footerRightLabel: focusEnabled ? 'Focus Mode On' : 'Focus Mode Off',
+                location: focusEnabled
+                  ? 'Do Not Disturb activated automatically'
+                  : 'Manual focus mode',
+              }
+            : e
+        )
+      );
+    }
+  };
+
+  const toggleConnectedAccount = (integrationId: string) => {
+    setUser((prev) => {
+      const nextAccounts = prev.connectedAccounts.map((acc) =>
+        acc.id === integrationId ? { ...acc, connected: !acc.connected } : acc
+      );
+      const nextProfile: UserProfile = {
+        ...prev,
+        connectedAccounts: nextAccounts,
+      };
+      persistProfile(nextProfile);
+      return nextProfile;
+    });
+  };
+
+  const clearCompanionHistory = () => {
+    setChatMessages([
+      {
+        id: `msg-reset-${Date.now()}`,
+        sender: 'assistant',
+        text: 'Local conversation history has been cleared on this device. How can I help you organize your day?',
+        timestamp: new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+      },
+    ]);
+  };
+
+  const resetProfileAndPreferences = () => {
+    setUser(initialUser);
+    persistProfile(initialUser);
+    setTasks(initialTasks);
+    setEvents(initialEvents);
+    setBills(initialBills);
+    setTransactions(initialTransactions);
+    setChatMessages(initialChatMessages);
+    setHasInsightDismissed(false);
+    setIsInsightRescheduled(false);
+    setUnreadNotificationsCount(2);
+    setBudgetLimitState(3800);
+  };
+
+  const exportLifeDataJson = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      appVersion: 'LifeOS v2.4.0 (Build 412)',
+      storageMode: 'local-first-on-device',
+      profile: user,
+      summary: {
+        tasksCount: tasks.length,
+        eventsCount: events.length,
+        billsCount: bills.length,
+        transactionsCount: transactions.length,
+        budgetLimit,
+      },
+      tasks,
+      events,
+      bills,
+      transactions,
+    };
+    return JSON.stringify(payload, null, 2);
   };
 
   return (
@@ -1454,6 +1629,11 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         applyBentoAction,
         cancelBentoAction,
         sendChatMessage,
+        updateUserProfile,
+        toggleConnectedAccount,
+        clearCompanionHistory,
+        resetProfileAndPreferences,
+        exportLifeDataJson,
       }}
     >
       {children}
