@@ -3,6 +3,7 @@ import { View, Text, Pressable, Image, StyleSheet } from 'react-native';
 import { Bell, Infinity as InfinityIcon } from 'lucide-react-native';
 import { Colors, Fonts } from '../../constants/theme';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { getUserInitials } from '../../utils/userUtils';
 
 interface ProfileTopBarProps {
   onEditProfilePress?: () => void;
@@ -13,20 +14,14 @@ export const ProfileTopBar: React.FC<ProfileTopBarProps> = ({
   onEditProfilePress,
   onNotificationsPress,
 }) => {
-  const { user, markNotificationsRead } = useLifeOS();
+  const { user, unreadNotificationsCount, markNotificationsRead } = useLifeOS();
 
   const handleBellPress = () => {
     markNotificationsRead();
     onNotificationsPress?.();
   };
 
-  const initials =
-    user.name
-      .split(' ')
-      .map((part) => part[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase() || 'AM';
+  const initials = getUserInitials(user.name);
 
   return (
     <View style={styles.container}>
@@ -55,6 +50,7 @@ export const ProfileTopBar: React.FC<ProfileTopBarProps> = ({
           hitSlop={6}
         >
           <Bell size={21} color={Colors.onSurfaceVariant} strokeWidth={1.9} />
+          {unreadNotificationsCount > 0 && <View style={styles.unreadDot} />}
         </Pressable>
 
         <Pressable
@@ -138,6 +134,16 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+  },
+  unreadDot: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: Colors.primary,
   },
   avatarWrapper: {
     width: 34,

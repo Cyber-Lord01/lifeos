@@ -279,36 +279,43 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [tasks]
   );
 
+  // Active uncompleted tasks across all buckets (Today + Upcoming)
   const activeTasksCount = useMemo(
     () => tasks.filter((t) => !t.completed).length,
     [tasks]
   );
 
-  const completedTasksCount = useMemo(
-    () => tasks.filter((t) => t.completed).length,
+  // Today scope: tasks scheduled for today or daily goals
+  const todayTasks = useMemo(
+    () => tasks.filter((t) => t.scheduleBucket === 'today' || t.isDailyGoal),
     [tasks]
   );
 
-  const totalTasksCount = useMemo(() => {
-    const dailyGoalCount = tasks.filter(
-      (t) => t.isDailyGoal || (t.scheduleBucket === 'today' && t.completed)
-    ).length;
-    return Math.max(dailyGoalCount, completedTasksCount);
-  }, [tasks, completedTasksCount]);
+  const totalTasksCount = useMemo(
+    () => todayTasks.length,
+    [todayTasks]
+  );
+
+  const completedTasksCount = useMemo(
+    () => todayTasks.filter((t) => t.completed).length,
+    [todayTasks]
+  );
 
   const remainingTodayCount = useMemo(
     () => Math.max(0, totalTasksCount - completedTasksCount),
     [totalTasksCount, completedTasksCount]
   );
 
+  // Upcoming scope: scheduled future tasks without artificial offsets
   const upcomingTasksCount = useMemo(
-    () => activeTasksCount + 1,
-    [activeTasksCount]
+    () => tasks.filter((t) => t.scheduleBucket === 'upcoming' && !t.completed).length,
+    [tasks]
   );
 
+  // Completed history scope: all completed tasks across the app without artificial offsets
   const completedHistoryCount = useMemo(
-    () => 9 + completedTasksCount,
-    [completedTasksCount]
+    () => tasks.filter((t) => t.completed).length,
+    [tasks]
   );
 
   const momentumPercentage = useMemo(
@@ -586,8 +593,8 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         t.id === 't-8'
           ? {
               ...t,
-              timeSlot: '6:30 PM',
-              dueLabel: 'Due 6:30 PM (Rescheduled)',
+              timeSlot: '7:45 PM',
+              dueLabel: 'Due 7:45 PM (Rescheduled)',
             }
           : t
       )
@@ -623,7 +630,26 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           } else if (action.type === 'bill_preauthorize' && action.targetEntityId) {
             payBill(action.targetEntityId);
           } else if (action.type === 'complete_task' && action.targetEntityId) {
-            toggleTask(action.targetEntityId);
+            const targetId = action.targetEntityId;
+            setTasks((prev) =>
+              prev.map((t) => {
+                if (t.id === targetId) {
+                  if (t.completed) return t; // Idempotent: already completed
+                  return {
+                    ...t,
+                    completed: true,
+                    completedAt:
+                      t.completedAt ||
+                      new Date().toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }),
+                    updatedAt: new Date().toISOString(),
+                  };
+                }
+                return t;
+              })
+            );
           } else if (action.type === 'create_task') {
             addTask({
               title: action.payloadTitle || 'Follow-up Task',

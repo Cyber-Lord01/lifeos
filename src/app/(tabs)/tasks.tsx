@@ -105,9 +105,15 @@ export default function TasksScreen() {
     [tasks, searchQuery, selectedDomain, selectedPriority]
   );
 
-  // Upcoming view tasks (all uncompleted tasks)
+  // Upcoming view tasks (scheduled upcoming tasks)
   const upcomingViewTasks = useMemo(
-    () => tasks.filter((t) => !t.completed && matchesSearchAndFilters(t)),
+    () =>
+      tasks.filter(
+        (t) =>
+          t.scheduleBucket === 'upcoming' &&
+          !t.completed &&
+          matchesSearchAndFilters(t)
+      ),
     [tasks, searchQuery, selectedDomain, selectedPriority]
   );
 

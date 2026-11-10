@@ -1,22 +1,23 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Video, MapPin, Flower2 } from 'lucide-react-native';
+import { Video, MapPin, Flower2, CalendarCheck } from 'lucide-react-native';
 import { Colors, Fonts, Spacing, BorderRadius } from '../../constants/theme';
 import { useLifeOS } from '../../context/LifeOSContext';
+import {
+  deriveUpcomingDashboardEvents,
+  getMonthShort,
+  getDayNumber,
+} from '../../utils/dateUtils';
 
 export const UpNextSection: React.FC = () => {
   const router = useRouter();
   const { events } = useLifeOS();
 
-  const nextMeeting =
-    events.find((e) => e.id === 'e-2') ||
-    events.find((e) => !e.isDeepWork) ||
-    events[0];
-
-  const focusBlock =
-    events.find((e) => e.id === 'e-3') ||
-    events.find((e) => e.isDeepWork);
+  const { nextMeeting, focusBlock } = useMemo(
+    () => deriveUpcomingDashboardEvents(events),
+    [events]
+  );
 
   return (
     <View style={styles.section}>
@@ -41,10 +42,10 @@ export const UpNextSection: React.FC = () => {
             {/* Date Badge */}
             <View style={styles.dateBadge}>
               <Text style={styles.dateMonth}>
-                {nextMeeting.monthShort || 'OCT'}
+                {nextMeeting.monthShort || getMonthShort(nextMeeting.date)}
               </Text>
               <Text style={styles.dateDay}>
-                {nextMeeting.dayNumber || '24'}
+                {nextMeeting.dayNumber || getDayNumber(nextMeeting.date)}
               </Text>
             </View>
 
@@ -114,6 +115,21 @@ export const UpNextSection: React.FC = () => {
               </Text>
             </View>
           </Pressable>
+        )}
+
+        {/* Empty State when schedule is completely clear */}
+        {!nextMeeting && !focusBlock && (
+          <View style={styles.emptyCard}>
+            <View style={styles.emptyIconBox}>
+              <CalendarCheck size={20} color={Colors.primary} strokeWidth={2} />
+            </View>
+            <View style={styles.emptyContent}>
+              <Text style={styles.emptyTitle}>No upcoming events scheduled</Text>
+              <Text style={styles.emptySubtitle}>
+                Your calendar is open for deep focus and personal time.
+              </Text>
+            </View>
+          </View>
         )}
       </View>
     </View>
@@ -286,6 +302,45 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     color: Colors.onSurfaceVariant,
+  },
+  emptyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: 16,
+    shadowColor: '#20242C',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 8,
+    elevation: 1,
+  },
+  emptyIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(228, 225, 239, 0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyContent: {
+    flex: 1,
+  },
+  emptyTitle: {
+    fontFamily: Fonts.medium,
+    fontSize: 14,
+    lineHeight: 19,
+    color: Colors.onSurface,
+  },
+  emptySubtitle: {
+    fontFamily: Fonts.regular,
+    fontSize: 12,
+    lineHeight: 16,
+    color: Colors.onSurfaceVariant,
+    marginTop: 2,
   },
   pressed: {
     transform: [{ scale: 0.99 }],

@@ -294,7 +294,7 @@ export function generateAssistantResponse(
         headerRightLabel: '03:00 PM – 04:30 PM',
         title: 'Safeguard Q4 Financial Deep Work',
         description:
-          'Keep Do Not Disturb active from 3:00 PM to 4:30 PM and align evening cardio to 6:30 PM.',
+          'Keep Do Not Disturb active from 3:00 PM to 4:30 PM and align evening cardio to 7:45 PM (post-tennis).',
         bullets: [
           {
             title: '90-Min Uninterrupted Block',
@@ -303,7 +303,7 @@ export function generateAssistantResponse(
           },
           {
             title: 'Evening Buffer',
-            subtitle: 'Align Zone 2 cardio & Tennis at 6:30 PM',
+            subtitle: 'Schedule Zone 2 cardio at 7:45 PM (after Tennis)',
             dotTone: 'secondary',
           },
         ],
@@ -316,7 +316,7 @@ export function generateAssistantResponse(
       return {
         id: `msg-${Date.now()}`,
         sender: 'assistant',
-        text: `Your peak cognitive window today is between 2:30 PM and 5:00 PM. Would you like me to lock in your 90-minute Deep Focus block and shift evening routines to 6:30 PM?`,
+        text: `Your peak cognitive window today is between 2:30 PM and 5:00 PM. Would you like me to lock in your 90-minute Deep Focus block and shift evening routines to 7:45 PM?`,
         timestamp,
         bentoAction: proposal,
       };
@@ -458,11 +458,11 @@ export function generateAssistantResponse(
         headerOverline: 'SCHEDULE ADJUSTMENT PROPOSAL',
         headerRightLabel: 'Thu, Oct 24',
         title: 'Resolve Evening Overlap',
-        description: 'Align 45-min Zone 2 cardio run and Tennis with Marcus at 6:30 PM.',
+        description: 'Align 45-min Zone 2 cardio run for 7:45 PM after Tennis with Marcus.',
         bullets: [
           {
             title: '45-min Zone 2 cardio run',
-            subtitle: 'Shift from 6:45 PM to 6:30 PM warm-up slot',
+            subtitle: 'Shift from 5:30 PM to 7:45 PM post-tennis slot',
             dotTone: 'primary',
           },
           {

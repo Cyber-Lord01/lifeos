@@ -12,6 +12,7 @@ import { useLifeOS } from '../../context/LifeOSContext';
 
 export const AiInsightCard: React.FC = () => {
   const {
+    user,
     hasInsightDismissed,
     isInsightRescheduled,
     dismissInsight,
@@ -20,7 +21,8 @@ export const AiInsightCard: React.FC = () => {
 
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
-  if (hasInsightDismissed) {
+  // Suppress insight if dismissed or if the user has paused companion insights in Profile settings
+  if (hasInsightDismissed || user.companionInsightFrequency === 'Paused') {
     return null;
   }
 
@@ -60,14 +62,14 @@ export const AiInsightCard: React.FC = () => {
           <View style={styles.confirmedRow}>
             <CheckCircle2 size={16} color={Colors.success} strokeWidth={2.2} />
             <Text style={styles.bodyText}>
-              Afternoon schedule adjusted. Your cardio run and errands have been moved to{' '}
-              <Text style={styles.boldText}>6:30 PM</Text> to protect your 3:00 PM Deep Work block.
+              Afternoon schedule adjusted. Your cardio run and evening routines have been moved to{' '}
+              <Text style={styles.boldText}>7:45 PM</Text> to protect your 3:00 PM Deep Work block and preserve evening Tennis.
             </Text>
           </View>
         ) : (
           <Text style={styles.bodyText}>
-            You have a busy afternoon ahead with back-to-back reviews. Consider moving your grocery delivery and workout to{' '}
-            <Text style={styles.boldText}>6:30 PM</Text> to safeguard deep focus.
+            You have a busy afternoon ahead with back-to-back reviews. Consider moving your workout to{' '}
+            <Text style={styles.boldText}>7:45 PM</Text> (post-tennis) to safeguard deep focus.
           </Text>
         )}
 
@@ -119,9 +121,9 @@ export const AiInsightCard: React.FC = () => {
             </View>
 
             <Text style={styles.modalDescription}>
-              LifeOS will move your evening cardio run and personal errands from{' '}
+              LifeOS will move your evening cardio run from{' '}
               <Text style={styles.boldText}>5:30 PM</Text> to{' '}
-              <Text style={styles.boldText}>6:30 PM</Text> so your 3:00 PM Deep Work block remains uninterrupted.
+              <Text style={styles.boldText}>7:45 PM</Text> (following Tennis with Marcus) so your 3:00 PM Deep Work block remains uninterrupted.
             </Text>
 
             <View style={styles.modalActions}>

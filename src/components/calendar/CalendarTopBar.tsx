@@ -9,6 +9,7 @@ import {
 import { Bell, Infinity as InfinityIcon } from 'lucide-react-native';
 import { Colors, Fonts as FontFamily, BorderRadius } from '../../constants/theme';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { getUserInitials } from '../../utils/userUtils';
 
 interface CalendarTopBarProps {
   onNotificationPress?: () => void;
@@ -66,7 +67,7 @@ export const CalendarTopBar: React.FC<CalendarTopBarProps> = ({
             <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />
           ) : (
             <View style={styles.avatarFallback}>
-              <Text style={styles.avatarInitials}>AM</Text>
+              <Text style={styles.avatarInitials}>{getUserInitials(user.name)}</Text>
             </View>
           )}
         </Pressable>

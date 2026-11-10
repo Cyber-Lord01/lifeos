@@ -4,10 +4,11 @@ import { useRouter } from 'expo-router';
 import { Bell, Infinity as InfinityIcon } from 'lucide-react-native';
 import { Colors, Fonts, Spacing } from '../../constants/theme';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { getUserInitials } from '../../utils/userUtils';
 
 export const TasksTopBar: React.FC = () => {
   const router = useRouter();
-  const { user, markNotificationsRead } = useLifeOS();
+  const { user, unreadNotificationsCount, markNotificationsRead } = useLifeOS();
 
   return (
     <View style={styles.container}>
@@ -36,6 +37,7 @@ export const TasksTopBar: React.FC = () => {
           hitSlop={6}
         >
           <Bell size={21} color={Colors.onSurfaceVariant} strokeWidth={1.9} />
+          {unreadNotificationsCount > 0 && <View style={styles.unreadDot} />}
         </Pressable>
 
         <Pressable
@@ -55,10 +57,7 @@ export const TasksTopBar: React.FC = () => {
           ) : (
             <View style={styles.avatarFallback}>
               <Text style={styles.avatarInitials}>
-                {user.name
-                  .split(' ')
-                  .map((n) => n[0])
-                  .join('')}
+                {getUserInitials(user.name)}
               </Text>
             </View>
           )}
@@ -124,6 +123,16 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+  },
+  unreadDot: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: Colors.primary,
   },
   avatarWrapper: {
     width: 34,
