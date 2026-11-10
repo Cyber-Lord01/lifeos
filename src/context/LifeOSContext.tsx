@@ -10,6 +10,7 @@ import {
   ChatMessage,
 } from '../types';
 import { calculateMonthlyFinancials } from '../utils/financeUtils';
+import { generateAssistantResponse } from '../services/assistantService';
 
 export interface NewTaskInput {
   title: string;
@@ -81,6 +82,7 @@ interface LifeOSContextType {
   transactions: Transaction[];
   subscriptions: SubscriptionService[];
   chatMessages: ChatMessage[];
+  isAssistantThinking: boolean;
   hasInsightDismissed: boolean;
   isInsightRescheduled: boolean;
   unreadNotificationsCount: number;
@@ -118,6 +120,7 @@ interface LifeOSContextType {
   rescheduleConflictingMeeting: () => void;
   markNotificationsRead: () => void;
   applyBentoAction: (actionId: string) => void;
+  cancelBentoAction: (actionId: string) => void;
   sendChatMessage: (text: string) => void;
 }
 
@@ -825,22 +828,52 @@ const initialChatMessages: ChatMessage[] = [
     id: 'msg-1',
     sender: 'user',
     text: 'Help me organise my week.',
-    timestamp: '09:12 AM',
+    timestamp: '10:14 AM',
   },
   {
     id: 'msg-2',
     sender: 'assistant',
-    text: 'I reviewed your commitments for Thursday, Oct 24. You have a busy afternoon with back-to-back reviews.',
-    timestamp: '09:12 AM',
+    text: "You have 8 tasks, 2 appointments, and one upcoming utility payment. Let's gently organize them around your open focus slots.",
+    timestamp: '10:14 AM',
     bentoAction: {
       id: 'ba-1',
       type: 'schedule_adjust',
-      title: 'Optimal Deep Focus Reallocation',
-      description: 'Move grocery delivery and workout to 6:30 PM to safeguard your 3:00 PM Deep Work block.',
+      headerOverline: 'SMART ALIGNMENT',
+      headerRightLabel: 'Thu, Oct 26',
+      title: 'Optimal Deep Focus',
+      description: '3.5h window between Design Sprint and Tennis',
+      bullets: [
+        {
+          title: 'Optimal Deep Focus',
+          subtitle: '3.5h window between Design Sprint and Tennis',
+          dotTone: 'primary',
+        },
+        {
+          title: 'Reallocated Routine',
+          subtitle: 'Shift Nordic Clean Energy bill review to 2:15 PM',
+          dotTone: 'secondary',
+        },
+      ],
       primaryActionLabel: 'Apply schedule adjustments',
       secondaryActionLabel: 'Customize',
+      appliedLabel: 'Applied to Calendar',
       applied: false,
     },
+  },
+  {
+    id: 'msg-3',
+    sender: 'user',
+    text: 'Looks great. Remind me to call Marcus before tennis.',
+    timestamp: '10:16 AM',
+  },
+  {
+    id: 'msg-4',
+    sender: 'assistant',
+    text: 'Added to your 6:00 PM routine: ',
+    highlightedSpan: '“Call Marcus re: Court booking”',
+    trailingText: ". You're completely set!",
+    syncedBadgeText: 'Synced with Calendar & Reminders',
+    timestamp: '10:16 AM',
   },
 ];
 
@@ -867,6 +900,7 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [transactions, setTransactions] = useState<Transaction[]>(initialTransactions);
   const [subscriptions] = useState<SubscriptionService[]>(initialSubscriptions);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(initialChatMessages);
+  const [isAssistantThinking, setIsAssistantThinking] = useState<boolean>(false);
   const [hasInsightDismissed, setHasInsightDismissed] = useState<boolean>(false);
   const [isInsightRescheduled, setIsInsightRescheduled] = useState<boolean>(false);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(2);
@@ -1263,35 +1297,110 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const applyBentoAction = (actionId: string) => {
+    const targetMsg = chatMessages.find(
+      (m) => m.bentoAction && m.bentoAction.id === actionId
+    );
+    const action = targetMsg?.bentoAction;
+    if (!action || action.applied) return;
+
     setChatMessages((prev) =>
       prev.map((m) =>
         m.bentoAction && m.bentoAction.id === actionId
-          ? { ...m, bentoAction: { ...m.bentoAction, applied: true } }
+          ? {
+              ...m,
+              bentoAction: {
+                ...m.bentoAction,
+                applied: true,
+                cancelled: false,
+              },
+            }
           : m
       )
     );
-    rescheduleConflictingMeeting();
+
+    if (action.type === 'schedule_adjust') {
+      rescheduleConflictingMeeting();
+    } else if (action.type === 'bill_preauthorize') {
+      payBill(action.targetEntityId || 'b-1');
+    } else if (action.type === 'complete_task' && action.targetEntityId) {
+      toggleTask(action.targetEntityId);
+    } else if (action.type === 'create_task' && action.payloadTitle) {
+      addTask({
+        title: action.payloadTitle,
+        domain: 'personal',
+        projectTag: 'Routine',
+        priority: 'medium',
+        ritualTime: 'evening',
+        scheduleBucket: 'today',
+        timeSlot: '6:00 PM',
+        dueLabel: 'Due 6:00 PM',
+        isRoutine: true,
+      });
+    }
+  };
+
+  const cancelBentoAction = (actionId: string) => {
+    setChatMessages((prev) =>
+      prev.map((m) =>
+        m.bentoAction && m.bentoAction.id === actionId
+          ? {
+              ...m,
+              bentoAction: {
+                ...m.bentoAction,
+                cancelled: true,
+              },
+            }
+          : m
+      )
+    );
   };
 
   const sendChatMessage = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    const nowTime = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
     const userMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
       sender: 'user',
-      text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      text: trimmed,
+      timestamp: nowTime,
     };
 
     setChatMessages((prev) => [...prev, userMsg]);
+    setIsAssistantThinking(true);
+
+    const snapshot = {
+      userName: user.name,
+      tasks,
+      priorityTasks,
+      activeTasksCount,
+      completedTasksCount,
+      totalTasksCount,
+      momentumPercentage,
+      events,
+      meetingsCount,
+      bills,
+      subscriptions,
+      budgetLimit,
+      currentSpending,
+      monthlyIncome,
+      netSavings,
+    };
 
     setTimeout(() => {
-      const replyMsg: ChatMessage = {
-        id: `msg-reply-${Date.now()}`,
-        sender: 'assistant',
-        text: `Understood, Alex. I've noted that for your day. Everything is aligned with your peaceful cadence.`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
+      const replyTime = new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const replyMsg = generateAssistantResponse(trimmed, snapshot, replyTime);
       setChatMessages((prev) => [...prev, replyMsg]);
-    }, 600);
+      setIsAssistantThinking(false);
+    }, 380);
   };
 
   return (
@@ -1305,6 +1414,7 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         transactions,
         subscriptions,
         chatMessages,
+        isAssistantThinking,
         hasInsightDismissed,
         isInsightRescheduled,
         unreadNotificationsCount,
@@ -1342,6 +1452,7 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         rescheduleConflictingMeeting,
         markNotificationsRead,
         applyBentoAction,
+        cancelBentoAction,
         sendChatMessage,
       }}
     >

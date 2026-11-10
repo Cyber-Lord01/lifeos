@@ -1,73 +1,172 @@
-import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import React, { useRef } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ArrowLeft } from 'lucide-react-native';
-import { ScreenContainer } from '../components/common/ScreenContainer';
-import { Typography, Colors, Spacing } from '../constants/theme';
+import { Sprout } from 'lucide-react-native';
+import { Colors, Fonts as FontFamily } from '../constants/theme';
 import { useLifeOS } from '../context/LifeOSContext';
+import { CopilotTopBar } from '../components/copilot/CopilotTopBar';
+import { CopilotHeroSection } from '../components/copilot/CopilotHeroSection';
+import { CopilotMessageItem } from '../components/copilot/CopilotMessageItem';
+import { ProactiveInsightBanner } from '../components/copilot/ProactiveInsightBanner';
+import { CopilotInputDock } from '../components/copilot/CopilotInputDock';
 
 export default function CopilotModal() {
   const router = useRouter();
-  const { user } = useLifeOS();
+  const scrollRef = useRef<ScrollView>(null);
+
+  const {
+    user,
+    bills,
+    chatMessages,
+    isAssistantThinking,
+    sendChatMessage,
+    applyBentoAction,
+    cancelBentoAction,
+    payBill,
+  } = useLifeOS();
+
+  const firstName = user.name.split(' ')[0] || 'Alex';
+  const primaryUtilityBill =
+    bills.find((b) => b.id === 'b-1') || bills[0];
+
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(tabs)' as any);
+    }
+  };
+
+  const handleSendMessage = (queryText: string) => {
+    sendChatMessage(queryText);
+    setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 120);
+  };
 
   return (
-    <ScreenContainer scrollable={false} hasBottomDock={false}>
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={8}
-          style={styles.backButton}
-          accessibilityLabel="Back to previous screen"
-        >
-          <ArrowLeft size={22} color={Colors.onSurface} />
-        </Pressable>
-        <View style={styles.titleContainer}>
-          <Text style={Typography.titleMd}>AI Companion</Text>
-          <View style={styles.statusRow}>
-            <View style={styles.statusDot} />
-            <Text style={[Typography.labelSm, { color: Colors.primary }]}>Active & Aware</Text>
-          </View>
-        </View>
-      </View>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <KeyboardAvoidingView
+        style={styles.keyboardContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        {/* 1. Sticky Top App Bar */}
+        <CopilotTopBar
+          onBackPress={handleBack}
+          onProfilePress={() => router.push('/(tabs)/profile' as any)}
+        />
 
-      <View style={styles.content}>
-        <Text style={Typography.headlineMd}>Good morning, {user.name.split(' ')[0]}.</Text>
-        <Text style={[Typography.bodyMd, { marginTop: 8 }]}>
-          Your peaceful AI Companion is ready to assist with scheduling, habits, and financial flow.
-        </Text>
-      </View>
-    </ScreenContainer>
+        {/* 2. Scrollable Conversational Stream */}
+        <ScrollView
+          ref={scrollRef}
+          style={styles.scrollView}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Status Context Bar, Warm Greeting Hero Card & Suggested Prompts Carousel */}
+          <CopilotHeroSection
+            firstName={firstName}
+            onSelectPrompt={handleSendMessage}
+          />
+
+          {/* Chronological Conversation Stream */}
+          <View style={styles.streamContainer}>
+            {chatMessages.map((msg) => (
+              <CopilotMessageItem
+                key={msg.id}
+                message={msg}
+                onApplyBentoAction={applyBentoAction}
+                onCancelBentoAction={cancelBentoAction}
+              />
+            ))}
+
+            {/* Calm Thinking Indicator when preparing response */}
+            {isAssistantThinking && (
+              <View style={styles.thinkingRow}>
+                <View style={styles.thinkingAvatar}>
+                  <Sprout size={16} color={Colors.primary} strokeWidth={2.1} />
+                </View>
+                <View style={styles.thinkingBubble}>
+                  <Text style={styles.thinkingText}>
+                    Synthesizing your schedule & priorities...
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            {/* Proactive Intelligence Hint Card */}
+            <ProactiveInsightBanner
+              primaryBill={primaryUtilityBill}
+              onConfirmPreauthorize={payBill}
+            />
+          </View>
+        </ScrollView>
+
+        {/* 3. Fixed Bottom Message Input Dock */}
+        <CopilotInputDock
+          onSendMessage={handleSendMessage}
+          onQuickPlusPress={() =>
+            handleSendMessage('Summarize today’s priorities.')
+          }
+          isThinking={isAssistantThinking}
+        />
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: Spacing.xl,
-    paddingTop: Spacing.sm,
+  safeArea: {
+    flex: 1,
+    backgroundColor: Colors.background, // #F9F9FF
   },
-  backButton: {
-    padding: Spacing.xs,
-    marginRight: Spacing.md,
+  keyboardContainer: {
+    flex: 1,
+    backgroundColor: Colors.background,
   },
-  titleContainer: {
+  scrollView: {
     flex: 1,
   },
-  statusRow: {
+  scrollContent: {
+    paddingBottom: 28,
+  },
+  streamContainer: {
+    paddingHorizontal: 20,
+    gap: 22,
+  },
+  thinkingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: 2,
+    gap: 10,
   },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Colors.primary,
+  thinkingAvatar: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: Colors.primaryFixed,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  content: {
-    flex: 1,
-    paddingTop: Spacing.lg,
+  thinkingBubble: {
+    backgroundColor: Colors.surfaceContainerLowest,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 18,
+    borderTopLeftRadius: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(194, 200, 197, 0.2)',
+  },
+  thinkingText: {
+    fontFamily: FontFamily.medium,
+    fontSize: 13,
+    color: Colors.secondary,
   },
 });

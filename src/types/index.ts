@@ -142,20 +142,42 @@ export interface UserProfile {
   hapticsEnabled: boolean;
 }
 
+export interface BentoBulletItem {
+  title: string;
+  subtitle: string;
+  dotTone: 'primary' | 'secondary';
+}
+
+export type BentoActionType =
+  | 'schedule_adjust'
+  | 'bill_preauthorize'
+  | 'complete_task'
+  | 'create_task';
+
 export interface BentoAction {
   id: string;
-  type: 'schedule_adjust' | 'bill_preauthorize';
+  type: BentoActionType;
+  headerOverline?: string; // e.g., 'SMART ALIGNMENT'
+  headerRightLabel?: string; // e.g., 'Thu, Oct 26'
   title: string;
   description: string;
+  bullets?: BentoBulletItem[];
   primaryActionLabel: string;
   secondaryActionLabel: string;
+  appliedLabel?: string;
+  targetEntityId?: string;
+  payloadTitle?: string;
   applied?: boolean;
+  cancelled?: boolean;
 }
 
 export interface ChatMessage {
   id: string;
   sender: 'user' | 'assistant';
   text: string;
+  highlightedSpan?: string; // e.g., '“Call Marcus re: Court booking”'
+  trailingText?: string;    // e.g., ". You're completely set!"
+  syncedBadgeText?: string; // e.g., 'Synced with Calendar & Reminders'
   timestamp: string;
   bentoAction?: BentoAction;
 }
