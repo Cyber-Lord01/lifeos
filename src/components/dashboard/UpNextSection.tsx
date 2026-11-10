@@ -8,16 +8,19 @@ import {
   deriveUpcomingDashboardEvents,
   getMonthShort,
   getDayNumber,
+  getTodayIsoDate,
 } from '../../utils/dateUtils';
 
 export const UpNextSection: React.FC = () => {
   const router = useRouter();
   const { events } = useLifeOS();
 
-  const { nextMeeting, focusBlock } = useMemo(
-    () => deriveUpcomingDashboardEvents(events),
-    [events]
-  );
+  const { nextMeeting, focusBlock } = useMemo(() => {
+    const todayStr = getTodayIsoDate();
+    const now = new Date();
+    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+    return deriveUpcomingDashboardEvents(events, todayStr, currentMinutes);
+  }, [events]);
 
   return (
     <View style={styles.section}>

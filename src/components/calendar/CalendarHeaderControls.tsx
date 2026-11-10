@@ -6,7 +6,8 @@ import { Colors, Fonts as FontFamily, BorderRadius } from '../../constants/theme
 export type CalendarViewMode = 'day' | 'week' | 'month';
 
 interface CalendarHeaderControlsProps {
-  monthLabel: string;
+  monthLabel?: string;
+  headerTitle?: string;
   viewMode: CalendarViewMode;
   onPrevMonth: () => void;
   onNextMonth: () => void;
@@ -17,6 +18,7 @@ interface CalendarHeaderControlsProps {
 
 export const CalendarHeaderControls: React.FC<CalendarHeaderControlsProps> = ({
   monthLabel,
+  headerTitle,
   viewMode,
   onPrevMonth,
   onNextMonth,
@@ -24,12 +26,14 @@ export const CalendarHeaderControls: React.FC<CalendarHeaderControlsProps> = ({
   onAddEventPress,
   onSelectViewMode,
 }) => {
+  const displayTitle = headerTitle || monthLabel || 'Calendar';
+
   return (
     <View style={styles.container}>
-      {/* Top Row: Month Title + Chevrons on Left, Today Pill + Plus Button on Right */}
+      {/* Top Row: Title + Chevrons on Left, Today Pill + Plus Button on Right */}
       <View style={styles.topRow}>
         <View style={styles.monthSelectorRow}>
-          <Text style={styles.monthTitle}>{monthLabel}</Text>
+          <Text style={styles.monthTitle}>{displayTitle}</Text>
           <View style={styles.chevronGroup}>
             <Pressable
               onPress={onPrevMonth}
@@ -38,7 +42,7 @@ export const CalendarHeaderControls: React.FC<CalendarHeaderControlsProps> = ({
                 pressed && styles.buttonPressed,
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Previous month"
+              accessibilityLabel="Previous"
             >
               <ChevronLeft size={18} color="#424846" strokeWidth={2.2} />
             </Pressable>
@@ -49,7 +53,7 @@ export const CalendarHeaderControls: React.FC<CalendarHeaderControlsProps> = ({
                 pressed && styles.buttonPressed,
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Next month"
+              accessibilityLabel="Next"
             >
               <ChevronRight size={18} color="#424846" strokeWidth={2.2} />
             </Pressable>

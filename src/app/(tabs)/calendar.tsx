@@ -19,93 +19,56 @@ import {
   CalendarViewMode,
 } from '../../components/calendar/CalendarHeaderControls';
 import { CalendarMonthCard } from '../../components/calendar/CalendarMonthCard';
+import { CalendarWeekScheduleView } from '../../components/calendar/CalendarWeekScheduleView';
 import {
   TimelineEventItem,
   FreeTimeLunchBlock,
 } from '../../components/calendar/TimelineEventItem';
 import { EveningReflectionBanner } from '../../components/calendar/EveningReflectionBanner';
 import { CalendarEventModal } from '../../components/calendar/CalendarEventModal';
-
-type MonthKey = '2024-09' | '2024-10' | '2024-11';
-
-const MONTH_LABELS: Record<MonthKey, string> = {
-  '2024-09': 'September 2024',
-  '2024-10': 'October 2024',
-  '2024-11': 'November 2024',
-};
-
-const MONTH_ORDER: MonthKey[] = ['2024-09', '2024-10', '2024-11'];
-
-function parseEventStartMinutes(startTime: string): number {
-  const cleaned = startTime.trim().toUpperCase();
-  const match = cleaned.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/);
-  if (!match) return 9 * 60;
-  let hours = parseInt(match[1], 10);
-  const mins = parseInt(match[2], 10);
-  const meridiem = match[3];
-  if (meridiem === 'PM' && hours < 12) hours += 12;
-  if (meridiem === 'AM' && hours === 12) hours = 0;
-  return hours * 60 + mins;
-}
-
-function formatSelectedDateHeading(dateStr: string): string {
-  const [y, m, d] = dateStr.split('-').map((n) => parseInt(n, 10));
-  const dateObj = new Date(y, (m || 10) - 1, d || 24);
-  const weekdays = [
-    'Sunday',
-    'Monday',
-    'Tuesday',
-    'Wednesday',
-    'Thursday',
-    'Friday',
-    'Saturday',
-  ];
-  const monthsShort = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  const weekday = weekdays[dateObj.getDay()] || 'Thursday';
-  const monthShort = monthsShort[(m || 10) - 1] || 'Oct';
-  return `${weekday}, ${monthShort} ${d || 24}`;
-}
+import {
+  getTodayIsoDate,
+  formatMonthLabel,
+  getPrevMonthKey,
+  getNextMonthKey,
+  getPrevWeekDate,
+  getNextWeekDate,
+  getPrevDayDate,
+  getNextDayDate,
+  formatSelectedDateHeading,
+  formatFullDateHeading,
+  formatWeekRangeHeading,
+  getWeekDaysForDate,
+  parseTimeToMinutes,
+  calculateBookedAndFreeHours,
+  sortEventsChronologically,
+} from '../../utils/dateUtils';
 
 export default function CalendarScreen() {
   const router = useRouter();
   const { events, addEvent, updateEvent, deleteEvent } = useLifeOS();
 
-  const [monthKey, setMonthKey] = useState<MonthKey>('2024-10');
-  const [selectedDate, setSelectedDate] = useState<string>('2024-10-24');
+  // Initialize with actual current system date per requirement
+  const systemToday = getTodayIsoDate();
+  const [selectedDate, setSelectedDate] = useState<string>(systemToday);
+  const [monthKey, setMonthKey] = useState<string>(systemToday.slice(0, 7));
   const [viewMode, setViewMode] = useState<CalendarViewMode>('month');
   const [modalVisible, setModalVisible] = useState<boolean>(false);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
 
+  // Weekdays (Monday to Sunday) for the selected week
+  const weekDays = useMemo(() => getWeekDaysForDate(selectedDate), [selectedDate]);
+
   // Events for the selected date sorted chronologically
   const selectedDateEvents = useMemo(() => {
-    return events
-      .filter((e) => e.date === selectedDate)
-      .slice()
-      .sort(
-        (a, b) =>
-          parseEventStartMinutes(a.startTime) -
-          parseEventStartMinutes(b.startTime)
-      );
+    return sortEventsChronologically(events.filter((e) => e.date === selectedDate));
   }, [events, selectedDate]);
 
   // Split events into morning/midday (< 13:15) and afternoon/evening (>= 13:15) so the 01:15 PM Free Time & Lunch Block sits naturally between them
   const morningMiddayEvents = useMemo(
     () =>
       selectedDateEvents.filter(
-        (e) => parseEventStartMinutes(e.startTime) < 13 * 60 + 15
+        (e) => parseTimeToMinutes(e.startTime) < 13 * 60 + 15
       ),
     [selectedDateEvents]
   );
@@ -113,62 +76,70 @@ export default function CalendarScreen() {
   const afternoonEveningEvents = useMemo(
     () =>
       selectedDateEvents.filter(
-        (e) => parseEventStartMinutes(e.startTime) >= 13 * 60 + 15
+        (e) => parseTimeToMinutes(e.startTime) >= 13 * 60 + 15
       ),
     [selectedDateEvents]
   );
 
-  // Calculate total booked hours & free hours dynamically from actual events state
+  // Calculate booked & free hours dynamically without double-counting overlapping events (MED-04)
   const { bookedHoursFormatted, freeHoursFormatted } = useMemo(() => {
-    const totalMinutes = selectedDateEvents.reduce(
-      (sum, ev) => sum + (ev.durationMinutes || 60),
-      0
-    );
-    const bookedHrs = totalMinutes / 60;
-    // Standard 9.0-hour active workday window (9.0h - 5.5h = 3.5 hrs free on Oct 24)
-    const freeHrs = Math.max(0.5, 9.0 - bookedHrs);
-
-    const fmt = (val: number) =>
-      Number.isInteger(val) ? `${val}.0` : val.toFixed(1);
-
-    return {
-      bookedHoursFormatted: fmt(bookedHrs),
-      freeHoursFormatted: fmt(freeHrs),
-    };
+    return calculateBookedAndFreeHours(selectedDateEvents);
   }, [selectedDateEvents]);
 
-  const handlePrevMonth = () => {
-    const idx = MONTH_ORDER.indexOf(monthKey);
-    if (idx > 0) {
-      const nextKey = MONTH_ORDER[idx - 1];
-      setMonthKey(nextKey);
-      setSelectedDate(`${nextKey}-24`);
+  // Header Title based on active view mode
+  const headerTitle = useMemo(() => {
+    if (viewMode === 'month') {
+      return formatMonthLabel(monthKey);
+    }
+    if (viewMode === 'week') {
+      return formatWeekRangeHeading(weekDays[0], weekDays[6]);
+    }
+    return formatFullDateHeading(selectedDate);
+  }, [viewMode, monthKey, weekDays, selectedDate]);
+
+  // Navigation handlers for chevrons
+  const handlePrev = () => {
+    if (viewMode === 'month') {
+      const prevKey = getPrevMonthKey(monthKey);
+      setMonthKey(prevKey);
+      setSelectedDate(`${prevKey}-01`);
+    } else if (viewMode === 'week') {
+      const prevDate = getPrevWeekDate(selectedDate);
+      setSelectedDate(prevDate);
+      setMonthKey(prevDate.slice(0, 7));
+    } else {
+      const prevDate = getPrevDayDate(selectedDate);
+      setSelectedDate(prevDate);
+      setMonthKey(prevDate.slice(0, 7));
     }
   };
 
-  const handleNextMonth = () => {
-    const idx = MONTH_ORDER.indexOf(monthKey);
-    if (idx < MONTH_ORDER.length - 1) {
-      const nextKey = MONTH_ORDER[idx + 1];
+  const handleNext = () => {
+    if (viewMode === 'month') {
+      const nextKey = getNextMonthKey(monthKey);
       setMonthKey(nextKey);
-      setSelectedDate(`${nextKey}-24`);
+      setSelectedDate(`${nextKey}-01`);
+    } else if (viewMode === 'week') {
+      const nextDate = getNextWeekDate(selectedDate);
+      setSelectedDate(nextDate);
+      setMonthKey(nextDate.slice(0, 7));
+    } else {
+      const nextDate = getNextDayDate(selectedDate);
+      setSelectedDate(nextDate);
+      setMonthKey(nextDate.slice(0, 7));
     }
   };
 
+  // Jump to actual current system date
   const handleTodayPress = () => {
-    setMonthKey('2024-10');
-    setSelectedDate('2024-10-24');
+    const today = getTodayIsoDate();
+    setSelectedDate(today);
+    setMonthKey(today.slice(0, 7));
   };
 
   const handleSelectDate = (dateStr: string) => {
     setSelectedDate(dateStr);
-    if (dateStr.startsWith('2024-09')) {
-      setMonthKey('2024-09');
-    } else if (dateStr.startsWith('2024-11')) {
-      setMonthKey('2024-11');
-    } else if (dateStr.startsWith('2024-10')) {
-      setMonthKey('2024-10');
-    }
+    setMonthKey(dateStr.slice(0, 7));
   };
 
   const handleOpenCreateModal = () => {
@@ -181,7 +152,7 @@ export default function CalendarScreen() {
     setModalVisible(true);
   };
 
-  const isSelectedToday = selectedDate === '2024-10-24';
+  const isSelectedToday = selectedDate === systemToday || selectedDate === '2024-10-24';
   const dateHeading = formatSelectedDateHeading(selectedDate);
 
   return (
@@ -197,18 +168,18 @@ export default function CalendarScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {/* Month Selector & View Mode Segmented Control */}
+          {/* Calendar Header Controls with dynamic title & navigation */}
           <CalendarHeaderControls
-            monthLabel={MONTH_LABELS[monthKey]}
+            headerTitle={headerTitle}
             viewMode={viewMode}
-            onPrevMonth={handlePrevMonth}
-            onNextMonth={handleNextMonth}
+            onPrevMonth={handlePrev}
+            onNextMonth={handleNext}
             onTodayPress={handleTodayPress}
             onAddEventPress={handleOpenCreateModal}
             onSelectViewMode={setViewMode}
           />
 
-          {/* Interactive Monthly / Weekly Calendar Grid Card */}
+          {/* Interactive Monthly / Weekly Strip Grid Card */}
           <CalendarMonthCard
             monthKey={monthKey}
             selectedDate={selectedDate}
@@ -217,81 +188,98 @@ export default function CalendarScreen() {
             onSelectDate={handleSelectDate}
           />
 
-          {/* Selected Date Agenda Section */}
-          <View style={styles.agendaSection}>
-            {/* Agenda Subheader */}
-            <View style={styles.agendaHeaderRow}>
-              <View style={styles.agendaTitleCol}>
-                <View style={styles.agendaDateRow}>
-                  <Text style={styles.agendaDateTitle}>{dateHeading}</Text>
-                  {isSelectedToday && (
-                    <View style={styles.todayBadge}>
-                      <Text style={styles.todayBadgeText}>Today</Text>
-                    </View>
-                  )}
-                </View>
-                <Text style={styles.agendaSubtitle}>
-                  {selectedDateEvents.length}{' '}
-                  {selectedDateEvents.length === 1 ? 'event' : 'events'}{' '}
-                  scheduled · {freeHoursFormatted} hrs free
-                </Text>
-              </View>
+          {/* VIEW MODE 1: WEEK VIEW (7-Day Schedule) */}
+          {viewMode === 'week' && (
+            <CalendarWeekScheduleView
+              weekDays={weekDays}
+              selectedDate={selectedDate}
+              events={events}
+              onSelectDate={handleSelectDate}
+              onPressEvent={handleOpenEditModal}
+              onAddEventOnDate={(dateStr) => {
+                setSelectedDate(dateStr);
+                handleOpenCreateModal();
+              }}
+            />
+          )}
 
-              <View style={styles.bookedBadge}>
-                <Hourglass size={13} color={Colors.primary} strokeWidth={2.2} />
-                <Text style={styles.bookedBadgeText}>
-                  {bookedHoursFormatted}h Booked
-                </Text>
-              </View>
-            </View>
-
-            {/* Timeline Schedule Flow */}
-            {selectedDateEvents.length > 0 ? (
-              <View style={styles.timelineStack}>
-                {morningMiddayEvents.map((ev) => (
-                  <TimelineEventItem
-                    key={ev.id}
-                    event={ev}
-                    onPress={handleOpenEditModal}
-                  />
-                ))}
-
-                {/* Stitch Decompression / Free Time & Lunch Block */}
-                <FreeTimeLunchBlock onPress={handleOpenCreateModal} />
-
-                {afternoonEveningEvents.map((ev) => (
-                  <TimelineEventItem
-                    key={ev.id}
-                    event={ev}
-                    onPress={handleOpenEditModal}
-                  />
-                ))}
-              </View>
-            ) : (
-              <View style={styles.emptyAgendaCard}>
-                <View style={styles.emptyIconCircle}>
-                  <Sparkles size={20} color={Colors.primary} strokeWidth={2} />
-                </View>
-                <Text style={styles.emptyTitle}>Open Day for Mindful Focus</Text>
-                <Text style={styles.emptySubtitle}>
-                  No commitments scheduled on {dateHeading}. Enjoy unstructured
-                  recovery or block dedicated focus time.
-                </Text>
-                <Pressable
-                  onPress={handleOpenCreateModal}
-                  style={({ pressed }) => [
-                    styles.emptyAddButton,
-                    pressed && styles.buttonPressed,
-                  ]}
-                >
-                  <CalendarPlus size={15} color="#FFFFFF" strokeWidth={2.2} />
-                  <Text style={styles.emptyAddButtonText}>
-                    Schedule Event on {dateHeading.split(',')[1]?.trim() || 'Day'}
+          {/* VIEW MODE 2 & 3: MONTH & DAY VIEWS (Selected Date Agenda / Single-Day Timeline) */}
+          {viewMode !== 'week' && (
+            <View style={styles.agendaSection}>
+              {/* Agenda Subheader */}
+              <View style={styles.agendaHeaderRow}>
+                <View style={styles.agendaTitleCol}>
+                  <View style={styles.agendaDateRow}>
+                    <Text style={styles.agendaDateTitle}>{dateHeading}</Text>
+                    {isSelectedToday && (
+                      <View style={styles.todayBadge}>
+                        <Text style={styles.todayBadgeText}>Today</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={styles.agendaSubtitle}>
+                    {selectedDateEvents.length}{' '}
+                    {selectedDateEvents.length === 1 ? 'event' : 'events'}{' '}
+                    scheduled · {freeHoursFormatted} hrs free
                   </Text>
-                </Pressable>
+                </View>
+
+                <View style={styles.bookedBadge}>
+                  <Hourglass size={13} color={Colors.primary} strokeWidth={2.2} />
+                  <Text style={styles.bookedBadgeText}>
+                    {bookedHoursFormatted}h Booked
+                  </Text>
+                </View>
               </View>
-            )}
-          </View>
+
+              {/* Timeline Schedule Flow */}
+              {selectedDateEvents.length > 0 ? (
+                <View style={styles.timelineStack}>
+                  {morningMiddayEvents.map((ev) => (
+                    <TimelineEventItem
+                      key={ev.id}
+                      event={ev}
+                      onPress={handleOpenEditModal}
+                    />
+                  ))}
+
+                  {/* Stitch Decompression / Free Time & Lunch Block */}
+                  <FreeTimeLunchBlock onPress={handleOpenCreateModal} />
+
+                  {afternoonEveningEvents.map((ev) => (
+                    <TimelineEventItem
+                      key={ev.id}
+                      event={ev}
+                      onPress={handleOpenEditModal}
+                    />
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.emptyAgendaCard}>
+                  <View style={styles.emptyIconCircle}>
+                    <Sparkles size={20} color={Colors.primary} strokeWidth={2} />
+                  </View>
+                  <Text style={styles.emptyTitle}>Open Day for Mindful Focus</Text>
+                  <Text style={styles.emptySubtitle}>
+                    No commitments scheduled on {dateHeading}. Enjoy unstructured
+                    recovery or block dedicated focus time.
+                  </Text>
+                  <Pressable
+                    onPress={handleOpenCreateModal}
+                    style={({ pressed }) => [
+                      styles.emptyAddButton,
+                      pressed && styles.buttonPressed,
+                    ]}
+                  >
+                    <CalendarPlus size={15} color="#FFFFFF" strokeWidth={2.2} />
+                    <Text style={styles.emptyAddButtonText}>
+                      Schedule Event on {dateHeading.split(',')[1]?.trim() || 'Day'}
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+            </View>
+          )}
 
           {/* Evening Wind-Down Card Preview */}
           <EveningReflectionBanner
@@ -351,99 +339,113 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    flexWrap: 'wrap',
   },
   agendaDateTitle: {
     fontFamily: FontFamily.semiBold,
-    fontSize: 22,
-    lineHeight: 28,
-    letterSpacing: -0.3,
+    fontSize: 20,
+    lineHeight: 26,
+    letterSpacing: -0.2,
     color: Colors.onSurface,
   },
   todayBadge: {
-    backgroundColor: Colors.secondaryContainer, // #D5E7DC
+    backgroundColor: Colors.secondaryContainer,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 999,
+    borderRadius: 9999,
   },
   todayBadgeText: {
     fontFamily: FontFamily.semiBold,
     fontSize: 10,
-    lineHeight: 14,
-    color: '#3B4A42', // on-secondary-fixed-variant
+    color: Colors.onSecondaryContainer,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   agendaSubtitle: {
     fontFamily: FontFamily.regular,
     fontSize: 12,
     lineHeight: 16,
-    color: Colors.secondary, // #52625A
+    color: Colors.onSurfaceVariant,
     marginTop: 2,
   },
   bookedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(229, 232, 243, 0.65)', // surface-container-high/60
+    gap: 4,
+    backgroundColor: Colors.surfaceContainerHighest,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 9999,
   },
   bookedBadgeText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 10,
-    lineHeight: 14,
-    color: '#424846',
+    fontFamily: FontFamily.semiBold,
+    fontSize: 11,
+    color: Colors.primary,
   },
   timelineStack: {
     gap: 16,
   },
   emptyAgendaCard: {
-    backgroundColor: Colors.surfaceContainerLowest,
+    backgroundColor: '#FFFFFF',
     borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(194, 200, 197, 0.16)',
     padding: 24,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.2)',
+    justifyContent: 'center',
+    marginTop: 8,
+    shadowColor: '#181C23',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 8,
+    elevation: 1,
   },
   emptyIconCircle: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: Colors.secondaryContainer,
+    backgroundColor: Colors.tertiaryFixed,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 12,
   },
   emptyTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 16,
+    fontFamily: FontFamily.medium,
+    fontSize: 15,
+    lineHeight: 20,
     color: Colors.onSurface,
+    textAlign: 'center',
   },
   emptySubtitle: {
     fontFamily: FontFamily.regular,
-    fontSize: 12,
+    fontSize: 12.5,
     lineHeight: 18,
-    color: Colors.secondary,
+    color: Colors.onSurfaceVariant,
     textAlign: 'center',
-    marginTop: 4,
-    marginBottom: 16,
+    marginTop: 6,
+    maxWidth: 280,
   },
   emptyAddButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     backgroundColor: Colors.primary,
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 999,
+    borderRadius: 9999,
+    marginTop: 18,
+    shadowColor: '#181C23',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
   },
   emptyAddButtonText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 12,
+    fontFamily: FontFamily.medium,
+    fontSize: 12.5,
     color: '#FFFFFF',
   },
   buttonPressed: {
-    opacity: 0.8,
+    opacity: 0.85,
     transform: [{ scale: 0.98 }],
   },
 });

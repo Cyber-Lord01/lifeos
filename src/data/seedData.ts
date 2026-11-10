@@ -305,7 +305,7 @@ export const initialEvents: CalendarEvent[] = [
     endTime: '7:30 PM',
     displayStartTime: '06:30',
     displayEndTime: '07:30 PM',
-    durationMinutes: 120, // Total daily booked = 60 + 60 + 90 + 120 = 330 mins = 5.5h Booked
+    durationMinutes: 60, // 6:30 PM to 7:30 PM = 60 mins duration (reconciled per audit requirement)
     date: '2024-10-24',
     monthShort: 'OCT',
     dayNumber: '24',

@@ -3,6 +3,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Bell } from 'lucide-react-native';
 import { Colors, Fonts, Spacing, BorderRadius } from '../../constants/theme';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { formatGreetingDate } from '../../utils/dateUtils';
 
 export const GreetingHeader: React.FC = () => {
   const {
@@ -30,7 +31,7 @@ export const GreetingHeader: React.FC = () => {
     <View style={styles.section}>
       {/* Top Row: Date & Sync Badge */}
       <View style={styles.topRow}>
-        <Text style={styles.dateText}>Thursday, October 24</Text>
+        <Text style={styles.dateText}>{formatGreetingDate()}</Text>
         <View style={styles.syncPill}>
           <View style={styles.syncDot} />
           <Text style={styles.syncLabel}>All synced</Text>

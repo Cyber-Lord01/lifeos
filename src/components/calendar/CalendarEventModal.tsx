@@ -23,6 +23,7 @@ import {
 import { Colors, Fonts as FontFamily, BorderRadius } from '../../constants/theme';
 import { CalendarEvent, CalendarEventCategory } from '../../types';
 import { NewCalendarEventInput } from '../../context/LifeOSContext';
+import { parseTimeToMinutes } from '../../utils/dateUtils';
 
 interface CalendarEventModalProps {
   visible: boolean;
@@ -55,18 +56,6 @@ const TIME_PRESETS = [
   { start: '05:00 PM', end: '06:00 PM', displayStart: '05:00', displayEnd: '06:00 PM', mins: 60 },
   { start: '06:30 PM', end: '07:30 PM', displayStart: '06:30', displayEnd: '07:30 PM', mins: 60 },
 ];
-
-function parseTimeToMinutes(timeStr: string): number {
-  const cleaned = timeStr.trim().toUpperCase();
-  const match = cleaned.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/);
-  if (!match) return 9 * 60;
-  let hours = parseInt(match[1], 10);
-  const mins = parseInt(match[2], 10);
-  const meridiem = match[3];
-  if (meridiem === 'PM' && hours < 12) hours += 12;
-  if (meridiem === 'AM' && hours === 12) hours = 0;
-  return hours * 60 + mins;
-}
 
 export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
   visible,
