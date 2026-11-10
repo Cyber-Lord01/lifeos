@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useMemo } from 'react';
 import {
   Task,
   CalendarEvent,
+  CalendarEventCategory,
   Bill,
   Transaction,
   UserProfile,
@@ -20,6 +21,27 @@ export interface NewTaskInput {
   timeSlot?: string;
   isPriority?: boolean;
   isRoutine?: boolean;
+}
+
+export interface NewCalendarEventInput {
+  title: string;
+  date: string; // YYYY-MM-DD
+  startTime: string; // e.g., '09:00 AM' or '14:00'
+  endTime: string;   // e.g., '10:00 AM'
+  displayStartTime?: string;
+  displayEndTime?: string;
+  durationMinutes?: number;
+  category: CalendarEventCategory;
+  tagLabel?: string;
+  location?: string;
+  roomLabel?: string;
+  headerRightLabel?: string;
+  footerLeftLabel?: string;
+  footerRightLabel?: string;
+  hasVideoCall?: boolean;
+  videoProvider?: string;
+  isDeepWork?: boolean;
+  focusModeOn?: boolean;
 }
 
 interface LifeOSContextType {
@@ -50,6 +72,9 @@ interface LifeOSContextType {
   updateTask: (id: string, updates: Partial<Task>) => void;
   deleteTask: (id: string) => void;
   toggleSubtask: (taskId: string, subtaskId: string) => void;
+  addEvent: (input: NewCalendarEventInput) => void;
+  updateEvent: (id: string, updates: Partial<CalendarEvent>) => void;
+  deleteEvent: (id: string) => void;
   payBill: (id: string) => void;
   dismissInsight: () => void;
   rescheduleConflictingMeeting: () => void;
@@ -273,55 +298,205 @@ const initialTasks: Task[] = [
 ];
 
 const initialEvents: CalendarEvent[] = [
+  // Thursday, Oct 24 (Today — 4 Stitch Events = 5.5h Booked, 3.5 hrs free)
   {
     id: 'e-1',
     title: 'Weekly Leadership Alignment',
+    calendarTitle: 'Weekly Leadership Alignment',
     startTime: '9:00 AM',
-    endTime: '9:45 AM',
+    endTime: '10:00 AM',
+    displayStartTime: '09:00',
+    displayEndTime: '10:00 AM',
+    durationMinutes: 60,
     date: '2024-10-24',
     monthShort: 'OCT',
     dayNumber: '24',
     category: 'work',
+    tagLabel: 'Work',
     location: 'Virtual Studio Room A',
     hasVideoCall: true,
-    attendees: ['Sarah K.', 'Liam D.'],
+    videoProvider: 'Zoom',
+    attendees: ['Sarah K.', 'Liam D.', 'Marcus L.', 'Elena V.', 'David R.'],
+    attendeeAvatars: [
+      'https://lh3.googleusercontent.com/aida-public/AB6AXuA95-vhiSvOC496M3e2Or6RVeaVfAw7cqrBdtHIDDPA55tlVa28TH12lLpQ9WjcXitAoLFy_UjSgefQhIAyF8s0tQq-D-y14q9aoXfgKGlZ4MsHf0nLsI2ixsv0PJgB4T4-VKo1BLCe2K5O6ChKAJYB9hUpsU8sM2lbd7uwzvCWuMYggx8-eJ35tCFSDR-mWGO2xiTX09OoZqoYWTGpRt4LOAIi5NsOYky9F4ZiXdaO',
+      'https://lh3.googleusercontent.com/aida-public/AB6AXuAp-XnD4-Mc8TAPmOHEsqYcUcWepg40VmMFGs2F98nbn5Lafnerhn1wFLetzW7RnHEIEWUd3l0_zi-NpRFxEc1pOkyBNHQfcwOt1_wA5qCIxPEaVybVsXQlDtDMRnen6UCYRpLKLXjOJY5IFYCav5D-MafFq1BUE7MfIVKuL5oeNAEVuLPb4VOiRDe4Wy_G5SYJwltYiPGVEDtA9mhUVDTQU6GlZL6oGwKtwtMkSCnF',
+      'https://lh3.googleusercontent.com/aida-public/AB6AXuCs9xN3hxicSLX1J-U8HG-ggY00VlRsSlAFWyEIaYtGKR-lDOVNrPOi0rLZhWDHUiEOVVl_WFMi-iHuqB6f_ViDEj7zu_JPOIP4ADpCe7Y3_XClj9p9R5j_jz4k2EeWUaPd0THmfucI61t9M-14Dsg4JppbuSm4SumKVx_HqIGacjNaOznfjLC4WfZ5LBbqSq-ueyCjhGG4k8miFITpFEwFinIIRtPTcwOtUk4Oovr-',
+    ],
+    extraAttendeesCount: 2,
+    footerRightLabel: 'Q4 Roadmaps',
   },
   {
     id: 'e-2',
     title: 'Design Sprint Sync with Studio Team',
+    calendarTitle: 'Design Sprint Review: Mobile App',
     startTime: '11:30 AM',
     endTime: '12:30 PM',
+    displayStartTime: '11:30',
+    displayEndTime: '12:30 PM',
+    durationMinutes: 60,
     date: '2024-10-24',
     monthShort: 'OCT',
     dayNumber: '24',
-    category: 'work',
+    category: 'product',
+    tagLabel: 'Product',
+    headerRightLabel: 'Design Lab',
     location: 'Meet / Studio A',
+    roomLabel: 'Room 402 · Hybrid Meet',
     hasVideoCall: true,
     attendees: ['Marcus L.', 'Elena V.', 'You'],
   },
   {
     id: 'e-3',
     title: 'Deep Work Block (Focus Mode)',
+    calendarTitle: 'Deep Focus: Financial Planning & Budget Q4',
     description: 'Do Not Disturb activated automatically',
     startTime: '3:00 PM',
-    endTime: '5:00 PM',
+    endTime: '4:30 PM',
+    displayStartTime: '03:00',
+    displayEndTime: '04:30 PM',
+    durationMinutes: 90,
     date: '2024-10-24',
     monthShort: 'OCT',
     dayNumber: '24',
-    category: 'deep-work',
+    category: 'finance',
+    tagLabel: 'Finance',
+    headerRightLabel: '90 mins',
+    footerLeftLabel: 'Solo Work Session',
+    footerRightLabel: 'Focus Mode On',
     isDeepWork: true,
+    focusModeOn: true,
     location: 'Do Not Disturb activated automatically',
   },
   {
     id: 'e-4',
     title: 'Tennis with Marcus',
-    startTime: '5:30 PM',
-    endTime: '6:30 PM',
+    calendarTitle: 'Tennis with Marcus',
+    startTime: '6:30 PM',
+    endTime: '7:30 PM',
+    displayStartTime: '06:30',
+    displayEndTime: '07:30 PM',
+    durationMinutes: 120, // Total daily booked = 60 + 60 + 90 + 120 = 330 mins = 5.5h Booked
     date: '2024-10-24',
     monthShort: 'OCT',
     dayNumber: '24',
     category: 'health',
-    location: 'Riverside Club Court 2',
+    tagLabel: 'Health & Motion',
+    headerRightLabel: 'Court 3',
+    location: 'Westside Athletic Club',
+    footerLeftLabel: 'Westside Athletic Club',
+    footerRightLabel: 'Weekly Habit',
+    isTennisHabit: true,
+  },
+
+  // Adjacent days for interactive date selection
+  {
+    id: 'e-oct23-1',
+    title: 'Architecture Systems Review',
+    calendarTitle: 'Architecture Systems Review',
+    startTime: '10:00 AM',
+    endTime: '11:30 AM',
+    displayStartTime: '10:00',
+    displayEndTime: '11:30 AM',
+    durationMinutes: 90,
+    date: '2024-10-23',
+    monthShort: 'OCT',
+    dayNumber: '23',
+    category: 'product',
+    tagLabel: 'Product',
+    headerRightLabel: 'Core Platform',
+    roomLabel: 'Studio B · Hybrid Meet',
+  },
+  {
+    id: 'e-oct23-2',
+    title: 'Quarterly Tax & Portfolio Check-in',
+    calendarTitle: 'Quarterly Tax & Portfolio Check-in',
+    startTime: '2:00 PM',
+    endTime: '3:00 PM',
+    displayStartTime: '02:00',
+    displayEndTime: '03:00 PM',
+    durationMinutes: 60,
+    date: '2024-10-23',
+    monthShort: 'OCT',
+    dayNumber: '23',
+    category: 'finance',
+    tagLabel: 'Finance',
+    headerRightLabel: '60 mins',
+    footerLeftLabel: 'Advisor Call',
+    footerRightLabel: 'Focus Mode On',
+    focusModeOn: true,
+  },
+  {
+    id: 'e-oct25-1',
+    title: 'Q4 Board Deck Final Dry-Run',
+    calendarTitle: 'Q4 Board Deck Final Dry-Run',
+    startTime: '10:00 AM',
+    endTime: '11:30 AM',
+    displayStartTime: '10:00',
+    displayEndTime: '11:30 AM',
+    durationMinutes: 90,
+    date: '2024-10-25',
+    monthShort: 'OCT',
+    dayNumber: '25',
+    category: 'work',
+    tagLabel: 'Work',
+    hasVideoCall: true,
+    videoProvider: 'Zoom',
+    footerRightLabel: 'Executive Sync',
+  },
+  {
+    id: 'e-oct26-1',
+    title: 'Morning Trail Run & Mobility',
+    calendarTitle: 'Morning Trail Run & Mobility',
+    startTime: '8:30 AM',
+    endTime: '10:00 AM',
+    displayStartTime: '08:30',
+    displayEndTime: '10:00 AM',
+    durationMinutes: 90,
+    date: '2024-10-26',
+    monthShort: 'OCT',
+    dayNumber: '26',
+    category: 'health',
+    tagLabel: 'Health & Motion',
+    headerRightLabel: 'Outdoor',
+    footerLeftLabel: 'Riverside Park',
+    footerRightLabel: 'Weekend Ritual',
+    isTennisHabit: true,
+  },
+  // September 2024 & November 2024 events for month navigation
+  {
+    id: 'e-sep24-1',
+    title: 'Q3 Retrospective & Design Audit',
+    calendarTitle: 'Q3 Retrospective & Design Audit',
+    startTime: '11:00 AM',
+    endTime: '12:30 PM',
+    displayStartTime: '11:00',
+    displayEndTime: '12:30 PM',
+    durationMinutes: 90,
+    date: '2024-09-24',
+    monthShort: 'SEP',
+    dayNumber: '24',
+    category: 'work',
+    tagLabel: 'Work',
+    hasVideoCall: true,
+    videoProvider: 'Zoom',
+    footerRightLabel: 'Q3 Wrap-up',
+  },
+  {
+    id: 'e-nov24-1',
+    title: 'Annual Strategic Planning Retreat',
+    calendarTitle: 'Annual Strategic Planning Retreat',
+    startTime: '9:30 AM',
+    endTime: '11:30 AM',
+    displayStartTime: '09:30',
+    displayEndTime: '11:30 AM',
+    durationMinutes: 120,
+    date: '2024-11-24',
+    monthShort: 'NOV',
+    dayNumber: '24',
+    category: 'product',
+    tagLabel: 'Product',
+    headerRightLabel: 'Strategy Lab',
+    roomLabel: 'Main Boardroom · Hybrid',
   },
 ];
 
@@ -447,20 +622,16 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [tasks]
   );
 
-  // Active (uncompleted) tasks across all tasks: initially 8
   const activeTasksCount = useMemo(
     () => tasks.filter((t) => !t.completed).length,
     [tasks]
   );
 
-  // Completed tasks: initially 5
   const completedTasksCount = useMemo(
     () => tasks.filter((t) => t.completed).length,
     [tasks]
   );
 
-  // Daily goal tasks count: initially 8 (5 completed morning + 3 afternoon priority),
-  // dynamically adjusting when today tasks are added or deleted
   const totalTasksCount = useMemo(() => {
     const dailyGoalCount = tasks.filter(
       (t) => t.isDailyGoal || (t.scheduleBucket === 'today' && t.completed)
@@ -468,19 +639,16 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return Math.max(dailyGoalCount, completedTasksCount);
   }, [tasks, completedTasksCount]);
 
-  // Remaining tasks for today: initially 3 (8 - 5)
   const remainingTodayCount = useMemo(
     () => Math.max(0, totalTasksCount - completedTasksCount),
     [totalTasksCount, completedTasksCount]
   );
 
-  // Upcoming badge count: initially 9 (8 active + 1 scheduled recurring commitment)
   const upcomingTasksCount = useMemo(
     () => activeTasksCount + 1,
     [activeTasksCount]
   );
 
-  // Completed history badge count: initially 14 (9 earlier this week + 5 completed today)
   const completedHistoryCount = useMemo(
     () => 9 + completedTasksCount,
     [completedTasksCount]
@@ -504,8 +672,14 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [baseMonthlySpend, todaySpent]
   );
 
+  // Today's meetings count (Oct 24 work & product meetings = 2 initially)
   const meetingsCount = useMemo(
-    () => events.filter((e) => e.category === 'work').length,
+    () =>
+      events.filter(
+        (e) =>
+          e.date === '2024-10-24' &&
+          (e.category === 'work' || e.category === 'product')
+      ).length,
     [events]
   );
 
@@ -596,6 +770,63 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   };
 
+  const addEvent = (input: NewCalendarEventInput) => {
+    const nowIso = new Date().toISOString();
+    const parts = input.date.split('-');
+    const monthNames = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    const monthIdx = Math.max(0, Math.min(11, parseInt(parts[1] || '10', 10) - 1));
+    const dayStr = parts[2] || '24';
+
+    const newEvent: CalendarEvent = {
+      id: `e-${Date.now()}`,
+      title: input.title.trim(),
+      calendarTitle: input.title.trim(),
+      date: input.date,
+      monthShort: monthNames[monthIdx],
+      dayNumber: dayStr,
+      startTime: input.startTime,
+      endTime: input.endTime,
+      displayStartTime: input.displayStartTime || input.startTime.replace(/\s*(AM|PM)/i, ''),
+      displayEndTime: input.displayEndTime || input.endTime,
+      durationMinutes: input.durationMinutes || 60,
+      category: input.category,
+      tagLabel: input.tagLabel || 'Work',
+      location: input.location,
+      roomLabel: input.roomLabel || input.location,
+      headerRightLabel: input.headerRightLabel,
+      footerLeftLabel: input.footerLeftLabel || input.location,
+      footerRightLabel: input.footerRightLabel,
+      hasVideoCall: input.hasVideoCall,
+      videoProvider: input.videoProvider,
+      isDeepWork: input.isDeepWork,
+      focusModeOn: input.focusModeOn,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    setEvents((prev) => [...prev, newEvent]);
+  };
+
+  const updateEvent = (id: string, updates: Partial<CalendarEvent>) => {
+    setEvents((prev) =>
+      prev.map((e) => {
+        if (e.id !== id) return e;
+        const nextTitle = updates.title ?? e.title;
+        return {
+          ...e,
+          ...updates,
+          title: nextTitle,
+          calendarTitle: updates.calendarTitle ?? updates.title ?? e.calendarTitle,
+          updatedAt: new Date().toISOString(),
+        };
+      })
+    );
+  };
+
+  const deleteEvent = (id: string) => {
+    setEvents((prev) => prev.filter((e) => e.id !== id));
+  };
+
   const payBill = (id: string) => {
     const targetBill = bills.find((b) => b.id === id);
     if (!targetBill || targetBill.isPaid) return;
@@ -643,7 +874,13 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setEvents((prev) =>
       prev.map((e) =>
         e.id === 'e-4'
-          ? { ...e, startTime: '6:30 PM', endTime: '7:30 PM' }
+          ? {
+              ...e,
+              startTime: '6:30 PM',
+              endTime: '7:30 PM',
+              displayStartTime: '06:30',
+              displayEndTime: '07:30 PM',
+            }
           : e
       )
     );
@@ -716,6 +953,9 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateTask,
         deleteTask,
         toggleSubtask,
+        addEvent,
+        updateEvent,
+        deleteEvent,
         payBill,
         dismissInsight,
         rescheduleConflictingMeeting,

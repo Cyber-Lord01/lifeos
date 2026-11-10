@@ -10,6 +10,15 @@ export type RitualTime = 'morning' | 'afternoon' | 'evening';
 
 export type TaskScheduleBucket = 'today' | 'upcoming';
 
+export type CalendarEventCategory =
+  | 'work'
+  | 'product'
+  | 'finance'
+  | 'health'
+  | 'deep-work'
+  | 'ritual'
+  | 'personal';
+
 export interface ChecklistItem {
   id: string;
   title: string;
@@ -44,17 +53,31 @@ export interface Task {
 export interface CalendarEvent {
   id: string;
   title: string;
+  calendarTitle?: string;
   description?: string;
   startTime: string; // e.g., '11:30 AM'
   endTime: string;   // e.g., '12:30 PM'
+  displayStartTime?: string; // e.g., '09:00'
+  displayEndTime?: string;   // e.g., '10:00 AM'
+  durationMinutes?: number;  // e.g., 60, 90
   date: string;      // YYYY-MM-DD
   monthShort?: string; // e.g., 'OCT'
   dayNumber?: string;  // e.g., '24'
-  category: LifeDomain | 'deep-work' | 'ritual';
+  category: CalendarEventCategory;
+  tagLabel?: string; // e.g., 'Work', 'Product', 'Finance', 'Health & Motion'
   location?: string;
+  roomLabel?: string;
+  headerRightLabel?: string;
+  footerLeftLabel?: string;
+  footerRightLabel?: string;
   hasVideoCall?: boolean;
+  videoProvider?: string; // e.g., 'Zoom'
   attendees?: string[];
+  attendeeAvatars?: string[];
+  extraAttendeesCount?: number;
   isDeepWork?: boolean;
+  focusModeOn?: boolean;
+  isTennisHabit?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
