@@ -33,6 +33,8 @@ yarn-error.*
 
 # local env files
 .env
+.env.*
+!.env.example
 .env*.local
 
 # typescript
@@ -63,5 +65,29 @@ AGENTS.md
 clean_styles.js
 *.log
 *.txt
+!requirements*.txt
 
+# Python & FastAPI backend
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+.eggs/
+build/
+
+# SQLite databases & backups
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.bak
 
