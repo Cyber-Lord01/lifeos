@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AppState,
   View,
   Text,
   StyleSheet,
@@ -18,17 +19,56 @@ import { Colors, Fonts as FontFamily, BorderRadius } from '../../constants/theme
 import {
   SUGGESTED_COMPANION_PROMPTS,
   AssistantQuickPrompt,
+  buildCopilotHeroPresentation,
 } from '../../services/assistantService';
 
 interface CopilotHeroSectionProps {
   firstName: string;
+  timezone?: string | null;
+  now?: Date;
+  refreshIntervalMs?: number;
   onSelectPrompt: (query: string) => void;
 }
 
 export const CopilotHeroSection: React.FC<CopilotHeroSectionProps> = ({
   firstName,
+  timezone,
+  now,
+  refreshIntervalMs = 30000,
   onSelectPrompt,
 }) => {
+  const [, setClockTick] = useState(0);
+
+  useEffect(() => {
+    if (now !== undefined) {
+      return;
+    }
+
+    const timer = setInterval(() => {
+      setClockTick((tick) => tick + 1);
+    }, refreshIntervalMs);
+
+    const appStateSubscription =
+      typeof AppState?.addEventListener === 'function'
+        ? AppState.addEventListener('change', (nextState) => {
+            if (nextState === 'active') {
+              setClockTick((tick) => tick + 1);
+            }
+          })
+        : null;
+
+    return () => {
+      clearInterval(timer);
+      appStateSubscription?.remove?.();
+    };
+  }, [now, refreshIntervalMs]);
+
+  const hero = buildCopilotHeroPresentation({
+    firstName,
+    timezone,
+    now: now ?? new Date(),
+  });
+
   const renderPromptIcon = (iconName: AssistantQuickPrompt['iconName']) => {
     switch (iconName) {
       case 'timeline':
@@ -55,14 +95,16 @@ export const CopilotHeroSection: React.FC<CopilotHeroSectionProps> = ({
           <Text style={styles.statusLabel}>ACTIVE & AWARE</Text>
         </View>
 
-        <View style={styles.contextPill}>
+        <View style={styles.contextPill} testID="copilot-context-pill">
           <Calendar size={13} color={Colors.primary} strokeWidth={2.2} />
-          <Text style={styles.contextPillText}>October 24 Context Active</Text>
+          <Text style={styles.contextPillText} testID="copilot-context-pill-text">
+            {hero.contextPillText}
+          </Text>
         </View>
       </View>
 
       {/* 2. Warm Companion Greeting Hero Card */}
-      <View style={styles.heroCard}>
+      <View style={styles.heroCard} testID="copilot-hero-card">
         <View style={styles.heroAmbientGlow} />
         <View style={styles.heroContentRow}>
           <View style={styles.heroIconBox}>
@@ -70,10 +112,11 @@ export const CopilotHeroSection: React.FC<CopilotHeroSectionProps> = ({
           </View>
 
           <View style={styles.heroTextCol}>
-            <Text style={styles.heroGreeting}>Good morning, {firstName}.</Text>
-            <Text style={styles.heroSubtitle}>
-              I&apos;ve aligned your morning tasks with your afternoon design
-              sprint. Everything is harmonized and on schedule.
+            <Text style={styles.heroGreeting} testID="copilot-hero-greeting">
+              {hero.greetingText}
+            </Text>
+            <Text style={styles.heroSubtitle} testID="copilot-hero-subtitle">
+              {hero.subtitleText}
             </Text>
           </View>
         </View>

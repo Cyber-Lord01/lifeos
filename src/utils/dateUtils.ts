@@ -26,11 +26,11 @@ export interface BookedAndFreeHoursResult {
   hasOverlaps: boolean;
 }
 
-// Exact Stitch category dot colors
-export const DOT_WORK = '#48615A';      // bg-primary
-export const DOT_PRODUCT = '#607A72';   // bg-primary-container
-export const DOT_HEALTH = '#52625A';    // bg-secondary
-export const DOT_FINANCE = '#5C5B66';   // bg-tertiary
+// LifeOS category dot colors (Electric Azure Blue system)
+export const DOT_WORK = '#3B82F6';      // Electric Azure (primary)
+export const DOT_PRODUCT = '#60A5FA';   // Bright Azure (secondary)
+export const DOT_HEALTH = '#3D8A66';    // Health Green (semantic health domain)
+export const DOT_FINANCE = '#4D6B94';   // Finance Accent
 
 // Month and weekday names
 export const MONTH_NAMES_FULL = [

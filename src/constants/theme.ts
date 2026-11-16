@@ -6,20 +6,28 @@
 import { StyleSheet } from 'react-native';
 
 export const Colors = {
-  // Brand & Core Accents
-  primary: '#48615A', // Refined Sage Green
-  primaryDark: '#3A4E48',
-  primaryContainer: '#607A72',
-  primaryFixed: '#CDE9DF',
-  primaryFixedDim: '#B1CCC3',
-  onPrimary: '#FFFFFF',
-  onPrimaryContainer: '#F4FFFA',
+  // Electric Azure Brand Palette Tokens
+  electricAzure: '#3B82F6',
+  brightAzure: '#60A5FA',
+  cyanBlue: '#38BDF8',
+  iceBlue: '#BFDBFE',
+  deepNavy: '#0B1220',
+  midnightBlue: '#111C32',
 
-  // Secondary
-  secondary: '#52625A',
-  secondaryContainer: '#D5E7DC',
+  // Brand & Core Accents (Electric Azure Blue)
+  primary: '#3B82F6', // Electric Azure
+  primaryDark: '#2563EB',
+  primaryContainer: '#1D4ED8',
+  primaryFixed: '#BFDBFE', // Ice Blue
+  primaryFixedDim: '#93C5FD',
+  onPrimary: '#FFFFFF',
+  onPrimaryContainer: '#EFF6FF',
+
+  // Secondary (Bright Azure)
+  secondary: '#60A5FA',
+  secondaryContainer: '#DBEAFE',
   onSecondary: '#FFFFFF',
-  onSecondaryContainer: '#58685F',
+  onSecondaryContainer: '#1E40AF',
 
   // Tertiary (Lavender / Calm AI Accent)
   tertiary: '#5C5B66',
@@ -47,18 +55,18 @@ export const Colors = {
   outlineVariant: '#C1C8C4',
   border: '#ECEEF1',
 
-  // Feedback & States
+  // Feedback & States (Preserved semantic status colours)
   error: '#BA1A1A',
   errorContainer: '#FFDAD6',
   onError: '#FFFFFF',
-  success: '#3D8A66',
-  successContainer: '#D5E7DC',
+  success: '#3D8A66', // Preserved semantic green
+  successContainer: '#D5E7DC', // Preserved semantic green container
   warning: '#C48A18',
   warningContainer: '#FFF1D6',
 
   // Life Domains
-  domainWork: '#48615A',
-  domainHealth: '#3D8A66',
+  domainWork: '#3B82F6', // Electric Azure
+  domainHealth: '#3D8A66', // Preserved semantic health green
   domainFinance: '#4D6B94',
   domainPersonal: '#7C649B',
 };

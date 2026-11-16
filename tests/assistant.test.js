@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
+require('./mockSecureStore');
+require('./mockAsyncStorage');
+
 const {
   recognizeAssistantIntent,
   generateAssistantResponse,

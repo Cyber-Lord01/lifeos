@@ -28,6 +28,7 @@ test('Persistence Service Suite', async (t) => {
     assert.ok(result.state.tasks.length > 0);
     assert.ok(result.state.events.length > 0);
     assert.ok(result.state.bills.length > 0);
+    assert.deepStrictEqual(result.state.chatMessages, []);
   });
 
   await t.test('saves and loads application snapshot atomically', async () => {

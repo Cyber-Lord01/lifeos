@@ -1,9 +1,13 @@
 import {
   Task,
+  TaskTombstone,
   CalendarEvent,
+  EventTombstone,
   Bill,
   Transaction,
   SubscriptionService,
+  FinanceBudget,
+  FinanceTombstone,
   UserProfile,
   ChatMessage,
 } from '../types';
@@ -720,59 +724,7 @@ export const initialTransactions: Transaction[] = [
   },
 ];
 
-export const initialChatMessages: ChatMessage[] = [
-  {
-    id: 'msg-1',
-    sender: 'user',
-    text: 'Help me organise my week.',
-    timestamp: '10:14 AM',
-  },
-  {
-    id: 'msg-2',
-    sender: 'assistant',
-    text: "You have 8 tasks, 2 appointments, and one upcoming utility payment. Let's gently organize them around your open focus slots.",
-    timestamp: '10:14 AM',
-    bentoAction: {
-      id: 'ba-1',
-      type: 'schedule_adjust',
-      headerOverline: 'SMART ALIGNMENT',
-      headerRightLabel: 'Thu, Oct 26',
-      title: 'Optimal Deep Focus',
-      description: '3.5h window between Design Sprint and Tennis',
-      bullets: [
-        {
-          title: 'Optimal Deep Focus',
-          subtitle: '3.5h window between Design Sprint and Tennis',
-          dotTone: 'primary',
-        },
-        {
-          title: 'Reallocated Routine',
-          subtitle: 'Shift Nordic Clean Energy bill review to 2:15 PM',
-          dotTone: 'secondary',
-        },
-      ],
-      primaryActionLabel: 'Apply schedule adjustments',
-      secondaryActionLabel: 'Customize',
-      appliedLabel: 'Applied to Calendar',
-      applied: false,
-    },
-  },
-  {
-    id: 'msg-3',
-    sender: 'user',
-    text: 'Looks great. Remind me to call Marcus before tennis.',
-    timestamp: '10:16 AM',
-  },
-  {
-    id: 'msg-4',
-    sender: 'assistant',
-    text: 'Added to your 6:00 PM routine: ',
-    highlightedSpan: '“Call Marcus re: Court booking”',
-    trailingText: ". You're completely set!",
-    syncedBadgeText: 'Synced with Calendar & Reminders',
-    timestamp: '10:16 AM',
-  },
-];
+export const initialChatMessages: ChatMessage[] = [];
 
 export const initialUser: UserProfile = {
   name: 'Alex Mercer',
@@ -827,10 +779,17 @@ export interface LifeOSPersistedState {
   lastSavedAt: string;
   user: UserProfile;
   tasks: Task[];
+  taskTombstones?: TaskTombstone[];
   events: CalendarEvent[];
+  eventTombstones?: EventTombstone[];
   bills: Bill[];
+  billTombstones?: FinanceTombstone[];
   transactions: Transaction[];
+  transactionTombstones?: FinanceTombstone[];
   subscriptions: SubscriptionService[];
+  subscriptionTombstones?: FinanceTombstone[];
+  budgets?: FinanceBudget[];
+  budgetTombstones?: FinanceTombstone[];
   chatMessages: ChatMessage[];
   budgetLimit: number;
   hasInsightDismissed: boolean;
@@ -850,23 +809,30 @@ export const getInitialAppState = (): LifeOSPersistedState => ({
     ...t,
     checklist: t.checklist ? t.checklist.map((c) => ({ ...c })) : undefined,
   })),
+  taskTombstones: [],
   events: initialEvents.map((e) => ({
     ...e,
     attendees: e.attendees ? [...e.attendees] : undefined,
     attendeeAvatars: e.attendeeAvatars ? [...e.attendeeAvatars] : undefined,
   })),
+  eventTombstones: [],
   bills: initialBills.map((b) => ({ ...b })),
+  billTombstones: [],
   transactions: initialTransactions.map((tx) => ({ ...tx })),
+  transactionTombstones: [],
   subscriptions: initialSubscriptions.map((s) => ({ ...s })),
-  chatMessages: initialChatMessages.map((m) => ({
-    ...m,
-    bentoAction: m.bentoAction
-      ? {
-          ...m.bentoAction,
-          bullets: m.bentoAction.bullets ? m.bentoAction.bullets.map((b) => ({ ...b })) : undefined,
-        }
-      : undefined,
-  })),
+  subscriptionTombstones: [],
+  budgets: [
+    {
+      id: 'budget-monthly-default',
+      name: 'Monthly Spend Target',
+      limitAmount: INITIAL_BUDGET_LIMIT,
+      currency: 'USD',
+      period: 'monthly',
+    },
+  ],
+  budgetTombstones: [],
+  chatMessages: [],
   budgetLimit: INITIAL_BUDGET_LIMIT,
   hasInsightDismissed: INITIAL_HAS_INSIGHT_DISMISSED,
   isInsightRescheduled: INITIAL_IS_INSIGHT_RESCHEDULED,

@@ -1,20 +1,116 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Sprout, CheckCircle2, Check } from 'lucide-react-native';
 import { Colors, Fonts as FontFamily } from '../../constants/theme';
 import { ChatMessage } from '../../types';
+import {
+  PROGRESSIVE_REVEAL_INTERVAL_MS,
+  computeProgressiveChunkSize,
+  findSafeMarkdownRevealIndex,
+} from '../../utils/chatStreaming';
+import { MarkdownMessageText } from './MarkdownMessageText';
+import { PendingTaskActionCard } from './PendingTaskActionCard';
 
 interface CopilotMessageItemProps {
   message: ChatMessage;
+  isStreaming?: boolean;
+  onStreamProgress?: (messageId: string, revealedLength: number) => void;
+  onStreamComplete?: (messageId: string) => void;
   onApplyBentoAction: (actionId: string) => void;
   onCancelBentoAction: (actionId: string) => void;
+  onConfirmPendingAction?: (messageId: string, actionId: string) => void;
+  onCancelPendingAction?: (messageId: string, actionId: string) => void;
 }
 
-export const CopilotMessageItem: React.FC<CopilotMessageItemProps> = ({
+const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
   message,
+  isStreaming = false,
+  onStreamProgress,
+  onStreamComplete,
   onApplyBentoAction,
   onCancelBentoAction,
+  onConfirmPendingAction,
+  onCancelPendingAction,
 }) => {
+  const canStream =
+    Boolean(isStreaming) &&
+    message.sender === 'assistant' &&
+    !message.highlightedSpan &&
+    !message.trailingText &&
+    message.text.length > 0;
+
+  const [revealedLength, setRevealedLength] = useState<number>(() =>
+    canStream
+      ? findSafeMarkdownRevealIndex(
+          message.text,
+          0,
+          computeProgressiveChunkSize(message.text.length)
+        )
+      : message.text.length
+  );
+
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onProgressRef = useRef(onStreamProgress);
+  onProgressRef.current = onStreamProgress;
+  const onCompleteRef = useRef(onStreamComplete);
+  onCompleteRef.current = onStreamComplete;
+
+  useEffect(() => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+
+    if (!canStream) {
+      setRevealedLength(message.text.length);
+      return;
+    }
+
+    const totalLength = message.text.length;
+    const stepSize = computeProgressiveChunkSize(totalLength);
+    let currentOffset = findSafeMarkdownRevealIndex(message.text, 0, stepSize);
+    setRevealedLength(currentOffset);
+
+    let cancelled = false;
+
+    const scheduleStep = () => {
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        if (cancelled) return;
+
+        if (currentOffset >= totalLength) {
+          onCompleteRef.current?.(message.id);
+          return;
+        }
+
+        const nextOffset = findSafeMarkdownRevealIndex(
+          message.text,
+          currentOffset,
+          stepSize
+        );
+        currentOffset = nextOffset;
+        setRevealedLength(nextOffset);
+        onProgressRef.current?.(message.id, nextOffset);
+
+        if (nextOffset >= totalLength) {
+          onCompleteRef.current?.(message.id);
+        } else {
+          scheduleStep();
+        }
+      }, PROGRESSIVE_REVEAL_INTERVAL_MS);
+    };
+
+    scheduleStep();
+
+    return () => {
+      cancelled = true;
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [canStream, message.id, message.text]);
+
   if (message.sender === 'user') {
     return (
       <View style={styles.userRowWrap}>
@@ -27,27 +123,46 @@ export const CopilotMessageItem: React.FC<CopilotMessageItemProps> = ({
   }
 
   const bento = message.bentoAction;
+  const safeRevealedLength = canStream
+    ? Math.max(0, Math.min(message.text.length, revealedLength))
+    : message.text.length;
+  const isActivelyRevealing = canStream && safeRevealedLength < message.text.length;
+  const displayedText = isActivelyRevealing
+    ? message.text.slice(0, safeRevealedLength)
+    : message.text;
 
   return (
     <View style={styles.assistantRowWrap}>
-      {/* Left Botanical Companion Avatar */}
-      <View style={styles.botAvatarCircle}>
-        <Sprout size={17} color={Colors.primary} strokeWidth={2.1} />
-      </View>
-
-      {/* Right Message Card & Timestamp */}
+      {/* Compact Header & Full-Width Message Card */}
       <View style={styles.assistantCol}>
+        <View style={styles.assistantHeaderRow}>
+          <View style={styles.botAvatarCircle}>
+            <Sprout size={12} color={Colors.primary} strokeWidth={2.2} />
+          </View>
+          <Text style={styles.assistantSenderLabel}>LifeOS</Text>
+          {isActivelyRevealing ? (
+            <View style={styles.streamingBadge} testID="copilot-streaming-badge">
+              <View style={styles.streamingBadgeDot} />
+              <Text style={styles.streamingBadgeText}>Responding</Text>
+            </View>
+          ) : null}
+        </View>
+
         <View style={styles.assistantCard}>
-          {/* Main Body Text (supports optional highlighted span) */}
-          <Text style={styles.assistantBodyText}>
-            {message.text}
-            {message.highlightedSpan ? (
-              <Text style={styles.highlightedSpanText}>
-                {message.highlightedSpan}
-              </Text>
-            ) : null}
-            {message.trailingText || ''}
-          </Text>
+          {/* Main Body Text (Markdown-rendered for general messages; preserves highlighted seed spans) */}
+          {message.highlightedSpan || message.trailingText ? (
+            <Text style={styles.assistantBodyText}>
+              {message.text}
+              {message.highlightedSpan ? (
+                <Text style={styles.highlightedSpanText}>
+                  {message.highlightedSpan}
+                </Text>
+              ) : null}
+              {message.trailingText || ''}
+            </Text>
+          ) : (
+            <MarkdownMessageText text={displayedText} />
+          )}
 
           {/* Optional Synced Pill Badge */}
           {message.syncedBadgeText ? (
@@ -61,6 +176,16 @@ export const CopilotMessageItem: React.FC<CopilotMessageItemProps> = ({
                 {message.syncedBadgeText}
               </Text>
             </View>
+          ) : null}
+
+          {/* Optional Server-Mediated Pending AI Task Confirmation Card (Stage 5.0-M3) */}
+          {message.pendingAction ? (
+            <PendingTaskActionCard
+              messageId={message.id}
+              action={message.pendingAction}
+              onConfirm={onConfirmPendingAction}
+              onCancel={onCancelPendingAction}
+            />
           ) : null}
 
           {/* Optional Interactive Proposed Adjustment Bento Mini-Card */}
@@ -165,6 +290,17 @@ export const CopilotMessageItem: React.FC<CopilotMessageItemProps> = ({
   );
 };
 
+export const CopilotMessageItem = React.memo(
+  CopilotMessageItemComponent,
+  (prev, next) =>
+    prev.message === next.message &&
+    Boolean(prev.isStreaming) === Boolean(next.isStreaming) &&
+    prev.onApplyBentoAction === next.onApplyBentoAction &&
+    prev.onCancelBentoAction === next.onCancelBentoAction &&
+    prev.onConfirmPendingAction === next.onConfirmPendingAction &&
+    prev.onCancelPendingAction === next.onCancelPendingAction
+);
+
 const styles = StyleSheet.create({
   userRowWrap: {
     alignItems: 'flex-end',
@@ -199,32 +335,44 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   assistantRowWrap: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    paddingRight: 12,
     width: '100%',
   },
+  assistantHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+    paddingLeft: 2,
+  },
   botAvatarCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: Colors.primaryFixed, // #CDE9DF
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: Colors.primaryFixed,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 4,
+  },
+  assistantSenderLabel: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12,
+    lineHeight: 16,
+    color: Colors.onSurfaceVariant,
   },
   assistantCol: {
-    flex: 1,
+    width: '100%',
+    minWidth: 0,
     gap: 4,
   },
   assistantCard: {
+    width: '100%',
     backgroundColor: Colors.surfaceContainerLowest, // #FFFFFF
-    borderRadius: 24,
-    borderTopLeftRadius: 4,
-    padding: 16,
+    borderRadius: 20,
+    borderTopLeftRadius: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.14)',
+    borderColor: 'rgba(194, 200, 197, 0.16)',
     shadowColor: '#20242C',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.04,
@@ -236,6 +384,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 24,
     color: Colors.onSurface,
+    textAlign: 'left',
   },
   highlightedSpanText: {
     fontFamily: FontFamily.medium,
@@ -250,19 +399,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 12,
-    backgroundColor: 'rgba(213, 231, 220, 0.45)', // secondary-container/40
+    backgroundColor: 'rgba(191, 219, 254, 0.45)', // ice-blue/45
   },
   syncedPillText: {
     fontFamily: FontFamily.medium,
     fontSize: 12,
     lineHeight: 16,
-    color: '#3B4A42', // on-secondary-fixed-variant
+    color: Colors.onSecondaryContainer,
   },
   bentoCard: {
     marginTop: 14,
     backgroundColor: Colors.surfaceContainerLow, // #F1F3FE
     borderRadius: 16,
-    padding: 14,
+    padding: 16,
     gap: 12,
   },
   bentoHeaderRow: {
@@ -302,10 +451,10 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   bulletDotPrimary: {
-    backgroundColor: Colors.primary, // #48615A
+    backgroundColor: Colors.primary,
   },
   bulletDotSecondary: {
-    backgroundColor: Colors.secondaryContainer, // #D5E7DC
+    backgroundColor: Colors.secondaryContainer,
   },
   bulletTextCol: {
     flex: 1,
@@ -338,10 +487,10 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     paddingHorizontal: 12,
     borderRadius: 12,
-    backgroundColor: Colors.primary, // #48615A
+    backgroundColor: Colors.primary,
   },
   bentoPrimaryBtnApplied: {
-    backgroundColor: Colors.secondary, // #52625A
+    backgroundColor: Colors.secondary,
   },
   bentoPrimaryBtnText: {
     fontFamily: FontFamily.medium,
@@ -370,6 +519,30 @@ const styles = StyleSheet.create({
     lineHeight: 14,
     color: Colors.outline,
     marginLeft: 4,
+  },
+  streamingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginLeft: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(11, 18, 32, 0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(34, 211, 238, 0.35)',
+  },
+  streamingBadgeDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#22D3EE',
+  },
+  streamingBadgeText: {
+    fontFamily: FontFamily.medium,
+    fontSize: 10,
+    lineHeight: 13,
+    color: '#ECFEFF',
   },
   pressed: {
     opacity: 0.85,

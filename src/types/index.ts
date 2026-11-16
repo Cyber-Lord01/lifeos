@@ -25,8 +25,22 @@ export interface ChecklistItem {
   completed: boolean;
 }
 
+export type TaskSyncStatus = 'synced' | 'pending' | 'error';
+
+export interface TaskTombstone {
+  clientId: string;
+  deletedAt: string;
+}
+
+export type EventTombstone = TaskTombstone;
+export type FinanceTombstone = TaskTombstone;
+
 export interface Task {
   id: string;
+  backendId?: number;
+  syncStatus?: TaskSyncStatus;
+  lastSyncedAt?: string;
+  syncError?: string;
   title: string;
   description?: string;
   domain: LifeDomain;
@@ -52,6 +66,10 @@ export interface Task {
 
 export interface CalendarEvent {
   id: string;
+  backendId?: number;
+  syncStatus?: TaskSyncStatus;
+  lastSyncedAt?: string;
+  syncError?: string;
   title: string;
   calendarTitle?: string;
   description?: string;
@@ -84,6 +102,8 @@ export interface CalendarEvent {
 
 export interface Bill {
   id: string;
+  backendId?: number;
+  syncStatus?: TaskSyncStatus;
   merchant: string;
   amount: number;
   currency?: string;
@@ -104,6 +124,8 @@ export interface Bill {
 
 export interface Transaction {
   id: string;
+  backendId?: number;
+  syncStatus?: TaskSyncStatus;
   title: string;
   merchant?: string;
   subtitle?: string; // e.g., 'Groceries · Today, 10:15 AM'
@@ -119,18 +141,37 @@ export interface Transaction {
   isToday?: boolean;
   isCycleAggregate?: boolean;
   linkedBillId?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface SubscriptionService {
   id: string;
+  backendId?: number;
+  syncStatus?: TaskSyncStatus;
   name: string;
   priceLabel: string; // e.g., '$11.99/mo'
   monthlyCost: number;
+  currency?: string;
   iconType: 'audio' | 'movie' | 'bot' | 'cloud';
   tone: 'neutral' | 'coral' | 'lavender';
   isActive?: boolean;
   cycleInterval?: 'monthly' | 'yearly';
   billingPeriodCost?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface FinanceBudget {
+  id: string;
+  backendId?: number;
+  syncStatus?: TaskSyncStatus;
+  name: string;
+  limitAmount: number;
+  currency: string;
+  period: 'monthly' | 'weekly' | 'yearly';
+  monthKey?: string;
+  category?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -207,6 +248,148 @@ export interface BentoAction {
   cancelled?: boolean;
 }
 
+export type AIActionType =
+  | 'create_task'
+  | 'complete_task'
+  | 'create_calendar_event'
+  | 'update_calendar_event'
+  | 'delete_calendar_event';
+
+export type AIProposedTaskPriority = 'low' | 'medium' | 'high' | 'urgent';
+export type AIProposedRitualTime = 'morning' | 'afternoon' | 'evening' | 'anytime';
+export type AIProposedScheduleBucket = 'today' | 'upcoming' | 'someday';
+
+export interface AIPendingChecklistItem {
+  id: string;
+  title: string;
+  completed: boolean;
+}
+
+export interface AIPendingTaskProposal {
+  title: string;
+  description?: string | null;
+  priority?: AIProposedTaskPriority;
+  category?: string | null;
+  domain?: LifeDomain | string;
+  project_tag?: string | null;
+  ritual_time?: AIProposedRitualTime;
+  schedule_bucket?: AIProposedScheduleBucket;
+  show_on_today_view?: boolean;
+  is_daily_goal?: boolean;
+  is_routine?: boolean;
+  is_priority?: boolean;
+  due_date?: string | null;
+  time_slot?: string | null;
+  checklist?: AIPendingChecklistItem[];
+}
+
+export interface AIPendingCompleteTaskPreview {
+  task_id: number;
+  client_id: string;
+  title: string;
+  due_date?: string | null;
+  priority?: AIProposedTaskPriority;
+  schedule_bucket?: AIProposedScheduleBucket;
+  is_completed: false;
+}
+
+export interface AIPendingCalendarConflictItem {
+  title: string;
+  start_time: string;
+  end_time: string;
+}
+
+export interface AIPendingCalendarEventProposal {
+  title: string;
+  date: string;
+  start_time: string;
+  end_time: string;
+  duration_minutes: number;
+  category?: CalendarEventCategory;
+  description?: string | null;
+  location?: string | null;
+  has_video_call?: boolean;
+  is_deep_work?: boolean;
+  focus_mode_on?: boolean;
+  conflicting_events?: AIPendingCalendarConflictItem[];
+}
+
+export interface AICalendarEventSnapshotState {
+  title: string;
+  date: string;
+  start_time: string;
+  end_time: string;
+  duration_minutes: number;
+  category: CalendarEventCategory;
+  description?: string | null;
+  location?: string | null;
+  has_video_call: boolean;
+  is_deep_work: boolean;
+  focus_mode_on: boolean;
+}
+
+export interface AIPendingCalendarEventUpdateProposal {
+  event_id: number;
+  client_id: string;
+  before: AICalendarEventSnapshotState;
+  after: AICalendarEventSnapshotState;
+  changed_fields: string[];
+  conflicting_events?: AIPendingCalendarConflictItem[];
+}
+
+export interface AIPendingCalendarEventDeleteProposal {
+  event_id: number;
+  client_id: string;
+  event: AICalendarEventSnapshotState;
+}
+
+export interface AIPendingAction {
+  action_id: string;
+  action_type: AIActionType;
+  status: 'pending';
+  expires_at: string;
+  proposed_task?: AIPendingTaskProposal;
+  proposed_completion?: AIPendingCompleteTaskPreview;
+  proposed_calendar_event?: AIPendingCalendarEventProposal;
+  proposed_calendar_event_update?: AIPendingCalendarEventUpdateProposal;
+  proposed_calendar_event_delete?: AIPendingCalendarEventDeleteProposal;
+}
+
+export type CopilotPendingActionStatus =
+  | 'pending'
+  | 'confirming'
+  | 'cancelling'
+  | 'executed'
+  | 'cancelled'
+  | 'expired'
+  | 'unavailable'
+  | 'error';
+
+export interface CopilotPendingActionState {
+  actionId: string;
+  actionType: AIActionType;
+  status: CopilotPendingActionStatus;
+  expiresAt: string;
+  proposedTask?: AIPendingTaskProposal;
+  proposedCompletion?: AIPendingCompleteTaskPreview;
+  proposedCalendarEvent?: AIPendingCalendarEventProposal;
+  proposedCalendarEventUpdate?: AIPendingCalendarEventUpdateProposal;
+  proposedCalendarEventDelete?: AIPendingCalendarEventDeleteProposal;
+  confirmedAt?: string;
+  executedEntityClientId?: string;
+  createdTaskTitle?: string;
+  completedTaskTitle?: string;
+  createdEventTitle?: string;
+  updatedEventTitle?: string;
+  deletedEventTitle?: string;
+  errorMessage?: string;
+  errorCode?: string;
+  retryable?: boolean;
+  requiredPermission?: AIPermissionField;
+  canOpenPrivacySettings?: boolean;
+  statusMessage?: string;
+}
+
 export interface ChatMessage {
   id: string;
   sender: 'user' | 'assistant';
@@ -216,4 +399,114 @@ export interface ChatMessage {
   syncedBadgeText?: string; // e.g., 'Synced with Calendar & Reminders'
   timestamp: string;
   bentoAction?: BentoAction;
+  /** Session-only structured AI write confirmation proposal (Stage 5.0-M3). */
+  pendingAction?: CopilotPendingActionState;
+  /** Session-only live AI messages must never be written to or restored from storage. */
+  isEphemeral?: boolean;
+}
+
+export type AIPermissionField =
+  | 'allow_tasks_context'
+  | 'allow_tasks_write'
+  | 'allow_calendar_context'
+  | 'allow_calendar_write'
+  | 'allow_finance_context'
+  | 'allow_private_notes'
+  | 'allow_personal_context';
+
+export interface AIPermissions {
+  allow_tasks_context: boolean;
+  allow_tasks_write: boolean;
+  allow_calendar_context: boolean;
+  allow_calendar_write: boolean;
+  allow_finance_context: boolean;
+  allow_private_notes: boolean;
+  allow_personal_context: boolean;
+  updated_at: string | null;
+}
+
+export type AIPermissionsUpdate = Partial<Record<AIPermissionField, boolean>>;
+
+export interface UserAIPreferences {
+  timezone: string;
+  updated_at: string | null;
+}
+
+export interface UserTimezoneUpdate {
+  timezone: string;
+}
+
+export type ProfileModalType =
+  | 'edit_profile'
+  | 'routine_rhythm'
+  | 'life_domains'
+  | 'morning_briefing'
+  | 'companion_insights'
+  | 'connected_accounts'
+  | 'local_ai_privacy'
+  | 'export_backup'
+  | 'help_support'
+  | 'sign_out';
+
+export const PROFILE_MODAL_TYPES: readonly ProfileModalType[] = Object.freeze([
+  'edit_profile',
+  'routine_rhythm',
+  'life_domains',
+  'morning_briefing',
+  'companion_insights',
+  'connected_accounts',
+  'local_ai_privacy',
+  'export_backup',
+  'help_support',
+  'sign_out',
+]);
+
+export function isValidProfileModalType(value: unknown): value is ProfileModalType {
+  return (
+    typeof value === 'string' &&
+    (PROFILE_MODAL_TYPES as readonly string[]).includes(value)
+  );
+}
+
+export type TaskSyncState = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
+
+export type CopilotSyncDomain = 'tasks' | 'calendar';
+
+export type DomainSyncState = 'synced' | 'pending' | 'failed' | 'unknown';
+
+export interface DomainSyncFeedback {
+  domain: CopilotSyncDomain;
+  label: 'Tasks' | 'Calendar';
+  status: DomainSyncState;
+  engineStatus: TaskSyncState;
+  isSyncing: boolean;
+  pendingItemCount: number;
+  pendingDeleteCount: number;
+  pendingTotalCount: number;
+  failedItemCount: number;
+  syncedItemCount: number;
+  totalItemCount: number;
+  hasUnsyncedChanges: boolean;
+  hasSyncFailure: boolean;
+  isServerDataStale: boolean;
+  isAiContextPermitted: boolean;
+  statusLabel: string;
+  summaryMessage: string;
+}
+
+export interface CopilotSyncFeedback {
+  status: DomainSyncState;
+  tasks: DomainSyncFeedback;
+  calendar: DomainSyncFeedback;
+  affectedDomains: CopilotSyncDomain[];
+  pendingDomains: CopilotSyncDomain[];
+  failedDomains: CopilotSyncDomain[];
+  hasUnsyncedChanges: boolean;
+  hasSyncFailure: boolean;
+  isServerContextStale: boolean;
+  shouldShowBanner: boolean;
+  bannerTone: 'info' | 'warning' | 'error' | 'neutral';
+  bannerTitle: string | null;
+  bannerMessage: string | null;
+  badgeLabel: string;
 }
