@@ -1,11 +1,13 @@
 from datetime import datetime
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, List, Optional
 from sqlalchemy import Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 
 if TYPE_CHECKING:
+    from app.models.ai_action_confirmation import AIActionConfirmation
+    from app.models.ai_permission import UserAIPermission
     from app.models.calendar_event import CalendarEvent
     from app.models.finance import (
         FinanceBill,
@@ -15,6 +17,7 @@ if TYPE_CHECKING:
     )
     from app.models.task import Task
     from app.models.refresh_token import RefreshToken
+    from app.models.user_preference import UserPreference
 
 
 class User(Base):
@@ -74,5 +77,22 @@ class User(Base):
     refresh_tokens: Mapped[List["RefreshToken"]] = relationship(
         "RefreshToken",
         back_populates="user",
+        cascade="all, delete-orphan",
+    )
+    ai_permission: Mapped[Optional["UserAIPermission"]] = relationship(
+        "UserAIPermission",
+        back_populates="user",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    ai_action_confirmations: Mapped[list["AIActionConfirmation"]] = relationship(
+        "AIActionConfirmation",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+    preference: Mapped[Optional["UserPreference"]] = relationship(
+        "UserPreference",
+        back_populates="user",
+        uselist=False,
         cascade="all, delete-orphan",
     )

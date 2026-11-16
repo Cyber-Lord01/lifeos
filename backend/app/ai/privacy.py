@@ -8,6 +8,7 @@ from app.ai.errors import (
     PrivacyPolicyBlockedError,
     sanitize_error_message,
 )
+from app.ai.provenance import verify_tool_message_provenance
 from app.ai.providers.base import BaseLLMProvider
 from app.ai.types import (
     AIMessage,
@@ -21,6 +22,7 @@ from app.ai.types import (
     UserPrivacyPermissions,
 )
 from app.core.config import Settings
+from app.schemas.ai_task import is_valid_propose_due_date_value
 
 logger = logging.getLogger("lifeos.ai.privacy")
 
@@ -28,7 +30,9 @@ SOURCE_SENSITIVITY_MAP: Dict[ContextSource, PrivacyLevel] = {
     ContextSource.GENERAL: PrivacyLevel.GENERAL,
     ContextSource.USER_MESSAGE: PrivacyLevel.GENERAL,
     ContextSource.TASKS: PrivacyLevel.PERSONAL,
+    ContextSource.TASKS_WRITE: PrivacyLevel.PERSONAL,
     ContextSource.CALENDAR: PrivacyLevel.PERSONAL,
+    ContextSource.CALENDAR_WRITE: PrivacyLevel.PERSONAL,
     ContextSource.HABITS: PrivacyLevel.PERSONAL,
     ContextSource.PREFERENCES: PrivacyLevel.PERSONAL,
     ContextSource.FINANCE_TRANSACTIONS: PrivacyLevel.SENSITIVE,
@@ -66,7 +70,9 @@ STRICT_MINIMIZED_SENSITIVE_SOURCES = frozenset(
 SOURCE_PERMISSION_MAP: Dict[ContextSource, str] = {
     ContextSource.GENERAL: "allow_general_context",
     ContextSource.TASKS: "allow_tasks_context",
+    ContextSource.TASKS_WRITE: "allow_tasks_write",
     ContextSource.CALENDAR: "allow_calendar_context",
+    ContextSource.CALENDAR_WRITE: "allow_calendar_write",
     ContextSource.HABITS: "allow_habits_context",
     ContextSource.PREFERENCES: "allow_preferences_context",
     ContextSource.FINANCE_TRANSACTIONS: "allow_finance_context",
@@ -143,7 +149,10 @@ RAW_SENSITIVE_METADATA_KEYS = (
 # Backwards-compatible alias kept for callers/tests referencing the constant
 RAW_FINANCIAL_METADATA_KEYS = RAW_SENSITIVE_METADATA_KEYS
 
-_CARD_PATTERN = re.compile(r"\b(?:\d[ -]*?){13,19}\b")
+_CARD_PATTERN = re.compile(
+    r"(?<![A-Za-z_]-)(?<!\bevent )(?<!\btask )\b(?:\d[ -]*?){13,19}\b(?![-][A-Za-z])",
+    re.IGNORECASE,
+)
 _IBAN_PATTERN = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b")
 _SSN_PATTERN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _BEARER_PATTERN = re.compile(r"Bearer\s+[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE)
@@ -309,11 +318,27 @@ _TRANSACTION_FINANCIAL_WORDS = frozenset(
         "owe",
         "owed",
         "owes",
-        "due",
         "bonus",
         "stipend",
         "dividend",
     }
+)
+_TRANSACTION_FINANCIAL_PHRASES = (
+    "amount due",
+    "total due",
+    "balance due",
+    "minimum due",
+    "payment due",
+    "past due",
+)
+_TRANSACTION_FINANCIAL_PHRASE_PATTERN = re.compile(
+    r"\b(?:"
+    + "|".join(
+        r"[\s\-]+".join(re.escape(part) for part in phrase.split())
+        for phrase in _TRANSACTION_FINANCIAL_PHRASES
+    )
+    + r")\b",
+    re.IGNORECASE,
 )
 _GENERAL_FINANCE_CONCEPT_WORDS = frozenset(
     {
@@ -358,15 +383,20 @@ _PERSONAL_IDENTITY_PHRASES = (
     "my diagnosis",
     "my passport",
 )
-_PERSONAL_MEDICAL_OR_LEGAL_WORDS = frozenset(
+_APPOINTMENT_DOMAIN_HEALTH_WORDS = frozenset(
+    {
+        "dentist",
+        "therapist",
+        "therapy",
+        "clinic",
+    }
+)
+_STRICT_MEDICAL_OR_LEGAL_WORDS = frozenset(
     {
         "diagnosis",
         "diagnosed",
         "prescription",
         "medication",
-        "therapist",
-        "therapy",
-        "clinic",
         "hospital",
         "symptom",
         "symptoms",
@@ -374,17 +404,33 @@ _PERSONAL_MEDICAL_OR_LEGAL_WORDS = frozenset(
         "visa",
         "lawsuit",
         "divorce",
-        "dentist",
     }
 )
-_AMBIGUOUS_PERSONAL_REF_PHRASES = (
+_PERSONAL_MEDICAL_OR_LEGAL_WORDS = (
+    _APPOINTMENT_DOMAIN_HEALTH_WORDS | _STRICT_MEDICAL_OR_LEGAL_WORDS
+)
+_TRUSTED_APPOINTMENT_IDENTITY_PHRASES = frozenset(
+    {
+        "my doctor",
+        "my therapist",
+    }
+)
+_STRICT_AMBIGUOUS_PERSONAL_REF_PHRASES = (
     "personal info",
     "personal details",
     "private note",
     "confidential",
+)
+_WORKFLOW_REVIEW_PHRASES = (
     "status review",
     "pending review",
 )
+_AMBIGUOUS_PERSONAL_REF_PHRASES = (
+    *_STRICT_AMBIGUOUS_PERSONAL_REF_PHRASES,
+    *_WORKFLOW_REVIEW_PHRASES,
+)
+_TRUSTED_TOOL_SOURCES = frozenset({ContextSource.TASKS, ContextSource.CALENDAR})
+_TRUSTED_TASKS_ALLOWED_RAW_KEYS = frozenset({"due_date"})
 
 # Narrowly scoped Option A allowlist: productivity-module phrases only (no finance)
 _PRODUCTIVITY_TASKS_PHRASES = (
@@ -728,10 +774,11 @@ def _has_tabular_financial_records(text: str) -> bool:
         has_amount = bool(_CURRENCY_AMOUNT_PATTERN.search(seg)) or bool(
             re.search(r"(?:^|\s)[+\-]?\d[\d,]*(?:\.\d{2})\b", seg)
         )
-        words = _WORD_PATTERN.findall(seg.lower())
+        seg_lower = seg.lower()
+        words = _WORD_PATTERN.findall(seg_lower)
         has_financial_word = any(
             w in _STRONG_FINANCIAL_WORDS or w in _TRANSACTION_FINANCIAL_WORDS for w in words
-        )
+        ) or bool(_TRANSACTION_FINANCIAL_PHRASE_PATTERN.search(seg_lower))
         if (has_date and has_amount) or (has_amount and len(words) >= 1 and (has_financial_word or len(segments) >= 2)):
             ledger_like_segments += 1
     return ledger_like_segments >= 2 or any(
@@ -746,7 +793,9 @@ def _is_educational_finance_concept(lowered: str, words: Set[str]) -> bool:
     has_strong_account_term = bool(words & _STRONG_FINANCIAL_WORDS) or any(
         phrase in lowered for phrase in _STRONG_FINANCIAL_PHRASES
     )
-    has_tx_term = bool(words & _TRANSACTION_FINANCIAL_WORDS)
+    has_tx_term = bool(words & _TRANSACTION_FINANCIAL_WORDS) or bool(
+        _TRANSACTION_FINANCIAL_PHRASE_PATTERN.search(lowered)
+    )
     has_first_person = bool(words & _FIRST_PERSON_WORDS) or any(
         phrase in lowered for phrase in _FIRST_PERSON_PHRASES
     )
@@ -825,15 +874,44 @@ def _is_general_app_capability_inquiry(
     return True
 
 
-def assess_free_text(text: str) -> FreeTextPrivacyAssessment:
+def _trusted_allowed_raw_keys(
+    trusted_domain_source: Optional[ContextSource],
+) -> frozenset[str]:
+    if trusted_domain_source == ContextSource.TASKS:
+        return _TRUSTED_TASKS_ALLOWED_RAW_KEYS
+    return frozenset()
+
+
+def _trusted_domain_signal(trusted_domain_source: ContextSource) -> str:
+    if trusted_domain_source == ContextSource.TASKS:
+        return "personal_tasks_reference"
+    return "personal_calendar_reference"
+
+
+def assess_free_text(
+    text: str,
+    *,
+    trusted_domain_source: Optional[ContextSource] = None,
+) -> FreeTextPrivacyAssessment:
     """
     Conservative multi-signal classifier for unstructured chat/note text.
     Combines pattern redaction, lexical/contextual ownership analysis,
     monetary/account structure checks, and fail-safe uncertainty escalation.
 
+    When `trusted_domain_source` is supplied strictly from cryptographically verified
+    backend Task/Calendar tool provenance, routine scheduling phrases and chore amounts
+    stay scoped to the authorized domain while preserving all secret, PII, financial
+    record/account, and private-note protections.
+
     Limitation: Automated deterministic checks cannot guarantee catching every
     possible sensitive or personal disclosure expressed in arbitrary phrasing.
     """
+    if (
+        trusted_domain_source is not None
+        and trusted_domain_source not in _TRUSTED_TOOL_SOURCES
+    ):
+        trusted_domain_source = None
+
     if not text or not text.strip():
         return FreeTextPrivacyAssessment(
             level=PrivacyLevel.GENERAL,
@@ -847,6 +925,7 @@ def assess_free_text(text: str) -> FreeTextPrivacyAssessment:
     lowered = text.lower().strip()
     words = set(_WORD_PATTERN.findall(lowered))
     signals: List[str] = []
+    is_trusted_domain_tool = trusted_domain_source in _TRUSTED_TOOL_SOURCES
 
     has_email = bool(_EMAIL_PATTERN.search(text))
     has_phone = "[REDACTED_PHONE]" in sanitized_text
@@ -860,10 +939,24 @@ def assess_free_text(text: str) -> FreeTextPrivacyAssessment:
     has_strong_fin = bool(words & _STRONG_FINANCIAL_WORDS) or any(
         phrase in lowered for phrase in _STRONG_FINANCIAL_PHRASES
     )
-    has_tx_fin = bool(words & _TRANSACTION_FINANCIAL_WORDS)
+    has_tx_fin = bool(words & _TRANSACTION_FINANCIAL_WORDS) or bool(
+        _TRANSACTION_FINANCIAL_PHRASE_PATTERN.search(lowered)
+    )
     has_general_fin_concept = bool(words & _GENERAL_FINANCE_CONCEPT_WORDS)
+    strict_identity_phrases = (
+        tuple(
+            phrase
+            for phrase in _NON_MODULE_PERSONAL_IDENTITY_PHRASES
+            if phrase not in _TRUSTED_APPOINTMENT_IDENTITY_PHRASES
+        )
+        if is_trusted_domain_tool
+        else _NON_MODULE_PERSONAL_IDENTITY_PHRASES
+    )
     has_non_module_personal_phrase = any(
-        phrase in lowered for phrase in _NON_MODULE_PERSONAL_IDENTITY_PHRASES
+        phrase in lowered for phrase in strict_identity_phrases
+    )
+    has_trusted_appointment_identity = is_trusted_domain_tool and any(
+        phrase in lowered for phrase in _TRUSTED_APPOINTMENT_IDENTITY_PHRASES
     )
     has_tasks_module_phrase = any(
         phrase in lowered for phrase in _PRODUCTIVITY_TASKS_PHRASES
@@ -871,27 +964,43 @@ def assess_free_text(text: str) -> FreeTextPrivacyAssessment:
     has_calendar_module_phrase = any(
         phrase in lowered for phrase in _PRODUCTIVITY_CALENDAR_PHRASES
     )
-    has_medical_legal = bool(words & _PERSONAL_MEDICAL_OR_LEGAL_WORDS)
-    has_ambiguous_personal = any(phrase in lowered for phrase in _AMBIGUOUS_PERSONAL_REF_PHRASES)
-    is_general_capability_inquiry = _is_general_app_capability_inquiry(
-        text=text,
-        lowered=lowered,
-        words=words,
-        has_disqualifying_signals=bool(
-            explicit_secret_or_payment
-            or has_email
-            or has_phone
-            or has_address
-            or has_account_id
-            or has_currency_or_decimal
-            or has_tabular_ledger
-            or has_strong_fin
-            or has_tx_fin
-            or has_general_fin_concept
-            or has_non_module_personal_phrase
-            or has_medical_legal
-            or has_ambiguous_personal
-        ),
+    has_strict_medical_legal = bool(words & _STRICT_MEDICAL_OR_LEGAL_WORDS)
+    has_appointment_health = bool(words & _APPOINTMENT_DOMAIN_HEALTH_WORDS)
+    has_medical_legal = (
+        has_strict_medical_legal
+        if is_trusted_domain_tool
+        else (has_strict_medical_legal or has_appointment_health)
+    )
+    ambiguous_phrases = (
+        _STRICT_AMBIGUOUS_PERSONAL_REF_PHRASES
+        if is_trusted_domain_tool
+        else _AMBIGUOUS_PERSONAL_REF_PHRASES
+    )
+    has_ambiguous_personal = any(phrase in lowered for phrase in ambiguous_phrases)
+    has_explicit_private_note_phrase = is_trusted_domain_tool and ("private note" in lowered)
+    is_general_capability_inquiry = (
+        False
+        if is_trusted_domain_tool
+        else _is_general_app_capability_inquiry(
+            text=text,
+            lowered=lowered,
+            words=words,
+            has_disqualifying_signals=bool(
+                explicit_secret_or_payment
+                or has_email
+                or has_phone
+                or has_address
+                or has_account_id
+                or has_currency_or_decimal
+                or has_tabular_ledger
+                or has_strong_fin
+                or has_tx_fin
+                or has_general_fin_concept
+                or has_non_module_personal_phrase
+                or has_medical_legal
+                or has_ambiguous_personal
+            ),
+        )
     )
     has_personal_identity_phrase = has_non_module_personal_phrase
 
@@ -932,28 +1041,45 @@ def assess_free_text(text: str) -> FreeTextPrivacyAssessment:
             uncertain_hit = True
         signals.append("account_or_reference_identifier")
 
-    # 3. Lexical + ownership + numeric financial classification
-    if (has_strong_fin or has_tx_fin) and (has_first_person or has_numeric_figure or has_account_id):
+    # 2b. Explicit private note markers inside validated domain items stay Level 3 restricted
+    if has_explicit_private_note_phrase:
         level = PrivacyLevel.SENSITIVE
-        if has_first_person and (has_numeric_figure or has_account_id or has_tabular_ledger):
+        confirmed_sensitive = True
+        signals.append("private_notes_disclosure_signals")
+
+    # 3. Lexical + ownership + numeric financial classification
+    if is_trusted_domain_tool:
+        # Routine imperative/domain chores (e.g. "Pay $50 rent", "Project deadline") stay
+        # in the authorized Task/Calendar domain, while strong financial terms with
+        # ownership/numbers/account IDs or first-person monetary disclosures still escalate strictly to Level 3 Finance.
+        if (has_strong_fin and (has_first_person or has_numeric_figure or has_account_id)) or (
+            has_first_person and (has_tx_fin or has_currency_or_decimal)
+        ):
+            level = PrivacyLevel.SENSITIVE
             confirmed_sensitive = True
-        else:
+            signals.append("financial_disclosure_signals")
+    else:
+        if (has_strong_fin or has_tx_fin) and (has_first_person or has_numeric_figure or has_account_id):
+            level = PrivacyLevel.SENSITIVE
+            if has_first_person and (has_numeric_figure or has_account_id or has_tabular_ledger):
+                confirmed_sensitive = True
+            else:
+                uncertain_hit = True
+            signals.append("financial_disclosure_signals")
+        elif has_currency_or_decimal and not _is_educational_finance_concept(lowered, words):
+            # Currency or decimal money amounts outside abstract definitions -> fail safely as Level 3 uncertain
+            if level < PrivacyLevel.SENSITIVE:
+                level = PrivacyLevel.SENSITIVE
             uncertain_hit = True
-        signals.append("financial_disclosure_signals")
-    elif has_currency_or_decimal and not _is_educational_finance_concept(lowered, words):
-        # Currency or decimal money amounts outside abstract definitions -> fail safely as Level 3 uncertain
-        if level < PrivacyLevel.SENSITIVE:
-            level = PrivacyLevel.SENSITIVE
-        uncertain_hit = True
-        signals.append("ambiguous_monetary_amount")
-    elif (has_strong_fin or has_tx_fin or has_general_fin_concept) and not _is_educational_finance_concept(
-        lowered, words
-    ):
-        # Financial vocabulary outside pure conceptual questions -> fail safely as uncertain
-        if level < PrivacyLevel.SENSITIVE:
-            level = PrivacyLevel.SENSITIVE
-        uncertain_hit = True
-        signals.append("uncertain_financial_context")
+            signals.append("ambiguous_monetary_amount")
+        elif (has_strong_fin or has_tx_fin or has_general_fin_concept) and not _is_educational_finance_concept(
+            lowered, words
+        ):
+            # Financial vocabulary outside pure conceptual questions -> fail safely as uncertain
+            if level < PrivacyLevel.SENSITIVE:
+                level = PrivacyLevel.SENSITIVE
+            uncertain_hit = True
+            signals.append("uncertain_financial_context")
 
     # 4. Personal identity, contact info, health, private life disclosures & module queries
     if has_email or has_phone or has_address or has_personal_identity_phrase:
@@ -961,7 +1087,7 @@ def assess_free_text(text: str) -> FreeTextPrivacyAssessment:
             level = PrivacyLevel.PERSONAL
         confirmed_personal = True
         signals.append("personal_identity_or_contact_pii")
-    elif has_medical_legal or has_ambiguous_personal:
+    elif has_medical_legal or (has_ambiguous_personal and not has_explicit_private_note_phrase):
         if level < PrivacyLevel.PERSONAL:
             level = PrivacyLevel.PERSONAL
         if has_first_person and has_medical_legal:
@@ -970,7 +1096,20 @@ def assess_free_text(text: str) -> FreeTextPrivacyAssessment:
             uncertain_hit = True
         signals.append("personal_health_or_private_context")
 
-    if not is_general_capability_inquiry:
+    if is_trusted_domain_tool and trusted_domain_source is not None:
+        if (
+            has_tasks_module_phrase
+            or has_calendar_module_phrase
+            or has_appointment_health
+            or has_trusted_appointment_identity
+        ):
+            if level < PrivacyLevel.PERSONAL:
+                level = PrivacyLevel.PERSONAL
+            confirmed_personal = True
+            domain_signal = _trusted_domain_signal(trusted_domain_source)
+            if domain_signal not in signals:
+                signals.append(domain_signal)
+    elif not is_general_capability_inquiry:
         if has_tasks_module_phrase:
             if level < PrivacyLevel.PERSONAL:
                 level = PrivacyLevel.PERSONAL
@@ -984,7 +1123,13 @@ def assess_free_text(text: str) -> FreeTextPrivacyAssessment:
 
     # 5. Any ambiguous numeric/ref combination paired with personal keywords fails safely
     has_standalone_numbers = bool(re.search(r"\b\d{4,}\b", text))
-    if level == PrivacyLevel.GENERAL and has_standalone_numbers and (
+    if is_trusted_domain_tool:
+        if has_standalone_numbers and any(k in words for k in ("pin", "dob", "ssn", "passport")):
+            if level < PrivacyLevel.PERSONAL:
+                level = PrivacyLevel.PERSONAL
+            uncertain_hit = True
+            signals.append("uncertain_numeric_personal_identifier")
+    elif level == PrivacyLevel.GENERAL and has_standalone_numbers and (
         has_first_person or any(k in words for k in ("ref", "id", "details", "info", "pin", "code", "dob"))
     ):
         level = PrivacyLevel.PERSONAL
@@ -1013,6 +1158,10 @@ _TOOL_KV_KEY_PATTERN = re.compile(
     r"(?:^|[\s,{(\[;&|])([A-Za-z_][A-Za-z0-9_.\-]{1,63})\s*[:=]"
 )
 _TOOL_COMPOUND_TOKEN_PATTERN = re.compile(r"\b[A-Za-z][A-Za-z0-9_\-]{2,63}\b")
+_DOMAIN_CLIENT_ID_TOKEN_PATTERN = re.compile(
+    r"^(?:event|task)[-_]\d{10,14}(?:[-_][A-Za-z0-9]{1,16})?$",
+    re.IGNORECASE,
+)
 
 
 def _normalize_metadata_key(key: Any) -> str:
@@ -1022,7 +1171,11 @@ def _normalize_metadata_key(key: Any) -> str:
     return _METADATA_SEPARATOR_PATTERN.sub("_", snake).strip("_").lower()
 
 
-def _collect_raw_sensitive_metadata_categories(value: Any) -> Tuple[bool, bool]:
+def _collect_raw_sensitive_metadata_categories(
+    value: Any,
+    *,
+    allowed_domain_keys: frozenset[str] = frozenset(),
+) -> Tuple[bool, bool]:
     """
     Recursively inspect metadata/payload containers for raw financial or private-note fields.
     Normalizes camelCase, PascalCase, kebab-case, and spaced keys to snake_case.
@@ -1032,19 +1185,28 @@ def _collect_raw_sensitive_metadata_categories(value: Any) -> Tuple[bool, bool]:
     has_private_notes = False
     if isinstance(value, dict):
         for key, nested in value.items():
-            normalized_key = _normalize_metadata_key(key)
-            if normalized_key in RAW_FINANCIAL_ONLY_METADATA_KEYS:
-                has_financial = True
-            if normalized_key in RAW_PRIVATE_NOTES_METADATA_KEYS:
-                has_private_notes = True
-            nested_fin, nested_notes = _collect_raw_sensitive_metadata_categories(nested)
+            if isinstance(key, str) and key in allowed_domain_keys:
+                pass
+            else:
+                normalized_key = _normalize_metadata_key(key)
+                if normalized_key in RAW_FINANCIAL_ONLY_METADATA_KEYS:
+                    has_financial = True
+                if normalized_key in RAW_PRIVATE_NOTES_METADATA_KEYS:
+                    has_private_notes = True
+            nested_fin, nested_notes = _collect_raw_sensitive_metadata_categories(
+                nested,
+                allowed_domain_keys=allowed_domain_keys,
+            )
             has_financial = has_financial or nested_fin
             has_private_notes = has_private_notes or nested_notes
             if has_financial and has_private_notes:
                 return True, True
     elif isinstance(value, (list, tuple, set)):
         for item in value:
-            nested_fin, nested_notes = _collect_raw_sensitive_metadata_categories(item)
+            nested_fin, nested_notes = _collect_raw_sensitive_metadata_categories(
+                item,
+                allowed_domain_keys=allowed_domain_keys,
+            )
             has_financial = has_financial or nested_fin
             has_private_notes = has_private_notes or nested_notes
             if has_financial and has_private_notes:
@@ -1167,8 +1329,16 @@ class _PrivacyScanState:
             if "private_notes_disclosure_signals" not in self.signals:
                 self.signals.append("private_notes_disclosure_signals")
 
-    def record_raw_metadata_categories(self, container: Any) -> None:
-        has_fin, has_notes = _collect_raw_sensitive_metadata_categories(container)
+    def record_raw_metadata_categories(
+        self,
+        container: Any,
+        *,
+        allowed_domain_keys: frozenset[str] = frozenset(),
+    ) -> None:
+        has_fin, has_notes = _collect_raw_sensitive_metadata_categories(
+            container,
+            allowed_domain_keys=allowed_domain_keys,
+        )
         if has_fin:
             if self.effective_level < PrivacyLevel.SENSITIVE:
                 self.effective_level = PrivacyLevel.SENSITIVE
@@ -1216,7 +1386,10 @@ def _parse_tool_json_for_inspection(
 
 
 def _scan_unstructured_tool_text_for_metadata(
-    text: str, state: _PrivacyScanState
+    text: str,
+    state: _PrivacyScanState,
+    *,
+    trusted_tool_source: Optional[ContextSource] = None,
 ) -> None:
     for match in _TOOL_QUOTED_KEY_PATTERN.finditer(text):
         state.record_raw_metadata_key(match.group(1))
@@ -1224,6 +1397,8 @@ def _scan_unstructured_tool_text_for_metadata(
         state.record_raw_metadata_key(match.group(1))
     for match in _TOOL_COMPOUND_TOKEN_PATTERN.finditer(text):
         tok = match.group(0)
+        if _DOMAIN_CLIENT_ID_TOKEN_PATTERN.match(tok):
+            continue
         has_sep = "_" in tok or "-" in tok
         has_camel = any(c.islower() for c in tok) and any(c.isupper() for c in tok[1:])
         if not (has_sep or has_camel):
@@ -1234,16 +1409,25 @@ def _scan_unstructured_tool_text_for_metadata(
         spaced = _METADATA_SEPARATOR_PATTERN.sub(" ", spaced).strip()
         if spaced and spaced != tok:
             state.record_assessment(
-                assess_free_text(spaced), record_redactions=False
+                assess_free_text(spaced, trusted_domain_source=trusted_tool_source),
+                record_redactions=False,
             )
 
 
-def _inspect_dict_key(key: Any, state: _PrivacyScanState) -> Tuple[Any, int]:
+def _inspect_dict_key(
+    key: Any,
+    state: _PrivacyScanState,
+    *,
+    trusted_tool_source: Optional[ContextSource] = None,
+) -> Tuple[Any, int]:
     if not isinstance(key, str):
         return key, 0
     out_key = key
     local_redactions = 0
-    key_assessment = assess_free_text(key)
+    allowed_raw_keys = _trusted_allowed_raw_keys(trusted_tool_source)
+    if key in allowed_raw_keys:
+        return key, 0
+    key_assessment = assess_free_text(key, trusted_domain_source=trusted_tool_source)
     state.record_assessment(key_assessment)
     if key_assessment.redactions_applied > 0:
         out_key = key_assessment.sanitized_text or "[REDACTED_KEY]"
@@ -1252,7 +1436,10 @@ def _inspect_dict_key(key: Any, state: _PrivacyScanState) -> Tuple[Any, int]:
     spaced_key = _METADATA_CAMEL_BOUNDARY_PATTERN.sub(r"\1 \2", spaced_key)
     spaced_key = _METADATA_SEPARATOR_PATTERN.sub(" ", spaced_key).strip()
     if spaced_key and spaced_key != key:
-        spaced_assessment = assess_free_text(spaced_key)
+        spaced_assessment = assess_free_text(
+            spaced_key,
+            trusted_domain_source=trusted_tool_source,
+        )
         # Record level/certainty/signals only (do not double-count redactions or alter key shape)
         state.record_assessment(spaced_assessment, record_redactions=False)
     return out_key, local_redactions
@@ -1264,23 +1451,44 @@ def _inspect_and_sanitize_container(
     *,
     in_tool_context: bool = True,
     depth: int = 0,
+    trusted_tool_source: Optional[ContextSource] = None,
 ) -> Tuple[Any, int]:
+    allowed_raw_keys = _trusted_allowed_raw_keys(trusted_tool_source)
     if isinstance(val, str):
         if in_tool_context and depth < 4:
             nested_json, nested_overwritten, nested_ok = _parse_tool_json_for_inspection(val)
             if nested_ok:
-                state.record_raw_metadata_categories(nested_json)
+                state.record_raw_metadata_categories(
+                    nested_json,
+                    allowed_domain_keys=allowed_raw_keys,
+                )
                 for dup_k, dup_v in nested_overwritten:
-                    state.record_raw_metadata_key(dup_k)
-                    state.record_raw_metadata_categories(dup_v)
+                    if not (isinstance(dup_k, str) and dup_k in allowed_raw_keys):
+                        state.record_raw_metadata_key(dup_k)
+                    state.record_raw_metadata_categories(
+                        dup_v,
+                        allowed_domain_keys=allowed_raw_keys,
+                    )
                 sanitized_nested, nested_redactions = _inspect_and_sanitize_container(
-                    nested_json, state, in_tool_context=True, depth=depth + 1
+                    nested_json,
+                    state,
+                    in_tool_context=True,
+                    depth=depth + 1,
+                    trusted_tool_source=trusted_tool_source,
                 )
                 extra_nested_redactions = 0
                 for dup_k, dup_v in nested_overwritten:
-                    _, k_red = _inspect_dict_key(dup_k, state)
+                    _, k_red = _inspect_dict_key(
+                        dup_k,
+                        state,
+                        trusted_tool_source=trusted_tool_source,
+                    )
                     _, v_red = _inspect_and_sanitize_container(
-                        dup_v, state, in_tool_context=True, depth=depth + 1
+                        dup_v,
+                        state,
+                        in_tool_context=True,
+                        depth=depth + 1,
+                        trusted_tool_source=trusted_tool_source,
                     )
                     extra_nested_redactions += k_red + v_red
                 total_nested_redactions = nested_redactions + extra_nested_redactions
@@ -1296,19 +1504,34 @@ def _inspect_and_sanitize_container(
                         total_nested_redactions,
                     )
                 return val, 0
-        val_assessment = assess_free_text(val)
+        val_assessment = assess_free_text(
+            val,
+            trusted_domain_source=trusted_tool_source,
+        )
         state.record_assessment(val_assessment)
         if in_tool_context:
-            _scan_unstructured_tool_text_for_metadata(val, state)
+            _scan_unstructured_tool_text_for_metadata(
+                val,
+                state,
+                trusted_tool_source=trusted_tool_source,
+            )
         return val_assessment.sanitized_text, val_assessment.redactions_applied
     if isinstance(val, dict):
         sanitized_dict: Dict[str, Any] = {}
         local_redactions = 0
         for k, v in val.items():
-            out_k, key_redactions = _inspect_dict_key(k, state)
+            out_k, key_redactions = _inspect_dict_key(
+                k,
+                state,
+                trusted_tool_source=trusted_tool_source,
+            )
             local_redactions += key_redactions
             sanitized_v, v_redactions = _inspect_and_sanitize_container(
-                v, state, in_tool_context=in_tool_context, depth=depth
+                v,
+                state,
+                in_tool_context=in_tool_context,
+                depth=depth,
+                trusted_tool_source=trusted_tool_source,
             )
             local_redactions += v_redactions
             if isinstance(out_k, str) and out_k in sanitized_dict:
@@ -1323,7 +1546,11 @@ def _inspect_and_sanitize_container(
         local_redactions = 0
         for item in val:
             sanitized_item, item_redactions = _inspect_and_sanitize_container(
-                item, state, in_tool_context=in_tool_context, depth=depth
+                item,
+                state,
+                in_tool_context=in_tool_context,
+                depth=depth,
+                trusted_tool_source=trusted_tool_source,
             )
             local_redactions += item_redactions
             sanitized_list.append(sanitized_item)
@@ -1331,9 +1558,79 @@ def _inspect_and_sanitize_container(
     return val, 0
 
 
+def _inspect_task_proposal_dict_with_schema_due_date(
+    payload: Dict[str, Any],
+    state: _PrivacyScanState,
+    *,
+    depth: int,
+    allow_schema_due_date: bool,
+) -> Tuple[Dict[str, Any], int]:
+    """
+    Inspect a task proposal dict while scoping the `TASKS_WRITE` `due_date`
+    exemption strictly to a top-level `due_date` key whose value conforms to
+    `ProposeCreateTaskArgs.due_date`. Nested or invalid `due_date` fields
+    receive zero raw-metadata exemption.
+    """
+    if (
+        not allow_schema_due_date
+        or "due_date" not in payload
+        or not is_valid_propose_due_date_value(payload["due_date"])
+    ):
+        state.record_raw_metadata_categories(payload, allowed_domain_keys=frozenset())
+        sanitized, redactions = _inspect_and_sanitize_container(
+            payload,
+            state,
+            in_tool_context=True,
+            depth=depth,
+            trusted_tool_source=None,
+        )
+        return sanitized, redactions
+
+    due_val = payload["due_date"]
+    remainder = {k: v for k, v in payload.items() if k != "due_date"}
+    state.record_raw_metadata_categories(remainder, allowed_domain_keys=frozenset())
+    sanitized_remainder, total_redactions = _inspect_and_sanitize_container(
+        remainder,
+        state,
+        in_tool_context=True,
+        depth=depth,
+        trusted_tool_source=None,
+    )
+    if isinstance(due_val, str):
+        sanitized_due, due_redactions = _inspect_and_sanitize_container(
+            due_val,
+            state,
+            in_tool_context=True,
+            depth=depth,
+            trusted_tool_source=None,
+        )
+        total_redactions += due_redactions
+    else:
+        sanitized_due = due_val
+
+    rebuilt: Dict[str, Any] = {}
+    for key in payload:
+        if key == "due_date":
+            rebuilt["due_date"] = sanitized_due
+        elif key in sanitized_remainder:
+            rebuilt[key] = sanitized_remainder[key]
+    for rk, rv in sanitized_remainder.items():
+        if rk not in rebuilt:
+            rebuilt[rk] = rv
+    return rebuilt, total_redactions
+
+
 def _sanitize_message_with_state(
-    msg: AIMessage, state: _PrivacyScanState
+    msg: AIMessage,
+    state: _PrivacyScanState,
+    *,
+    trusted_tool_source: Optional[ContextSource] = None,
+    verified_write_call_ids: Optional[Set[str]] = None,
 ) -> AIMessage:
+    effective_trusted_source = (
+        trusted_tool_source if msg.role == "tool" else None
+    )
+    allowed_raw_keys = _trusted_allowed_raw_keys(effective_trusted_source)
     sanitized_content: Optional[str] = None
     if msg.content is not None:
         parsed_tool_json, overwritten_pairs, parsed_json_ok = (
@@ -1342,18 +1639,93 @@ def _sanitize_message_with_state(
             else (None, [], False)
         )
         if parsed_json_ok:
-            state.record_raw_metadata_categories(parsed_tool_json)
-            for dup_k, dup_v in overwritten_pairs:
-                state.record_raw_metadata_key(dup_k)
-                state.record_raw_metadata_categories(dup_v)
-            sanitized_obj, obj_redactions = _inspect_and_sanitize_container(
-                parsed_tool_json, state, in_tool_context=True, depth=1
+            proposal_key = (
+                "proposed_task"
+                if isinstance(parsed_tool_json, dict)
+                and isinstance(parsed_tool_json.get("proposed_task"), dict)
+                else (
+                    "proposed_completion"
+                    if isinstance(parsed_tool_json, dict)
+                    and isinstance(parsed_tool_json.get("proposed_completion"), dict)
+                    else None
+                )
             )
+            if (
+                effective_trusted_source == ContextSource.TASKS_WRITE
+                and isinstance(parsed_tool_json, dict)
+                and proposal_key is not None
+            ):
+                shadowed_proposal_keys = any(
+                    dup_k in {proposal_key, "due_date"}
+                    for dup_k, _ in overwritten_pairs
+                )
+                top_remainder = {
+                    k: v for k, v in parsed_tool_json.items() if k != proposal_key
+                }
+                state.record_raw_metadata_categories(
+                    top_remainder,
+                    allowed_domain_keys=frozenset(),
+                )
+                sanitized_top, top_redactions = _inspect_and_sanitize_container(
+                    top_remainder,
+                    state,
+                    in_tool_context=True,
+                    depth=1,
+                    trusted_tool_source=None,
+                )
+                sanitized_proposal, prop_redactions = _inspect_task_proposal_dict_with_schema_due_date(
+                    parsed_tool_json[proposal_key],
+                    state,
+                    depth=1,
+                    allow_schema_due_date=not shadowed_proposal_keys,
+                )
+                sanitized_obj: Dict[str, Any] = {}
+                for key in parsed_tool_json:
+                    if key == proposal_key:
+                        sanitized_obj[proposal_key] = sanitized_proposal
+                    elif key in sanitized_top:
+                        sanitized_obj[key] = sanitized_top[key]
+                for rk, rv in sanitized_top.items():
+                    if rk not in sanitized_obj:
+                        sanitized_obj[rk] = rv
+                obj_redactions = top_redactions + prop_redactions
+                container_scan_source: Optional[ContextSource] = None
+                dup_allowed_raw_keys: frozenset[str] = frozenset()
+            else:
+                state.record_raw_metadata_categories(
+                    parsed_tool_json,
+                    allowed_domain_keys=allowed_raw_keys,
+                )
+                sanitized_obj, obj_redactions = _inspect_and_sanitize_container(
+                    parsed_tool_json,
+                    state,
+                    in_tool_context=True,
+                    depth=1,
+                    trusted_tool_source=effective_trusted_source,
+                )
+                container_scan_source = effective_trusted_source
+                dup_allowed_raw_keys = allowed_raw_keys
+
+            for dup_k, dup_v in overwritten_pairs:
+                if not (isinstance(dup_k, str) and dup_k in dup_allowed_raw_keys):
+                    state.record_raw_metadata_key(dup_k)
+                state.record_raw_metadata_categories(
+                    dup_v,
+                    allowed_domain_keys=dup_allowed_raw_keys,
+                )
             extra_redactions = 0
             for dup_k, dup_v in overwritten_pairs:
-                _, k_red = _inspect_dict_key(dup_k, state)
+                _, k_red = _inspect_dict_key(
+                    dup_k,
+                    state,
+                    trusted_tool_source=container_scan_source,
+                )
                 _, v_red = _inspect_and_sanitize_container(
-                    dup_v, state, in_tool_context=True, depth=1
+                    dup_v,
+                    state,
+                    in_tool_context=True,
+                    depth=1,
+                    trusted_tool_source=container_scan_source,
                 )
                 extra_redactions += k_red + v_red
             if obj_redactions > 0 or extra_redactions > 0:
@@ -1367,18 +1739,46 @@ def _sanitize_message_with_state(
             else:
                 sanitized_content = msg.content
         else:
-            msg_assessment = assess_free_text(msg.content)
+            msg_assessment = assess_free_text(
+                msg.content,
+                trusted_domain_source=effective_trusted_source,
+            )
             state.record_assessment(msg_assessment)
             if msg.role == "tool":
-                _scan_unstructured_tool_text_for_metadata(msg.content, state)
+                _scan_unstructured_tool_text_for_metadata(
+                    msg.content,
+                    state,
+                    trusted_tool_source=effective_trusted_source,
+                )
             sanitized_content = msg_assessment.sanitized_text
 
     sanitized_tool_calls: List[AIToolCall] = []
+    verified_write_ids = verified_write_call_ids or set()
     for tc in msg.tool_calls:
-        state.record_raw_metadata_categories(tc.arguments)
-        sanitized_args, _ = _inspect_and_sanitize_container(
-            tc.arguments, state, in_tool_context=True, depth=1
+        is_verified_task_proposal_call = (
+            msg.role == "assistant"
+            and tc.name == "propose_create_task"
+            and tc.id in verified_write_ids
         )
+        if is_verified_task_proposal_call and isinstance(tc.arguments, dict):
+            sanitized_args, _ = _inspect_task_proposal_dict_with_schema_due_date(
+                tc.arguments,
+                state,
+                depth=1,
+                allow_schema_due_date=True,
+            )
+        else:
+            state.record_raw_metadata_categories(
+                tc.arguments,
+                allowed_domain_keys=frozenset(),
+            )
+            sanitized_args, _ = _inspect_and_sanitize_container(
+                tc.arguments,
+                state,
+                in_tool_context=True,
+                depth=1,
+                trusted_tool_source=None,
+            )
         sanitized_tool_calls.append(
             AIToolCall(
                 id=tc.id,
@@ -1412,6 +1812,7 @@ class PrivacyEngine:
         requested_scopes: Iterable[str] = (),
         context_items: Sequence[ContextItem] = (),
         messages: Sequence[AIMessage] = (),
+        expected_user_id: Optional[int] = None,
     ) -> Tuple[
         PrivacyLevel,
         ClassificationCertainty,
@@ -1457,9 +1858,76 @@ class PrivacyEngine:
             if item_assessment.sanitized_text:
                 sanitized_context_notes.append(item_assessment.sanitized_text)
 
-        # 3. Inspect and redact outbound messages (including tool_calls and tool results)
-        for msg in messages:
-            sanitized_messages.append(_sanitize_message_with_state(msg, state))
+        # 3. Inspect and redact outbound messages (validating internal provenance when present)
+        pending_calls_by_id: Dict[str, AIToolCall] = {}
+        msg_list = list(messages)
+        for idx, msg in enumerate(msg_list):
+            trusted_tool_source: Optional[ContextSource] = None
+            verified_write_call_ids: Set[str] = set()
+            if msg.role == "assistant" and msg.tool_calls:
+                verify_tool_message_provenance(
+                    msg,
+                    expected_user_id=expected_user_id,
+                )
+                pending_calls_by_id = {tc.id: tc for tc in msg.tool_calls}
+                for next_msg in msg_list[idx + 1 :]:
+                    if next_msg.role != "tool":
+                        break
+                    call_id = next_msg.tool_call_id
+                    matched_call = pending_calls_by_id.get(call_id) if call_id else None
+                    if (
+                        matched_call is not None
+                        and matched_call.name
+                        in (
+                            "propose_create_task",
+                            "propose_complete_task",
+                            "propose_create_calendar_event",
+                            "propose_update_calendar_event",
+                            "propose_delete_calendar_event",
+                        )
+                    ):
+                        prov_follow = verify_tool_message_provenance(
+                            next_msg,
+                            expected_user_id=expected_user_id,
+                            pending_calls=pending_calls_by_id,
+                        )
+                        if (
+                            prov_follow is not None
+                            and prov_follow.source
+                            in (ContextSource.TASKS_WRITE, ContextSource.CALENDAR_WRITE)
+                            and call_id is not None
+                        ):
+                            verified_write_call_ids.add(call_id)
+            elif msg.role == "tool":
+                prov = verify_tool_message_provenance(
+                    msg,
+                    expected_user_id=expected_user_id,
+                    pending_calls=pending_calls_by_id,
+                )
+                if prov is not None:
+                    trusted_tool_source = prov.source
+                    if trusted_tool_source not in sources:
+                        sources.append(trusted_tool_source)
+                    prov_level = SOURCE_SENSITIVITY_MAP.get(
+                        trusted_tool_source, PrivacyLevel.SENSITIVE
+                    )
+                    if prov_level > state.effective_level:
+                        state.effective_level = prov_level
+            else:
+                pending_calls_by_id = {}
+                verify_tool_message_provenance(
+                    msg,
+                    expected_user_id=expected_user_id,
+                )
+
+            sanitized_messages.append(
+                _sanitize_message_with_state(
+                    msg,
+                    state,
+                    trusted_tool_source=trusted_tool_source,
+                    verified_write_call_ids=verified_write_call_ids,
+                )
+            )
 
         return (
             state.effective_level,
@@ -1477,6 +1945,7 @@ class PrivacyEngine:
         requested_scopes: Iterable[str] = (),
         context_items: Sequence[ContextItem] = (),
         messages: Sequence[AIMessage] = (),
+        expected_user_id: Optional[int] = None,
     ) -> Tuple[PrivacyLevel, List[ContextSource], int, List[AIMessage], List[str]]:
         (
             effective_level,
@@ -1490,6 +1959,7 @@ class PrivacyEngine:
             requested_scopes=requested_scopes,
             context_items=context_items,
             messages=messages,
+            expected_user_id=expected_user_id,
         )
         return (
             effective_level,
@@ -1658,6 +2128,7 @@ class PrivacyEngine:
         requested_scopes: Iterable[str] = (),
         context_items: Sequence[ContextItem] = (),
         baseline_provider: Optional[BaseLLMProvider] = None,
+        user_id: Optional[int] = None,
     ) -> PrivacyEvaluationResult:
         """
         Classify context, fail safely on uncertain free-text classification,
@@ -1676,6 +2147,7 @@ class PrivacyEngine:
             requested_scopes=requested_scopes,
             context_items=context_items,
             messages=messages,
+            expected_user_id=user_id,
         )
 
         effective_level = self._enforce_source_and_signal_permissions(

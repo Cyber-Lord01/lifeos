@@ -1,23 +1,46 @@
+import asyncio
+from datetime import datetime, timezone
 import logging
+from typing import Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Body, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
 
 from app.ai.errors import AIError
 from app.ai.orchestrator import AIOrchestrator
-from app.ai.types import AIMessage, UserPrivacyPermissions
+from app.ai.tools.executor import ToolExecutor
+from app.ai.types import AIMessage, RuntimePrivacyRestrictions, UserPrivacyPermissions
 from app.api.deps import get_current_active_user
 from app.core.config import settings
+from app.core.database import get_db
 from app.models.user import User
 from app.schemas.ai import (
+    AIActionCancelResponse,
+    AIActionConfirmResponse,
+    AIActionDecisionRequest,
     AIChatRequest,
     AIChatResponse,
+    AICompleteTaskPendingActionResponse,
+    AICreateCalendarEventPendingActionResponse,
+    AICreateTaskPendingActionResponse,
+    AIDeleteCalendarEventPendingActionResponse,
     AIModelCapabilityResponse,
+    AIPendingActionResponse,
+    AIPermissionsResponse,
+    AIPermissionsUpdateRequest,
     AIPrivacyProfileResponse,
     AIProviderCapabilityResponse,
     AIProvidersListResponse,
+    AIUpdateCalendarEventPendingActionResponse,
     AIUsageResponse,
+    UserPreferencesResponse,
+    UserTimezoneUpdateRequest,
 )
+from app.schemas.calendar_event import CalendarEventResponse
+from app.schemas.task import TaskResponse
+from app.services import ai_action_service, ai_permission_service, user_preference_service
+from app.services.exceptions import DomainValidationError
 
 logger = logging.getLogger("lifeos.ai.endpoint")
 router = APIRouter()
@@ -31,18 +54,23 @@ def get_ai_orchestrator() -> AIOrchestrator:
     return AIOrchestrator(app_settings=settings)
 
 
+def get_tool_executor() -> ToolExecutor:
+    """Factory returning the centralized, permission-gated domain ToolExecutor."""
+    return ToolExecutor()
+
+
 def get_user_privacy_permissions() -> UserPrivacyPermissions:
     """
-    Server-authoritative AI permissions dependency.
-    General non-personal chat remains permitted; all Level 2 personal categories
-    (Tasks, Calendar, Habits, Preferences, unstructured personal context) and Level 3
-    sensitive categories (Finance, Private Notes) remain strictly disabled by default
-    and fail closed. Never accepts permission overrides from client requests.
+    Fail-closed baseline AI privacy permissions dependency.
+    All optional personal/sensitive categories remain disabled by default;
+    runtime overrides (e.g., ephemeral_mode=True) may narrow persisted DB consent.
     """
-    return UserPrivacyPermissions(
+    baseline = UserPrivacyPermissions(
         allow_general_context=True,
         allow_tasks_context=False,
+        allow_tasks_write=False,
         allow_calendar_context=False,
+        allow_calendar_write=False,
         allow_habits_context=False,
         allow_preferences_context=False,
         allow_personal_context=False,
@@ -50,6 +78,56 @@ def get_user_privacy_permissions() -> UserPrivacyPermissions:
         allow_private_notes=False,
         ephemeral_mode=False,
     )
+    baseline._is_fail_closed_baseline = True
+    return baseline
+
+
+def get_runtime_privacy_restrictions() -> Optional[RuntimePrivacyRestrictions]:
+    """
+    Default per-request runtime restrictions dependency.
+    Leaves every field unset (`None`) so persisted database consent applies unless
+    a runtime dependency override explicitly restricts specific permissions.
+    """
+    return RuntimePrivacyRestrictions()
+
+
+def _combine_endpoint_runtime_restrictions(
+    runtime_restrictions: Optional[RuntimePrivacyRestrictions],
+    server_permissions: Optional[UserPrivacyPermissions],
+) -> RuntimePrivacyRestrictions:
+    """Combine endpoint runtime restrictions and explicit permission dependency overrides."""
+    combined = (
+        runtime_restrictions.model_copy()
+        if runtime_restrictions is not None
+        else RuntimePrivacyRestrictions()
+    )
+    if server_permissions is None or getattr(
+        server_permissions, "_is_fail_closed_baseline", False
+    ):
+        return combined
+
+    overrides: dict[str, Optional[bool]] = {}
+    if server_permissions.ephemeral_mode:
+        overrides["ephemeral_mode"] = True
+    for field in (
+        "allow_general_context",
+        "allow_tasks_context",
+        "allow_tasks_write",
+        "allow_calendar_context",
+        "allow_calendar_write",
+        "allow_habits_context",
+        "allow_preferences_context",
+        "allow_personal_context",
+        "allow_finance_context",
+        "allow_private_notes",
+    ):
+        current = getattr(combined, field)
+        server_val = bool(getattr(server_permissions, field))
+        if not server_val:
+            overrides[field] = False
+        elif current is None:
+            overrides[field] = server_val
+    return combined.model_copy(update=overrides)
 
 
 @router.get(
@@ -131,27 +209,37 @@ def list_ai_providers(
 @router.post(
     "/chat",
     response_model=AIChatResponse,
-    summary="Stage 2 AI Companion text chat endpoint (Groq primary)",
+    summary="AI Companion text chat endpoint (Groq primary)",
     description=(
         "Text-only AI completion endpoint powered by Groq when AI_ENABLED=true and GROQ_API_KEY "
-        "is configured. OpenRouter and Gemini remain disabled, and Tasks/Calendar/Finance context "
-        "injection and conversation persistence are not enabled in Stage 2. "
-        "Privacy warning: automated heuristics cannot detect every sensitive disclosure; do not "
-        "submit personal, credential, or financial details as ordinary chat text."
+        "is configured. Read-only Tasks and Calendar inspection may occur internally via bounded "
+        "tools only when explicitly granted by the authenticated user's persisted permissions; "
+        "OpenRouter, Gemini, write actions, Finance, Private Notes, and conversation persistence "
+        "remain disabled. Privacy warning: automated heuristics cannot detect every sensitive "
+        "disclosure; do not submit personal, credential, or financial details as ordinary chat text."
     ),
 )
 async def ai_chat_endpoint(
     payload: AIChatRequest,
     current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
     orchestrator: AIOrchestrator = Depends(get_ai_orchestrator),
+    tool_executor: ToolExecutor = Depends(get_tool_executor),
     server_permissions: UserPrivacyPermissions = Depends(get_user_privacy_permissions),
+    runtime_restrictions: Optional[RuntimePrivacyRestrictions] = Depends(
+        get_runtime_privacy_restrictions
+    ),
 ):
     """
-    Route an authenticated user prompt through privacy classification and
-    provider orchestration. Never trusts client user IDs or privacy overrides,
-    and returns normalized safe errors without exposing raw exception text or secrets.
+    Route an authenticated user prompt through DB-authoritative permissions,
+    privacy classification, and bounded provider orchestration. Never trusts client
+    user IDs, tool schemas, timezones, or privacy overrides, and returns a text-only
+    AIChatResponse without exposing internal tool calls or raw exception traces.
     """
     try:
+        effective_restrictions = _combine_endpoint_runtime_restrictions(
+            runtime_restrictions, server_permissions
+        )
         result = await orchestrator.complete_chat(
             user_id=current_user.id,
             messages=[AIMessage(role="user", content=payload.message)],
@@ -159,33 +247,16 @@ async def ai_chat_endpoint(
             requested_model=payload.model,
             requested_scopes=payload.context_scopes,
             context_items=[],
-            permissions=server_permissions,
+            runtime_restrictions=effective_restrictions,
+            db=db,
+            tool_executor=tool_executor,
         )
+    except asyncio.CancelledError:
+        raise
     except AIError as exc:
-        headers = (
-            {"Retry-After": str(exc.retry_after_seconds)}
-            if exc.retry_after_seconds is not None
-            else None
-        )
-        return JSONResponse(
-            status_code=exc.http_status,
-            content=exc.to_public_dict(),
-            headers=headers,
-        )
+        return _ai_error_json_response(exc)
     except Exception as exc:
-        logger.warning(
-            "AI endpoint caught unexpected error: {'user_id': %s, 'error_code': 'ai_internal_error', 'error_type': %r}",
-            current_user.id,
-            type(exc).__name__,
-        )
-        return JSONResponse(
-            status_code=500,
-            content={
-                "detail": "AI service encountered an unexpected internal error.",
-                "error_code": "ai_internal_error",
-                "retryable": False,
-            },
-        )
+        return _unexpected_ai_error_response(current_user.id, exc)
 
     if result.tool_calls or result.content is None or not result.content.strip():
         return JSONResponse(
@@ -196,6 +267,69 @@ async def ai_chat_endpoint(
                 "retryable": False,
             },
         )
+
+    pending_action_response: Optional[AIPendingActionResponse] = None
+    if result.pending_action is not None:
+        if (
+            result.pending_action.status == "pending"
+            and result.pending_action.expires_at > datetime.now(timezone.utc)
+        ):
+            dumped_pending = result.pending_action.model_dump(mode="python")
+            if (
+                result.pending_action.action_type == "create_task"
+                and dumped_pending.get("proposed_task") is not None
+            ):
+                dumped_pending.pop("proposed_completion", None)
+                dumped_pending.pop("proposed_calendar_event", None)
+                dumped_pending.pop("proposed_calendar_event_update", None)
+                dumped_pending.pop("proposed_calendar_event_delete", None)
+                pending_action_response = AICreateTaskPendingActionResponse.model_validate(
+                    dumped_pending
+                )
+            elif (
+                result.pending_action.action_type == "complete_task"
+                and dumped_pending.get("proposed_completion") is not None
+            ):
+                dumped_pending.pop("proposed_task", None)
+                dumped_pending.pop("proposed_calendar_event", None)
+                dumped_pending.pop("proposed_calendar_event_update", None)
+                dumped_pending.pop("proposed_calendar_event_delete", None)
+                pending_action_response = AICompleteTaskPendingActionResponse.model_validate(
+                    dumped_pending
+                )
+            elif (
+                result.pending_action.action_type == "create_calendar_event"
+                and dumped_pending.get("proposed_calendar_event") is not None
+            ):
+                dumped_pending.pop("proposed_task", None)
+                dumped_pending.pop("proposed_completion", None)
+                dumped_pending.pop("proposed_calendar_event_update", None)
+                dumped_pending.pop("proposed_calendar_event_delete", None)
+                pending_action_response = AICreateCalendarEventPendingActionResponse.model_validate(
+                    dumped_pending
+                )
+            elif (
+                result.pending_action.action_type == "update_calendar_event"
+                and dumped_pending.get("proposed_calendar_event_update") is not None
+            ):
+                dumped_pending.pop("proposed_task", None)
+                dumped_pending.pop("proposed_completion", None)
+                dumped_pending.pop("proposed_calendar_event", None)
+                dumped_pending.pop("proposed_calendar_event_delete", None)
+                pending_action_response = AIUpdateCalendarEventPendingActionResponse.model_validate(
+                    dumped_pending
+                )
+            elif (
+                result.pending_action.action_type == "delete_calendar_event"
+                and dumped_pending.get("proposed_calendar_event_delete") is not None
+            ):
+                dumped_pending.pop("proposed_task", None)
+                dumped_pending.pop("proposed_completion", None)
+                dumped_pending.pop("proposed_calendar_event", None)
+                dumped_pending.pop("proposed_calendar_event_update", None)
+                pending_action_response = AIDeleteCalendarEventPendingActionResponse.model_validate(
+                    dumped_pending
+                )
 
     return AIChatResponse(
         request_id=result.request_id,
@@ -215,5 +349,244 @@ async def ai_chat_endpoint(
         ),
         latency_ms=result.latency_ms,
         is_mock=result.is_mock,
+        pending_action=pending_action_response,
         created_at=result.created_at,
+    )
+
+
+def _ai_error_json_response(exc: AIError) -> JSONResponse:
+    headers = (
+        {"Retry-After": str(exc.retry_after_seconds)}
+        if exc.retry_after_seconds is not None
+        else None
+    )
+    return JSONResponse(
+        status_code=exc.http_status,
+        content=exc.to_public_dict(),
+        headers=headers,
+    )
+
+
+def _unexpected_ai_error_response(user_id: int, exc: Exception) -> JSONResponse:
+    logger.warning(
+        "AI endpoint caught unexpected error: {'user_id': %s, 'error_code': 'ai_internal_error', 'error_type': %r}",
+        user_id,
+        type(exc).__name__,
+    )
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "AI service encountered an unexpected internal error.",
+            "error_code": "ai_internal_error",
+            "retryable": False,
+        },
+    )
+
+
+def _to_permissions_response(record) -> AIPermissionsResponse:
+    if record is None:
+        return AIPermissionsResponse()
+    return AIPermissionsResponse(
+        allow_tasks_context=bool(record.allow_tasks_context),
+        allow_tasks_write=bool(record.allow_tasks_write),
+        allow_calendar_context=bool(record.allow_calendar_context),
+        allow_calendar_write=bool(record.allow_calendar_write),
+        allow_finance_context=bool(record.allow_finance_context),
+        allow_private_notes=bool(record.allow_private_notes),
+        allow_personal_context=bool(record.allow_personal_context),
+        updated_at=record.updated_at,
+    )
+
+
+@router.get(
+    "/permissions",
+    response_model=AIPermissionsResponse,
+    summary="Retrieve the authenticated user's persisted AI consent settings",
+)
+def get_ai_permissions(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Return the authenticated user's persisted AI permissions, failing closed
+    (all False) when no explicit record exists yet.
+    """
+    record = ai_permission_service.get_user_ai_permission(db, current_user.id)
+    return _to_permissions_response(record)
+
+
+@router.put(
+    "/permissions",
+    response_model=AIPermissionsResponse,
+    summary="Create or update the authenticated user's persisted AI consent settings",
+)
+def update_ai_permissions(
+    payload: AIPermissionsUpdateRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Persist consent toggles strictly for the authenticated session user.
+    Rejects client identity overrides and unknown fields via strict schemas.
+    """
+    updates = payload.model_dump(exclude_unset=True)
+    try:
+        record = ai_permission_service.update_user_ai_permissions(
+            db,
+            current_user.id,
+            updates,
+            commit=True,
+        )
+    except DomainValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    return _to_permissions_response(record)
+
+
+@router.get(
+    "/preferences",
+    response_model=UserPreferencesResponse,
+    summary="Retrieve the authenticated user's persisted timezone preference",
+)
+def get_user_preferences(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Return the authenticated user's persisted IANA timezone preference,
+    explicitly falling back to 'UTC' when unset.
+    """
+    record = user_preference_service.get_user_preference(db, current_user.id)
+    effective_tz = user_preference_service.get_effective_user_timezone(
+        db, current_user.id
+    )
+    return UserPreferencesResponse(
+        timezone=effective_tz,
+        updated_at=record.updated_at if record is not None else None,
+    )
+
+
+@router.put(
+    "/preferences",
+    response_model=UserPreferencesResponse,
+    summary="Persist the authenticated user's IANA timezone preference",
+)
+def update_user_preferences(
+    payload: UserTimezoneUpdateRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Validate and persist the authenticated user's IANA timezone preference.
+    """
+    try:
+        record = user_preference_service.update_user_timezone(
+            db,
+            current_user.id,
+            payload.timezone,
+            commit=True,
+        )
+    except DomainValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    return UserPreferencesResponse(
+        timezone=record.timezone,
+        updated_at=record.updated_at,
+    )
+
+
+@router.post(
+    "/actions/{action_id}/confirm",
+    response_model=AIActionConfirmResponse,
+    summary="Confirm and atomically execute a pending AI action confirmation",
+)
+def confirm_ai_action(
+    action_id: str,
+    payload: Optional[AIActionDecisionRequest] = Body(default=None),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+    server_permissions: UserPrivacyPermissions = Depends(get_user_privacy_permissions),
+    runtime_restrictions: Optional[RuntimePrivacyRestrictions] = Depends(
+        get_runtime_privacy_restrictions
+    ),
+):
+    """
+    Confirm and atomically execute a persisted pending AI confirmation owned by the
+    authenticated user. Never accepts client-supplied Task creation payloads.
+    """
+    _ = payload
+    try:
+        effective_restrictions = _combine_endpoint_runtime_restrictions(
+            runtime_restrictions, server_permissions
+        )
+        result = ai_action_service.confirm_pending_action(
+            db,
+            current_user.id,
+            action_id,
+            ephemeral_mode=bool(effective_restrictions.ephemeral_mode),
+        )
+    except AIError as exc:
+        return _ai_error_json_response(exc)
+    except Exception as exc:
+        return _unexpected_ai_error_response(current_user.id, exc)
+
+    executed_client_id = (
+        result.calendar_event.client_id
+        if result.calendar_event is not None
+        else (
+            result.task.client_id
+            if result.task is not None
+            else (result.confirmation.executed_entity_client_id or "")
+        )
+    )
+    return AIActionConfirmResponse(
+        action_id=result.confirmation.action_id,
+        action_type=result.confirmation.action_type,
+        status="executed",
+        confirmed_at=result.confirmed_at,
+        executed_entity_client_id=executed_client_id,
+        task=TaskResponse.model_validate(result.task) if result.task is not None else None,
+        calendar_event=(
+            CalendarEventResponse.model_validate(result.calendar_event)
+            if result.calendar_event is not None
+            else None
+        ),
+    )
+
+
+@router.post(
+    "/actions/{action_id}/cancel",
+    response_model=AIActionCancelResponse,
+    summary="Cancel a pending AI action confirmation without executing writes",
+)
+def cancel_ai_action(
+    action_id: str,
+    payload: Optional[AIActionDecisionRequest] = Body(default=None),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Cancel a persisted pending AI confirmation owned by the authenticated user.
+    No domain writes occur.
+    """
+    _ = payload
+    try:
+        cancelled = ai_action_service.cancel_pending_action(
+            db,
+            current_user.id,
+            action_id,
+        )
+    except AIError as exc:
+        return _ai_error_json_response(exc)
+    except Exception as exc:
+        return _unexpected_ai_error_response(current_user.id, exc)
+
+    return AIActionCancelResponse(
+        action_id=cancelled.action_id,
+        action_type=cancelled.action_type,
+        status="cancelled",
     )

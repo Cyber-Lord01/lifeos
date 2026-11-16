@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.ai.errors import sanitize_error_message
 from app.core.config import settings
+from app.core.database import ensure_database_migrated, get_db
 from app.api.v1.endpoints import ai, auth, calendar_events, finance, tasks
 
 # Compatibility: Ensure _IncludedRouter exposes .path so inspecting app.routes works across all FastAPI versions
@@ -30,6 +31,8 @@ except ImportError:
 async def lifespan(app: FastAPI):
     # Application startup: validate critical production configuration
     settings.validate_production_config()
+    if get_db not in app.dependency_overrides:
+        ensure_database_migrated()
     yield
 
 

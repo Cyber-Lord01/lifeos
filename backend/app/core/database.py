@@ -1,9 +1,12 @@
 import sqlite3
 from typing import Generator
-from sqlalchemy import create_engine, event
+from alembic import command
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
-from app.core.config import settings
+from app.core.config import BACKEND_DIR, settings
 
 # Configure SQLite-specific args if using SQLite
 connect_args = {}
@@ -54,6 +57,33 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def ensure_database_migrated(target_engine: Engine = engine) -> None:
+    """
+    Upgrade an Alembic-managed database to head when its revision lags behind the codebase.
+    """
+    inspector = inspect(target_engine)
+    if "alembic_version" not in inspector.get_table_names():
+        return
+
+    alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    alembic_cfg.attributes["configure_logger"] = False
+    alembic_cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    alembic_cfg.set_main_option(
+        "sqlalchemy.url",
+        target_engine.url.render_as_string(hide_password=False),
+    )
+
+    head_rev = ScriptDirectory.from_config(alembic_cfg).get_current_head()
+    with target_engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT version_num FROM alembic_version LIMIT 1")
+        ).fetchone()
+        current_rev = row[0] if row else None
+
+    if current_rev != head_rev:
+        command.upgrade(alembic_cfg, "head")
+
+
 def init_db() -> None:
     """
     Create all database tables defined in models if they do not exist.
@@ -62,3 +92,4 @@ def init_db() -> None:
     import app.models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    ensure_database_migrated(engine)

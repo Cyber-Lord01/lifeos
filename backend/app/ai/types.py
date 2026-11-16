@@ -5,7 +5,9 @@ import json
 import re
 from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
+
+from app.schemas.ai_calendar import CalendarEventSnapshotState, EDITABLE_CALENDAR_UPDATE_FIELDS, MAX_CALENDAR_CONFLICT_ITEMS
 
 _TOOL_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _TOOL_CALL_ID_PATTERN = re.compile(r"^[^\s\x00-\x1f\x7f]{1,128}$")
@@ -159,7 +161,9 @@ class ContextSource(str, Enum):
     GENERAL = "general"
     USER_MESSAGE = "user_message"
     TASKS = "tasks"
+    TASKS_WRITE = "tasks_write"
     CALENDAR = "calendar"
+    CALENDAR_WRITE = "calendar_write"
     HABITS = "habits"
     PREFERENCES = "preferences"
     FINANCE_TRANSACTIONS = "finance_transactions"
@@ -205,6 +209,7 @@ class AIMessage(BaseModel):
     name: Optional[str] = None
     tool_calls: List["AIToolCall"] = Field(default_factory=list)
     tool_call_id: Optional[str] = None
+    _tool_provenance: Optional[Any] = PrivateAttr(default=None)
 
     @field_validator("tool_calls", mode="before")
     @classmethod
@@ -346,6 +351,8 @@ class AIToolResult(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=64)
     content: Union[str, Dict[str, Any]]
     is_error: bool = False
+    _tool_provenance: Optional[Any] = PrivateAttr(default=None)
+    _pending_action: Optional[Any] = PrivateAttr(default=None)
 
     @field_validator("tool_call_id")
     @classmethod
@@ -383,12 +390,205 @@ class AIToolResult(BaseModel):
         )
 
     def to_message(self) -> AIMessage:
-        return AIMessage(
+        msg = AIMessage(
             role="tool",
             tool_call_id=self.tool_call_id,
             name=self.name,
             content=self.serialized_content(),
         )
+        if self._tool_provenance is not None:
+            object.__setattr__(msg, "_tool_provenance", self._tool_provenance)
+        return msg
+
+
+class AIPendingChecklistItem(BaseModel):
+    """Normalized checklist item inside a server-persisted AI task proposal."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    title: str
+    completed: bool = False
+
+
+class AIPendingTaskProposal(BaseModel):
+    """Server-validated Task payload stored inside a pending AI action confirmation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    description: Optional[str] = None
+    priority: Literal["low", "medium", "high", "urgent"] = "medium"
+    category: Optional[str] = "General"
+    domain: str = "work"
+    project_tag: Optional[str] = "General"
+    ritual_time: Literal["morning", "afternoon", "evening", "anytime"] = "anytime"
+    schedule_bucket: Literal["today", "upcoming", "someday"] = "today"
+    show_on_today_view: bool = True
+    is_daily_goal: bool = False
+    is_routine: bool = False
+    is_priority: bool = False
+    due_date: Optional[datetime] = None
+    time_slot: Optional[str] = None
+    checklist: List[AIPendingChecklistItem] = Field(default_factory=list)
+
+
+class AIPendingCompleteTaskPreview(BaseModel):
+    """Minimized server-authoritative Task completion preview shown on the confirmation card."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: int = Field(..., ge=1)
+    client_id: str = Field(..., min_length=1, max_length=100)
+    title: str = Field(..., min_length=1, max_length=120)
+    due_date: Optional[str] = None
+    priority: Literal["low", "medium", "high", "urgent"] = "medium"
+    schedule_bucket: Literal["today", "upcoming", "someday"] = "today"
+    is_completed: Literal[False] = False
+
+
+class AIPendingCalendarConflictItem(BaseModel):
+    """Bounded summary of an existing owned CalendarEvent overlapping a proposed slot."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., min_length=1, max_length=160)
+    start_time: str = Field(..., min_length=1, max_length=20)
+    end_time: str = Field(..., min_length=1, max_length=20)
+
+
+class AIPendingCalendarEventProposal(BaseModel):
+    """Minimized preview fields for a pending Calendar event creation confirmation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., min_length=1, max_length=160)
+    date: str = Field(..., min_length=10, max_length=10)
+    start_time: str = Field(..., min_length=1, max_length=20)
+    end_time: str = Field(..., min_length=1, max_length=20)
+    duration_minutes: int = Field(..., ge=1, le=1440)
+    category: Literal[
+        "work",
+        "product",
+        "finance",
+        "health",
+        "deep-work",
+        "ritual",
+        "personal",
+    ] = "work"
+    description: Optional[str] = Field(default=None, max_length=500)
+    location: Optional[str] = Field(default=None, max_length=200)
+    has_video_call: bool = False
+    is_deep_work: bool = False
+    focus_mode_on: bool = False
+    conflicting_events: List[AIPendingCalendarConflictItem] = Field(default_factory=list)
+
+
+class AIPendingCalendarEventUpdateProposal(BaseModel):
+    """Minimized before/after preview fields for a pending Calendar event update confirmation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: int = Field(..., gt=0)
+    client_id: str = Field(..., min_length=1, max_length=128)
+    before: CalendarEventSnapshotState
+    after: CalendarEventSnapshotState
+    changed_fields: List[str] = Field(
+        ...,
+        min_length=1,
+        max_length=len(EDITABLE_CALENDAR_UPDATE_FIELDS),
+    )
+    conflicting_events: List[AIPendingCalendarConflictItem] = Field(
+        default_factory=list,
+        max_length=MAX_CALENDAR_CONFLICT_ITEMS,
+    )
+
+
+class AIPendingCalendarEventDeleteProposal(BaseModel):
+    """Minimized server-authoritative preview fields for a pending Calendar event deletion confirmation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: int = Field(..., gt=0)
+    client_id: str = Field(..., min_length=1, max_length=100)
+    event: CalendarEventSnapshotState
+
+
+class AIPendingAction(BaseModel):
+    """Minimized server-authoritative pending confirmation metadata returned to orchestrator/chat."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action_id: str
+    action_type: Literal[
+        "create_task",
+        "complete_task",
+        "create_calendar_event",
+        "update_calendar_event",
+        "delete_calendar_event",
+    ] = "create_task"
+    status: Literal["pending"] = "pending"
+    expires_at: datetime
+    proposed_task: Optional[AIPendingTaskProposal] = None
+    proposed_completion: Optional[AIPendingCompleteTaskPreview] = None
+    proposed_calendar_event: Optional[AIPendingCalendarEventProposal] = None
+    proposed_calendar_event_update: Optional[AIPendingCalendarEventUpdateProposal] = None
+    proposed_calendar_event_delete: Optional[AIPendingCalendarEventDeleteProposal] = None
+
+    @model_validator(mode="after")
+    def validate_action_payload_shape(self) -> "AIPendingAction":
+        if self.action_type == "create_task":
+            if (
+                self.proposed_task is None
+                or self.proposed_completion is not None
+                or self.proposed_calendar_event is not None
+                or self.proposed_calendar_event_update is not None
+                or self.proposed_calendar_event_delete is not None
+            ):
+                raise ValueError("create_task pending action requires proposed_task only.")
+        elif self.action_type == "complete_task":
+            if (
+                self.proposed_completion is None
+                or self.proposed_task is not None
+                or self.proposed_calendar_event is not None
+                or self.proposed_calendar_event_update is not None
+                or self.proposed_calendar_event_delete is not None
+            ):
+                raise ValueError("complete_task pending action requires proposed_completion only.")
+        elif self.action_type == "create_calendar_event":
+            if (
+                self.proposed_calendar_event is None
+                or self.proposed_task is not None
+                or self.proposed_completion is not None
+                or self.proposed_calendar_event_update is not None
+                or self.proposed_calendar_event_delete is not None
+            ):
+                raise ValueError(
+                    "create_calendar_event pending action requires proposed_calendar_event only."
+                )
+        elif self.action_type == "update_calendar_event":
+            if (
+                self.proposed_calendar_event_update is None
+                or self.proposed_task is not None
+                or self.proposed_completion is not None
+                or self.proposed_calendar_event is not None
+                or self.proposed_calendar_event_delete is not None
+            ):
+                raise ValueError(
+                    "update_calendar_event pending action requires proposed_calendar_event_update only."
+                )
+        elif self.action_type == "delete_calendar_event":
+            if (
+                self.proposed_calendar_event_delete is None
+                or self.proposed_task is not None
+                or self.proposed_completion is not None
+                or self.proposed_calendar_event is not None
+                or self.proposed_calendar_event_update is not None
+            ):
+                raise ValueError(
+                    "delete_calendar_event pending action requires proposed_calendar_event_delete only."
+                )
+        return self
 
 
 class AIToolChoice(BaseModel):
@@ -596,13 +796,116 @@ class UserPrivacyPermissions(BaseModel):
 
     allow_general_context: bool = True
     allow_tasks_context: bool = False
+    allow_tasks_write: bool = False
     allow_calendar_context: bool = False
+    allow_calendar_write: bool = False
     allow_habits_context: bool = False
     allow_preferences_context: bool = False
     allow_personal_context: bool = False
     allow_finance_context: bool = False
     allow_private_notes: bool = False
     ephemeral_mode: bool = False
+    _is_fail_closed_baseline: bool = PrivateAttr(default=False)
+
+
+class RuntimePrivacyRestrictions(BaseModel):
+    """
+    Optional runtime narrowing restrictions layered over persisted DB consent.
+
+    Each boolean field is tri-state:
+    - `None`: No additional runtime restriction (preserves persisted DB consent).
+    - `False`: Explicit runtime denial (forces effective permission to `False`).
+    - `True`: No runtime denial added (cannot escalate a `False` DB permission to `True`).
+
+    Setting `ephemeral_mode=True` forces ephemeral mode and disables all Level 2/3
+    personal and sensitive permissions.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    allow_general_context: Optional[bool] = None
+    allow_tasks_context: Optional[bool] = None
+    allow_tasks_write: Optional[bool] = None
+    allow_calendar_context: Optional[bool] = None
+    allow_calendar_write: Optional[bool] = None
+    allow_habits_context: Optional[bool] = None
+    allow_preferences_context: Optional[bool] = None
+    allow_personal_context: Optional[bool] = None
+    allow_finance_context: Optional[bool] = None
+    allow_private_notes: Optional[bool] = None
+    ephemeral_mode: Optional[bool] = None
+
+
+def intersect_privacy_permissions(
+    base_permissions: UserPrivacyPermissions,
+    *,
+    runtime_restrictions: Optional[RuntimePrivacyRestrictions] = None,
+    runtime_permissions: Optional[UserPrivacyPermissions] = None,
+    ephemeral_mode: bool = False,
+) -> UserPrivacyPermissions:
+    """
+    Compute effective permissions using `base_permissions` as the strict upper boundary.
+
+    Effective rule:
+    - `effective_permission = base_permission AND runtime_restriction`
+    - When a restriction field is `None` (unspecified), `base_permission` is preserved.
+    - When a restriction or runtime permission flag is `False`, effective permission is `False`.
+    - When `ephemeral_mode=True` from any source, all Level 2/3 flags become `False`.
+    """
+    effective_ephemeral = bool(
+        base_permissions.ephemeral_mode
+        or ephemeral_mode
+        or (
+            runtime_restrictions.ephemeral_mode is True
+            if runtime_restrictions is not None
+            else False
+        )
+        or (
+            runtime_permissions.ephemeral_mode
+            if runtime_permissions is not None
+            else False
+        )
+    )
+
+    def _narrow(field: str) -> bool:
+        val = bool(getattr(base_permissions, field))
+        if runtime_restrictions is not None:
+            restr = getattr(runtime_restrictions, field)
+            if restr is not None:
+                val = val and bool(restr)
+        if runtime_permissions is not None:
+            val = val and bool(getattr(runtime_permissions, field))
+        return val
+
+    allow_general = _narrow("allow_general_context")
+    if effective_ephemeral:
+        return UserPrivacyPermissions(
+            allow_general_context=allow_general,
+            allow_tasks_context=False,
+            allow_tasks_write=False,
+            allow_calendar_context=False,
+            allow_calendar_write=False,
+            allow_habits_context=False,
+            allow_preferences_context=False,
+            allow_personal_context=False,
+            allow_finance_context=False,
+            allow_private_notes=False,
+            ephemeral_mode=True,
+        )
+
+    return UserPrivacyPermissions(
+        allow_general_context=allow_general,
+        allow_tasks_context=_narrow("allow_tasks_context"),
+        allow_tasks_write=_narrow("allow_tasks_write"),
+        allow_calendar_context=_narrow("allow_calendar_context"),
+        allow_calendar_write=_narrow("allow_calendar_write"),
+        allow_habits_context=_narrow("allow_habits_context"),
+        allow_preferences_context=_narrow("allow_preferences_context"),
+        allow_personal_context=_narrow("allow_personal_context"),
+        allow_finance_context=_narrow("allow_finance_context"),
+        allow_private_notes=_narrow("allow_private_notes"),
+        ephemeral_mode=False,
+    )
 
 
 class ContextItem(BaseModel):
@@ -727,6 +1030,7 @@ class NormalizedAIResponse(BaseModel):
     ephemeral_mode: bool = False
     persisted: bool = False
     is_mock: bool = False
+    pending_action: Optional[AIPendingAction] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     @model_validator(mode="after")

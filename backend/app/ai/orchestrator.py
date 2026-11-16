@@ -1,48 +1,88 @@
+import asyncio
+from datetime import datetime
 import logging
+import math
 import time
 import uuid
-from typing import Iterable, List, Literal, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, Iterable, List, Literal, Optional, Sequence, Tuple, Union
 
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.ai.errors import (
     AIDisabledError,
     AIError,
     InvalidAIRequestError,
     InvalidProviderError,
+    PrivacyPolicyBlockedError,
     ProviderNotConfiguredError,
     ProviderNotImplementedError,
+    ProviderTimeoutError,
     ProviderUnavailableError,
 )
 from app.ai.instructions import build_system_instruction
 from app.ai.privacy import PrivacyEngine, safe_ai_log_fields
+from app.ai.provenance import mint_trusted_tool_result, verify_tool_message_provenance
 from app.ai.providers.base import BaseLLMProvider
 from app.ai.registry import ProviderRegistry
+from app.ai.tools.executor import ToolExecutor
+from app.ai.tools.schemas import (
+    MAX_ORCHESTRATION_BUDGET_SECONDS,
+    MAX_PROVIDER_ROUND_TRIPS,
+    MAX_TOOL_CALLS_PER_REQUEST,
+    MAX_TOOL_CALLS_PER_RESPONSE,
+)
 from app.ai.types import (
     AIMessage,
+    AIPendingAction,
+    AIToolCall,
     AIToolChoice,
     AIToolDefinition,
+    AIToolResult,
+    AIUsage,
     ContextItem,
+    ContextSource,
     ModelCapabilities,
     NormalizedAIRequest,
     NormalizedAIResponse,
     PrivacyEvaluationResult,
     ProviderCapabilities,
     RetryPolicy,
+    RuntimePrivacyRestrictions,
     TimeoutPolicy,
     UserPrivacyPermissions,
+    intersect_privacy_permissions,
     validate_conversation_messages,
 )
 from app.core.config import Settings, settings as default_settings
+from app.services.ai_permission_service import resolve_effective_privacy_permissions
+from app.services.time_utils import get_local_now
+from app.services.user_preference_service import get_effective_user_timezone
 
 logger = logging.getLogger("lifeos.ai.orchestrator")
+
+
+def _accumulate_usage(usages: Sequence[AIUsage]) -> AIUsage:
+    """Aggregate token usage across bounded orchestration round trips."""
+    prompt_vals = [u.prompt_tokens for u in usages if u.prompt_tokens is not None]
+    completion_vals = [
+        u.completion_tokens for u in usages if u.completion_tokens is not None
+    ]
+    total_vals = [u.total_tokens for u in usages if u.total_tokens is not None]
+    return AIUsage(
+        prompt_tokens=sum(prompt_vals) if prompt_vals else None,
+        completion_tokens=sum(completion_vals) if completion_vals else None,
+        total_tokens=sum(total_vals) if total_vals else None,
+    )
 
 
 class AIOrchestrator:
     """
     Central FastAPI-side AI orchestration coordinator.
     Enforces feature flags, model allowlists, backend privacy policies,
-    provider readiness, normalized request/response schemas, and safe logging.
+    provider readiness, normalized request/response schemas, bounded
+    read-only tool execution, and safe logging.
     """
 
     def __init__(
@@ -51,10 +91,12 @@ class AIOrchestrator:
         app_settings: Optional[Settings] = None,
         registry: Optional[ProviderRegistry] = None,
         privacy_engine: Optional[PrivacyEngine] = None,
+        tool_executor: Optional[ToolExecutor] = None,
     ):
         self._settings = app_settings or default_settings
         self._registry = registry or ProviderRegistry(self._settings)
         self._privacy = privacy_engine or PrivacyEngine()
+        self._tool_executor = tool_executor or ToolExecutor()
 
     def list_providers(self) -> List[ProviderCapabilities]:
         return self._registry.list_providers(include_test_providers=False)
@@ -108,6 +150,9 @@ class AIOrchestrator:
         tools: Sequence[AIToolDefinition],
         tool_choice: Optional[Union[AIToolChoice, Literal["auto", "none", "required"]]],
         parallel_tool_calls: Optional[bool],
+        timeout_budget_seconds: Optional[float] = None,
+        user_timezone: Optional[str] = None,
+        local_now_iso: Optional[str] = None,
     ) -> Tuple[NormalizedAIRequest, ModelCapabilities]:
         authorized_context_notes = (
             privacy_result.sanitized_context_notes
@@ -115,9 +160,14 @@ class AIOrchestrator:
             else ()
         )
         system_instruction = build_system_instruction(
-            context_notes=authorized_context_notes
+            context_notes=authorized_context_notes,
+            available_tool_names=[tool.name for tool in tools],
+            user_timezone=user_timezone,
+            local_now_iso=local_now_iso,
         )
         timeout_s = float(self._settings.AI_REQUEST_TIMEOUT_SECONDS)
+        if timeout_budget_seconds is not None:
+            timeout_s = max(0.05, min(timeout_s, float(timeout_budget_seconds)))
 
         try:
             normalized_request = NormalizedAIRequest(
@@ -263,6 +313,48 @@ class AIOrchestrator:
                     retryable=False,
                 )
 
+    @staticmethod
+    def _remaining_budget_seconds(deadline: float, provider_id: str) -> float:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ProviderTimeoutError(
+                "AI request exceeded the allowed orchestration time budget.",
+                provider=provider_id,
+            )
+        return remaining
+
+    @staticmethod
+    def _build_budget_exhausted_response(
+        *,
+        request_id: str,
+        provider_id: str,
+        model: str,
+        privacy_result: PrivacyEvaluationResult,
+        usages: Sequence[AIUsage],
+        start_time: float,
+        is_mock: bool = False,
+    ) -> NormalizedAIResponse:
+        elapsed_ms = max(0, int((time.monotonic() - start_time) * 1000))
+        return NormalizedAIResponse(
+            request_id=request_id,
+            provider=provider_id,
+            model=model,
+            content=(
+                "I reached the maximum number of lookup steps before finishing this request, "
+                "so I could not complete a full answer within the execution budget. "
+                "Please ask a narrower question about a specific task, date range, or calendar event."
+            ),
+            finish_reason="length",
+            usage=_accumulate_usage(usages),
+            latency_ms=elapsed_ms,
+            privacy_level=privacy_result.effective_privacy_level,
+            privacy_sanitized=True,
+            ephemeral_mode=privacy_result.ephemeral_mode,
+            persisted=False,
+            is_mock=is_mock,
+            tool_calls=[],
+        )
+
     async def complete_chat(
         self,
         *,
@@ -273,15 +365,74 @@ class AIOrchestrator:
         requested_scopes: Iterable[str] = (),
         context_items: Sequence[ContextItem] = (),
         permissions: Optional[UserPrivacyPermissions] = None,
+        runtime_restrictions: Optional[RuntimePrivacyRestrictions] = None,
         temperature: float = 0.4,
         max_tokens: int = 2048,
         tools: Sequence[AIToolDefinition] = (),
         tool_choice: Optional[Union[AIToolChoice, Literal["auto", "none", "required"]]] = None,
         parallel_tool_calls: Optional[bool] = None,
+        db: Optional[Session] = None,
+        tool_executor: Optional[ToolExecutor] = None,
+        max_orchestration_budget_seconds: Optional[float] = None,
+        max_provider_round_trips: int = MAX_PROVIDER_ROUND_TRIPS,
+        max_tool_calls_per_request: int = MAX_TOOL_CALLS_PER_REQUEST,
+        reference_utc: Optional[datetime] = None,
     ) -> NormalizedAIResponse:
         request_id = f"ai-{uuid.uuid4().hex[:16]}"
         start_time = time.monotonic()
-        effective_permissions = permissions or UserPrivacyPermissions()
+
+        budget_s = float(
+            MAX_ORCHESTRATION_BUDGET_SECONDS
+            if max_orchestration_budget_seconds is None
+            else max_orchestration_budget_seconds
+        )
+        if not math.isfinite(budget_s) or budget_s <= 0 or budget_s > MAX_ORCHESTRATION_BUDGET_SECONDS:
+            raise InvalidAIRequestError(
+                f"max_orchestration_budget_seconds must be > 0 and <= {MAX_ORCHESTRATION_BUDGET_SECONDS}."
+            )
+        if (
+            isinstance(max_provider_round_trips, bool)
+            or not isinstance(max_provider_round_trips, int)
+            or max_provider_round_trips < 1
+            or max_provider_round_trips > MAX_PROVIDER_ROUND_TRIPS
+        ):
+            raise InvalidAIRequestError(
+                f"max_provider_round_trips must be an integer between 1 and {MAX_PROVIDER_ROUND_TRIPS}."
+            )
+        if (
+            isinstance(max_tool_calls_per_request, bool)
+            or not isinstance(max_tool_calls_per_request, int)
+            or max_tool_calls_per_request < 0
+            or max_tool_calls_per_request > MAX_TOOL_CALLS_PER_REQUEST
+        ):
+            raise InvalidAIRequestError(
+                f"max_tool_calls_per_request must be an integer between 0 and {MAX_TOOL_CALLS_PER_REQUEST}."
+            )
+
+        deadline = start_time + budget_s
+        domain_loop_enabled = db is not None
+        executor = tool_executor or self._tool_executor
+
+        if domain_loop_enabled:
+            if tools:
+                raise InvalidAIRequestError(
+                    "Domain tool definitions are server-controlled and cannot be supplied explicitly alongside db orchestration."
+                )
+            if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+                raise InvalidAIRequestError(
+                    "Authenticated positive integer user_id is required."
+                )
+            effective_permissions = resolve_effective_privacy_permissions(
+                db,
+                user_id,
+                runtime_restrictions=runtime_restrictions,
+                runtime_permissions=permissions,
+            )
+        else:
+            effective_permissions = intersect_privacy_permissions(
+                permissions or UserPrivacyPermissions(),
+                runtime_restrictions=runtime_restrictions,
+            )
 
         # 1. AI master toggle check (disabled by default)
         if not self._settings.AI_ENABLED:
@@ -314,6 +465,7 @@ class AIOrchestrator:
             requested_scopes=requested_scopes,
             context_items=context_items,
             baseline_provider=baseline_provider,
+            user_id=user_id,
         )
 
         # 4. Configuration & implementation readiness gates
@@ -329,91 +481,522 @@ class AIOrchestrator:
                 provider=provider.provider_id,
             )
 
-        # 5. Model-specific tool capability checks & normalized request validation
-        normalized_request, model_caps = self._prepare_normalized_request(
-            request_id=request_id,
-            user_id=user_id,
-            provider=provider,
-            model=model,
-            privacy_result=privacy_result,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            tools=tools,
-            tool_choice=tool_choice,
-            parallel_tool_calls=parallel_tool_calls,
-        )
+        # 5. Server-derived tool advertisement (when DB session is bound)
+        model_caps = provider.get_model_capabilities(model)
+        if domain_loop_enabled:
+            assert db is not None
+            permitted_tools = executor.list_available_tools(
+                db=db,
+                user_id=user_id,
+                ephemeral_mode=effective_permissions.ephemeral_mode,
+                runtime_restrictions=runtime_restrictions,
+                runtime_permissions=effective_permissions,
+            )
+            if permitted_tools and model_caps.supports_tool_calling:
+                active_tools: Sequence[AIToolDefinition] = permitted_tools
+                base_tool_choice: Optional[Union[AIToolChoice, Literal["auto", "none", "required"]]] = (
+                    "auto" if model_caps.supports_tool_choice else None
+                )
+                base_parallel: Optional[bool] = False
+                loop_round_trips = max_provider_round_trips
+            else:
+                active_tools = ()
+                base_tool_choice = None
+                base_parallel = None
+                loop_round_trips = 1
+        else:
+            active_tools = tools
+            base_tool_choice = tool_choice
+            base_parallel = parallel_tool_calls
+            loop_round_trips = 1
+
+        prompt_user_timezone: Optional[str] = None
+        prompt_local_now_iso: Optional[str] = None
+        if (
+            domain_loop_enabled
+            and db is not None
+            and any(
+                tool.name
+                in (
+                    "propose_create_task",
+                    "propose_create_calendar_event",
+                    "propose_update_calendar_event",
+                    "propose_delete_calendar_event",
+                )
+                for tool in active_tools
+            )
+        ):
+            prompt_user_timezone = get_effective_user_timezone(db, user_id)
+            prompt_local_now_iso = get_local_now(
+                prompt_user_timezone,
+                reference_utc=reference_utc,
+            ).isoformat(timespec="seconds")
+
+        conversation: List[AIMessage] = list(bounded_messages)
+        usage_turns: List[AIUsage] = []
+        tool_calls_executed = 0
+        seen_call_ids: set[str] = set()
+        last_privacy_result = privacy_result
+        round_trips_used = 0
+        final_response: Optional[NormalizedAIResponse] = None
+        pending_action: Optional[AIPendingAction] = None
+        proposal_succeeded = False
+        proposal_rollback_needed = False
+        budget_exhausted = False
+
+        def _rollback_uncommitted_proposal() -> None:
+            nonlocal pending_action, proposal_rollback_needed
+            if proposal_rollback_needed and db is not None:
+                try:
+                    db.rollback()
+                except Exception:
+                    pass
+                proposal_rollback_needed = False
+            pending_action = None
 
         try:
-            response = await provider.complete(normalized_request)
-            self._validate_provider_response(
-                response=response,
-                request=normalized_request,
-                model_caps=model_caps,
-                provider_id=provider.provider_id,
-            )
-        except AIError as exc:
+            for round_trip in range(1, loop_round_trips + 1):
+                remaining_s = self._remaining_budget_seconds(deadline, provider.provider_id)
+
+                if round_trip == 1:
+                    turn_privacy = privacy_result
+                else:
+                    turn_privacy = self._privacy.evaluate_request(
+                        provider=provider,
+                        app_settings=self._settings,
+                        permissions=effective_permissions,
+                        messages=conversation,
+                        requested_scopes=requested_scopes,
+                        context_items=context_items,
+                        baseline_provider=baseline_provider,
+                        user_id=user_id,
+                    )
+                    last_privacy_result = turn_privacy
+
+                if domain_loop_enabled and active_tools and tool_calls_executed >= max_tool_calls_per_request:
+                    if model_caps.supports_tool_choice:
+                        turn_tools = active_tools
+                        turn_tool_choice: Optional[Union[AIToolChoice, Literal["auto", "none", "required"]]] = "none"
+                    else:
+                        turn_tools = ()
+                        turn_tool_choice = None
+                else:
+                    turn_tools = active_tools
+                    turn_tool_choice = base_tool_choice
+
+                normalized_request, resolved_caps = self._prepare_normalized_request(
+                    request_id=request_id,
+                    user_id=user_id,
+                    provider=provider,
+                    model=model,
+                    privacy_result=turn_privacy,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    tools=turn_tools,
+                    tool_choice=turn_tool_choice,
+                    parallel_tool_calls=base_parallel,
+                    timeout_budget_seconds=remaining_s if domain_loop_enabled else None,
+                    user_timezone=prompt_user_timezone,
+                    local_now_iso=prompt_local_now_iso,
+                )
+
+                remaining_s = self._remaining_budget_seconds(deadline, provider.provider_id)
+                round_trips_used = round_trip
+
+                try:
+                    if domain_loop_enabled:
+                        try:
+                            turn_response = await asyncio.wait_for(
+                                provider.complete(normalized_request),
+                                timeout=remaining_s,
+                            )
+                        except asyncio.TimeoutError:
+                            raise ProviderTimeoutError(
+                                "AI request exceeded the allowed orchestration time budget.",
+                                provider=provider.provider_id,
+                            ) from None
+                    else:
+                        turn_response = await provider.complete(normalized_request)
+                except ProviderUnavailableError as exc:
+                    if (
+                        domain_loop_enabled
+                        and tool_calls_executed > 0
+                        and (turn_tool_choice == "none" or round_trip == loop_round_trips)
+                        and exc.error_code == "tool_use_failed"
+                    ):
+                        budget_exhausted = True
+                        final_response = self._build_budget_exhausted_response(
+                            request_id=request_id,
+                            provider_id=provider.provider_id,
+                            model=model,
+                            privacy_result=turn_privacy,
+                            usages=usage_turns,
+                            start_time=start_time,
+                            is_mock=False,
+                        )
+                        break
+                    raise
+
+                if (
+                    domain_loop_enabled
+                    and turn_tool_choice == "none"
+                    and turn_response.tool_calls
+                ):
+                    usage_turns.append(turn_response.usage)
+                    budget_exhausted = True
+                    final_response = self._build_budget_exhausted_response(
+                        request_id=request_id,
+                        provider_id=provider.provider_id,
+                        model=model,
+                        privacy_result=turn_privacy,
+                        usages=usage_turns,
+                        start_time=start_time,
+                        is_mock=turn_response.is_mock,
+                    )
+                    break
+
+                self._validate_provider_response(
+                    response=turn_response,
+                    request=normalized_request,
+                    model_caps=resolved_caps,
+                    provider_id=provider.provider_id,
+                )
+                usage_turns.append(turn_response.usage)
+
+                if not turn_response.tool_calls:
+                    final_response = turn_response
+                    break
+
+                # Stage 4.1 legacy single-turn mode returns raw tool calls to explicit caller
+                if not domain_loop_enabled:
+                    final_response = turn_response
+                    break
+
+                if len(turn_response.tool_calls) > MAX_TOOL_CALLS_PER_RESPONSE:
+                    raise ProviderUnavailableError(
+                        f"Provider '{provider.provider_id}' returned more than {MAX_TOOL_CALLS_PER_RESPONSE} tool call in a single turn.",
+                        provider=provider.provider_id,
+                        retryable=False,
+                    )
+
+                if tool_calls_executed >= max_tool_calls_per_request or round_trip >= loop_round_trips:
+                    budget_exhausted = True
+                    final_response = self._build_budget_exhausted_response(
+                        request_id=request_id,
+                        provider_id=provider.provider_id,
+                        model=model,
+                        privacy_result=turn_privacy,
+                        usages=usage_turns,
+                        start_time=start_time,
+                        is_mock=turn_response.is_mock,
+                    )
+                    break
+
+                self._remaining_budget_seconds(deadline, provider.provider_id)
+                tc = turn_response.tool_calls[0]
+                if tc.id in seen_call_ids:
+                    raise ProviderUnavailableError(
+                        f"Provider '{provider.provider_id}' reused tool call ID '{tc.id}' across turns.",
+                        provider=provider.provider_id,
+                        retryable=False,
+                    )
+                seen_call_ids.add(tc.id)
+
+                assert db is not None
+                _write_proposal_tools = (
+                    "propose_create_task",
+                    "propose_complete_task",
+                    "propose_create_calendar_event",
+                    "propose_update_calendar_event",
+                    "propose_delete_calendar_event",
+                )
+                allow_write_error_provenance = (
+                    not effective_permissions.ephemeral_mode
+                    and (
+                        (
+                            tc.name == "propose_create_task"
+                            and effective_permissions.allow_tasks_write
+                        )
+                        or (
+                            tc.name == "propose_complete_task"
+                            and effective_permissions.allow_tasks_write
+                            and effective_permissions.allow_tasks_context
+                        )
+                        or (
+                            tc.name == "propose_create_calendar_event"
+                            and effective_permissions.allow_calendar_write
+                        )
+                        or (
+                            tc.name
+                            in ("propose_update_calendar_event", "propose_delete_calendar_event")
+                            and effective_permissions.allow_calendar_write
+                            and effective_permissions.allow_calendar_context
+                        )
+                    )
+                )
+                error_provenance_source = (
+                    ContextSource.CALENDAR_WRITE
+                    if tc.name
+                    in (
+                        "propose_create_calendar_event",
+                        "propose_update_calendar_event",
+                        "propose_delete_calendar_event",
+                    )
+                    else ContextSource.TASKS_WRITE
+                )
+
+                def _build_backend_error_tool_result(
+                    error_content: Dict[str, Any],
+                ) -> AIToolResult:
+                    if allow_write_error_provenance:
+                        return mint_trusted_tool_result(
+                            user_id=user_id,
+                            source=error_provenance_source,
+                            tool_call_id=tc.id,
+                            tool_name=tc.name,
+                            content=error_content,
+                            is_error=True,
+                        )
+                    return AIToolResult(
+                        tool_call_id=tc.id,
+                        name=tc.name,
+                        content=error_content,
+                        is_error=True,
+                    )
+
+                duplicate_proposal_blocked = False
+                if tc.name in _write_proposal_tools and proposal_succeeded:
+                    duplicate_proposal_blocked = True
+                    if tc.name in (
+                        "propose_create_calendar_event",
+                        "propose_update_calendar_event",
+                        "propose_delete_calendar_event",
+                    ):
+                        tool_result = _build_backend_error_tool_result(
+                            {
+                                "error": True,
+                                "error_code": "duplicate_calendar_proposal_blocked",
+                                "message": (
+                                    "Only one proposal may be created per chat request. "
+                                    "A pending proposal has already been prepared; respond to the user "
+                                    "describing that single pending proposal instead of calling a proposal tool again."
+                                ),
+                            }
+                        )
+                    else:
+                        tool_result = _build_backend_error_tool_result(
+                            {
+                                "error": True,
+                                "error_code": "duplicate_task_proposal_blocked",
+                                "message": (
+                                    "Only one task proposal may be created per chat request. "
+                                    "A pending task proposal has already been prepared; respond to the user "
+                                    "describing that single pending proposal instead of calling a task proposal tool again."
+                                ),
+                            }
+                        )
+                else:
+                    try:
+                        tool_result = executor.execute(
+                            db=db,
+                            user_id=user_id,
+                            tool_call=tc,
+                            ephemeral_mode=effective_permissions.ephemeral_mode,
+                            runtime_restrictions=runtime_restrictions,
+                            runtime_permissions=effective_permissions,
+                            reference_utc=reference_utc,
+                            commit_writes=False,
+                        )
+                    except PrivacyPolicyBlockedError:
+                        raise
+                    except InvalidAIRequestError:
+                        tool_result = _build_backend_error_tool_result(
+                            {
+                                "found": False,
+                                "error": True,
+                                "error_code": "invalid_tool_arguments",
+                                "message": (
+                                    "Invalid or unsupported tool arguments. Retry using only the declared schema fields, "
+                                    "YYYY-MM-DD dates or supported presets, and list limit <= 25."
+                                ),
+                            }
+                        )
+
+                self._remaining_budget_seconds(deadline, provider.provider_id)
+
+                tool_msg = tool_result.to_message()
+                prov = verify_tool_message_provenance(
+                    tool_msg,
+                    expected_user_id=user_id,
+                    pending_calls={tc.id: tc},
+                )
+                if not tool_result.is_error and prov is None:
+                    raise PrivacyPolicyBlockedError(
+                        "Domain tool output lacked required cryptographic provenance.",
+                        provider=provider.provider_id,
+                    )
+
+                if (
+                    tc.name in _write_proposal_tools
+                    and not duplicate_proposal_blocked
+                    and not tool_result.is_error
+                ):
+                    candidate_pending = getattr(tool_result, "_pending_action", None)
+                    if not isinstance(candidate_pending, AIPendingAction):
+                        raise AIError(
+                            "Proposal did not produce a valid pending confirmation.",
+                            error_code="proposal_persistence_failed",
+                            http_status=500,
+                            retryable=False,
+                        )
+                    pending_action = candidate_pending
+                    proposal_succeeded = True
+                    proposal_rollback_needed = True
+
+                tool_calls_executed += 1
+                conversation.append(
+                    AIMessage(
+                        role="assistant",
+                        content=turn_response.content if isinstance(turn_response.content, str) and turn_response.content.strip() else None,
+                        tool_calls=[tc],
+                    )
+                )
+                conversation.append(tool_msg)
+
+            if final_response is None:
+                budget_exhausted = True
+                final_response = self._build_budget_exhausted_response(
+                    request_id=request_id,
+                    provider_id=provider.provider_id,
+                    model=model,
+                    privacy_result=last_privacy_result,
+                    usages=usage_turns,
+                    start_time=start_time,
+                    is_mock=False,
+                )
+
+            if budget_exhausted:
+                _rollback_uncommitted_proposal()
+            elif domain_loop_enabled and pending_action is not None:
+                if (
+                    final_response.tool_calls
+                    or final_response.content is None
+                    or not final_response.content.strip()
+                ):
+                    _rollback_uncommitted_proposal()
+                    raise ProviderUnavailableError(
+                        "AI assistant did not produce a valid completion for the task proposal.",
+                        provider=provider.provider_id,
+                        retryable=False,
+                    )
+                try:
+                    db.commit()
+                    proposal_rollback_needed = False
+                except SQLAlchemyError:
+                    _rollback_uncommitted_proposal()
+                    raise AIError(
+                        "Task proposal could not be persisted safely.",
+                        error_code="proposal_persistence_failed",
+                        http_status=500,
+                        retryable=False,
+                    ) from None
+                final_response.pending_action = pending_action
+        except asyncio.CancelledError:
+            _rollback_uncommitted_proposal()
             elapsed_ms = max(0, int((time.monotonic() - start_time) * 1000))
-            logger.warning(
-                "AI request rejected/failed: %s",
-                safe_ai_log_fields(
+            log_payload = {
+                **safe_ai_log_fields(
                     request_id=request_id,
                     user_id=user_id,
                     provider=provider.provider_id,
                     model=model,
-                    privacy_level=privacy_result.effective_privacy_level,
-                    classification_certainty=privacy_result.classification_certainty,
-                    ephemeral_mode=privacy_result.ephemeral_mode,
-                    sources=privacy_result.sources_evaluated,
+                    privacy_level=last_privacy_result.effective_privacy_level,
+                    classification_certainty=last_privacy_result.classification_certainty,
+                    ephemeral_mode=last_privacy_result.ephemeral_mode,
+                    sources=last_privacy_result.sources_evaluated,
+                    status="cancelled",
+                    latency_ms=elapsed_ms,
+                ),
+                "round_trips": round_trips_used,
+                "tool_calls_executed": tool_calls_executed,
+            }
+            logger.info("AI request cancelled: %s", log_payload)
+            raise
+        except AIError as exc:
+            _rollback_uncommitted_proposal()
+            elapsed_ms = max(0, int((time.monotonic() - start_time) * 1000))
+            log_payload = {
+                **safe_ai_log_fields(
+                    request_id=request_id,
+                    user_id=user_id,
+                    provider=provider.provider_id,
+                    model=model,
+                    privacy_level=last_privacy_result.effective_privacy_level,
+                    classification_certainty=last_privacy_result.classification_certainty,
+                    ephemeral_mode=last_privacy_result.ephemeral_mode,
+                    sources=last_privacy_result.sources_evaluated,
                     status="error",
                     error_code=exc.error_code,
                     error_type=type(exc).__name__,
                     latency_ms=elapsed_ms,
                 ),
-            )
+                "round_trips": round_trips_used,
+                "tool_calls_executed": tool_calls_executed,
+            }
+            logger.warning("AI request rejected/failed: %s", log_payload)
             raise
         except Exception as exc:
+            _rollback_uncommitted_proposal()
             elapsed_ms = max(0, int((time.monotonic() - start_time) * 1000))
-            logger.warning(
-                "AI provider raised unexpected exception: %s",
-                safe_ai_log_fields(
+            log_payload = {
+                **safe_ai_log_fields(
                     request_id=request_id,
                     user_id=user_id,
                     provider=provider.provider_id,
                     model=model,
-                    privacy_level=privacy_result.effective_privacy_level,
-                    classification_certainty=privacy_result.classification_certainty,
-                    ephemeral_mode=privacy_result.ephemeral_mode,
-                    sources=privacy_result.sources_evaluated,
+                    privacy_level=last_privacy_result.effective_privacy_level,
+                    classification_certainty=last_privacy_result.classification_certainty,
+                    ephemeral_mode=last_privacy_result.ephemeral_mode,
+                    sources=last_privacy_result.sources_evaluated,
                     status="error",
                     error_code="provider_unavailable",
                     error_type=type(exc).__name__,
                     latency_ms=elapsed_ms,
                 ),
-            )
+                "round_trips": round_trips_used,
+                "tool_calls_executed": tool_calls_executed,
+            }
+            logger.warning("AI provider raised unexpected exception: %s", log_payload)
             raise ProviderUnavailableError(
                 f"Provider '{provider.provider_id}' failed due to an unexpected internal error.",
                 provider=provider.provider_id,
             ) from None
 
-        if privacy_result.ephemeral_mode:
-            response.ephemeral_mode = True
-            response.persisted = False
+        if domain_loop_enabled:
+            final_response.usage = _accumulate_usage(usage_turns)
+            final_response.latency_ms = max(0, int((time.monotonic() - start_time) * 1000))
+
+        if last_privacy_result.ephemeral_mode:
+            final_response.ephemeral_mode = True
+            final_response.persisted = False
 
         elapsed_ms = max(0, int((time.monotonic() - start_time) * 1000))
-        logger.info(
-            "AI request completed: %s",
-            safe_ai_log_fields(
+        completed_log = {
+            **safe_ai_log_fields(
                 request_id=request_id,
                 user_id=user_id,
                 provider=provider.provider_id,
                 model=model,
-                privacy_level=privacy_result.effective_privacy_level,
-                classification_certainty=privacy_result.classification_certainty,
-                ephemeral_mode=privacy_result.ephemeral_mode,
-                sources=privacy_result.sources_evaluated,
+                privacy_level=last_privacy_result.effective_privacy_level,
+                classification_certainty=last_privacy_result.classification_certainty,
+                ephemeral_mode=last_privacy_result.ephemeral_mode,
+                sources=last_privacy_result.sources_evaluated,
                 status="ok",
                 latency_ms=elapsed_ms,
-                total_tokens=response.usage.total_tokens,
+                total_tokens=final_response.usage.total_tokens,
             ),
-        )
-        return response
+            "round_trips": round_trips_used,
+            "tool_calls_executed": tool_calls_executed,
+        }
+        logger.info("AI request completed: %s", completed_log)
+        return final_response

@@ -1,12 +1,17 @@
 """Domain service for authenticated CalendarEvent persistence, querying, and sync."""
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 import uuid
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Query, Session
 
+from app.models.ai_action_confirmation import (
+    ACTION_STATUS_EXECUTED,
+    ACTION_TYPE_DELETE_CALENDAR_EVENT,
+    AIActionConfirmation,
+)
 from app.models.calendar_event import CalendarEvent
 from app.schemas.calendar_event import (
     CalendarEventCreate,
@@ -48,6 +53,28 @@ def _commit_and_refresh(db: Session, event: CalendarEvent, *, commit: bool) -> C
         db.commit()
         db.refresh(event)
     return event
+
+
+def _get_permanently_deleted_calendar_client_ids(
+    db: Session,
+    user_id: int,
+    candidate_client_ids: Set[str],
+) -> Set[str]:
+    """Return client IDs permanently deleted by confirmed AI actions for `user_id`."""
+    normalized_ids = {cid.strip() for cid in candidate_client_ids if isinstance(cid, str) and cid.strip()}
+    if not normalized_ids:
+        return set()
+    rows = (
+        db.query(AIActionConfirmation.executed_entity_client_id)
+        .filter(
+            AIActionConfirmation.user_id == user_id,
+            AIActionConfirmation.action_type == ACTION_TYPE_DELETE_CALENDAR_EVENT,
+            AIActionConfirmation.status == ACTION_STATUS_EXECUTED,
+            AIActionConfirmation.executed_entity_client_id.in_(normalized_ids),
+        )
+        .all()
+    )
+    return {row[0] for row in rows if isinstance(row[0], str) and row[0].strip()}
 
 
 def _build_calendar_event_query(
@@ -308,6 +335,16 @@ def upsert_calendar_event(
         apply_event_updates(existing, _extract_event_update_data(event_in))
         return _commit_and_refresh(db, existing, commit=commit)
 
+    if resolved_client_id in _get_permanently_deleted_calendar_client_ids(
+        db,
+        user_id,
+        {resolved_client_id},
+    ):
+        raise DomainValidationError(
+            f"Calendar event with client_id '{resolved_client_id}' was permanently deleted and cannot be recreated.",
+            field="client_id",
+        )
+
     now = datetime.now()
     db_event = CalendarEvent(
         user_id=user_id,
@@ -447,19 +484,37 @@ def sync_calendar_events(
     within the same batch; failures roll back the entire batch when transaction-owned.
     """
     deleted_ids = {cid for cid in sync_in.deleted_client_ids if cid}
+    candidate_event_ids = {
+        event_in.client_id.strip()
+        for event_in in sync_in.events
+        if isinstance(event_in.client_id, str) and event_in.client_id.strip()
+    }
+    permanently_deleted_ids = _get_permanently_deleted_calendar_client_ids(
+        db,
+        user_id,
+        deleted_ids | candidate_event_ids,
+    )
+    effective_deleted_ids = deleted_ids | permanently_deleted_ids
     try:
-        if deleted_ids:
+        if effective_deleted_ids:
             (
                 db.query(CalendarEvent)
                 .filter(
                     CalendarEvent.user_id == user_id,
-                    CalendarEvent.client_id.in_(deleted_ids),
+                    CalendarEvent.client_id.in_(effective_deleted_ids),
                 )
                 .delete(synchronize_session=False)
             )
 
         for event_in in sync_in.events:
-            if event_in.client_id and event_in.client_id in deleted_ids:
+            normalized_cid = (
+                event_in.client_id.strip()
+                if isinstance(event_in.client_id, str)
+                else ""
+            )
+            if (event_in.client_id and event_in.client_id in effective_deleted_ids) or (
+                normalized_cid and normalized_cid in effective_deleted_ids
+            ):
                 continue
             upsert_calendar_event(db=db, user_id=user_id, event_in=event_in, commit=False)
             db.flush()
@@ -474,5 +529,5 @@ def sync_calendar_events(
     server_events = list_calendar_events(db, user_id)
     return CalendarEventSyncResponse(
         events=server_events,
-        deleted_client_ids=list(deleted_ids),
+        deleted_client_ids=sorted(effective_deleted_ids),
     )

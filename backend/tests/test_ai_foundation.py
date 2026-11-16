@@ -34,8 +34,14 @@ from app.ai.errors import (
     sanitize_error_message,
 )
 from app.ai.orchestrator import AIOrchestrator
-from app.ai.privacy import PrivacyEngine, assess_free_text, safe_ai_log_fields
+from app.ai.privacy import (
+    PrivacyEngine,
+    _TRANSACTION_FINANCIAL_PHRASE_PATTERN,
+    assess_free_text,
+    safe_ai_log_fields,
+)
 from app.ai.providers.base import MockProvider, compute_retry_delay
+from app.ai.providers.groq import GroqProvider
 from app.ai.registry import ProviderRegistry
 from app.ai.types import (
     AIMessage,
@@ -1138,6 +1144,234 @@ class TestAIFoundation(unittest.TestCase):
             headers={"Authorization": f"Bearer {token}"},
         )
         self.assertEqual(inactive_res.status_code, 400)
+
+    def test_scheduling_due_date_prompts_do_not_trigger_financial_level_3_while_financial_due_phrases_do(self):
+        os.environ["AI_ENABLED"] = "true"
+        os.environ["AI_DEFAULT_PROVIDER"] = "groq"
+        os.environ["GROQ_API_KEY"] = "gsk_dummy_due_date_key"
+        os.environ["GROQ_ZDR_ENABLED"] = "false"
+        settings.reload_config(dotenv_path=None)
+
+        engine = PrivacyEngine()
+        groq_provider = GroqProvider(settings)
+        least_privilege_write_permissions = UserPrivacyPermissions(
+            allow_tasks_context=False,
+            allow_tasks_write=True,
+        )
+        task_permissions = UserPrivacyPermissions(
+            allow_tasks_context=True,
+            allow_tasks_write=True,
+        )
+        all_non_zdr_permissions = UserPrivacyPermissions(
+            allow_tasks_context=True,
+            allow_tasks_write=True,
+            allow_finance_context=True,
+        )
+        financial_sources = {
+            ContextSource.FINANCE_TRANSACTIONS,
+            ContextSource.FINANCE_BILLS,
+            ContextSource.FINANCE_SUBSCRIPTIONS,
+            ContextSource.FINANCE_BUDGETS,
+        }
+
+        # Direct regex boundary & separator verification for _TRANSACTION_FINANCIAL_PHRASE_PATTERN
+        must_match_phrases = [
+            "amount due",
+            "Amount  due",
+            "Amount\ndue",
+            "Amount\tdue",
+            "amount-due",
+            "total due",
+            "total-due",
+            "minimum due",
+            "minimum-due",
+            "past due",
+            "past-due",
+            "balance due",
+            "balance-due",
+            "payment due",
+            "payment-due",
+        ]
+        for phrase in must_match_phrases:
+            self.assertIsNotNone(
+                _TRANSACTION_FINANCIAL_PHRASE_PATTERN.search(phrase),
+                msg=f"Expected financial phrase pattern match for {phrase!r}",
+            )
+
+        must_not_match_phrases = [
+            "past duet",
+            "past duel",
+            "total duet",
+            "paramount due",
+            "payment duets",
+        ]
+        for phrase in must_not_match_phrases:
+            self.assertIsNone(
+                _TRANSACTION_FINANCIAL_PHRASE_PATTERN.search(phrase),
+                msg=f"Unexpected false financial phrase match for {phrase!r}",
+            )
+
+        general_scheduling_and_boundary_prompts = [
+            (
+                "Create a task titled 'LifeOS Copilot Test' with the description "
+                "'Testing AI task creation and frontend integration.' "
+                "Set its priority to High and its due date to November 17, 2026."
+            ),
+            "Create a task due tomorrow.",
+            "What tasks are due today?",
+            "I have a task due next Friday.",
+            "Create a task due next Friday at 5pm.",
+            "Set the deadline for November 17, 2026.",
+            "Create a task with a due date of November 17, 2026.",
+            "Create a task to practice my past duet for Lesson 12.",
+            "Read chapter 3 about the past duel in 1804.",
+            "Total duet practice is 2 hours.",
+            "The paramount due date is November 17, 2026.",
+        ]
+        for prompt in general_scheduling_and_boundary_prompts:
+            assessment = assess_free_text(prompt)
+            self.assertEqual(assessment.level, PrivacyLevel.GENERAL, msg=prompt)
+            self.assertEqual(assessment.certainty, ClassificationCertainty.CONFIRMED, msg=prompt)
+            self.assertEqual(assessment.detection_signals, [], msg=prompt)
+
+            eval_res = engine.evaluate_request(
+                provider=groq_provider,
+                app_settings=settings,
+                permissions=least_privilege_write_permissions,
+                requested_scopes=["general"],
+                messages=[AIMessage(role="user", content=prompt)],
+            )
+            self.assertEqual(eval_res.effective_privacy_level, PrivacyLevel.GENERAL, msg=prompt)
+            self.assertEqual(eval_res.classification_certainty, ClassificationCertainty.CONFIRMED, msg=prompt)
+            self.assertEqual(eval_res.detection_signals, [], msg=prompt)
+            self.assertFalse(set(eval_res.sources_evaluated) & financial_sources, msg=prompt)
+
+        personal_task_read_prompts = [
+            "Show my tasks due on November 17, 2026.",
+        ]
+        for prompt in personal_task_read_prompts:
+            assessment = assess_free_text(prompt)
+            self.assertEqual(assessment.level, PrivacyLevel.PERSONAL, msg=prompt)
+            self.assertEqual(assessment.certainty, ClassificationCertainty.CONFIRMED, msg=prompt)
+            self.assertEqual(assessment.detection_signals, ["personal_tasks_reference"], msg=prompt)
+
+            eval_res = engine.evaluate_request(
+                provider=groq_provider,
+                app_settings=settings,
+                permissions=task_permissions,
+                requested_scopes=["general", "tasks"],
+                messages=[AIMessage(role="user", content=prompt)],
+            )
+            self.assertEqual(eval_res.effective_privacy_level, PrivacyLevel.PERSONAL, msg=prompt)
+            self.assertEqual(eval_res.classification_certainty, ClassificationCertainty.CONFIRMED, msg=prompt)
+            self.assertIn("personal_tasks_reference", eval_res.detection_signals, msg=prompt)
+            self.assertFalse(set(eval_res.sources_evaluated) & financial_sources, msg=prompt)
+
+        financial_and_mixed_cases = [
+            (
+                "Total due 1,240.50 on invoice 7781.",
+                ClassificationCertainty.UNCERTAIN,
+                ["account_or_reference_identifier", "financial_disclosure_signals"],
+            ),
+            (
+                "Amount due is 500.",
+                ClassificationCertainty.UNCERTAIN,
+                ["financial_disclosure_signals"],
+            ),
+            (
+                "Amount  due is 500.",
+                ClassificationCertainty.UNCERTAIN,
+                ["financial_disclosure_signals"],
+            ),
+            (
+                "Amount\ndue is 500.",
+                ClassificationCertainty.UNCERTAIN,
+                ["financial_disclosure_signals"],
+            ),
+            (
+                "Amount\tdue is 500.",
+                ClassificationCertainty.UNCERTAIN,
+                ["financial_disclosure_signals"],
+            ),
+            (
+                "Amount-due is 500.",
+                ClassificationCertainty.UNCERTAIN,
+                ["financial_disclosure_signals"],
+            ),
+            (
+                "Total-due is 500.",
+                ClassificationCertainty.UNCERTAIN,
+                ["financial_disclosure_signals"],
+            ),
+            (
+                "Minimum due is 50.",
+                ClassificationCertainty.UNCERTAIN,
+                ["financial_disclosure_signals"],
+            ),
+            (
+                "Minimum-due is 50.",
+                ClassificationCertainty.UNCERTAIN,
+                ["financial_disclosure_signals"],
+            ),
+            (
+                "Past due notice for 500.",
+                ClassificationCertainty.UNCERTAIN,
+                ["financial_disclosure_signals"],
+            ),
+            (
+                "Past-due notice for 500.",
+                ClassificationCertainty.UNCERTAIN,
+                ["financial_disclosure_signals"],
+            ),
+            (
+                "Balance due Friday.",
+                ClassificationCertainty.UNCERTAIN,
+                ["uncertain_financial_context"],
+            ),
+            (
+                "Payment due on the 15th.",
+                ClassificationCertainty.UNCERTAIN,
+                ["uncertain_financial_context"],
+            ),
+            (
+                "My rent is $2,400 due tomorrow.",
+                ClassificationCertainty.CONFIRMED,
+                ["financial_disclosure_signals"],
+            ),
+            (
+                "My checking account #482910 has $18,450 and rent is $2,400 due tomorrow.",
+                ClassificationCertainty.CONFIRMED,
+                ["account_or_reference_identifier", "financial_disclosure_signals"],
+            ),
+            (
+                "Create a task reminding me to pay my rent of $2,400 tomorrow.",
+                ClassificationCertainty.CONFIRMED,
+                ["financial_disclosure_signals"],
+            ),
+            (
+                "My electricity bill is due Friday; create a reminder.",
+                ClassificationCertainty.UNCERTAIN,
+                ["financial_disclosure_signals"],
+            ),
+            (
+                "My invoice balance is 500, and I need a task to pay it tomorrow.",
+                ClassificationCertainty.CONFIRMED,
+                ["financial_disclosure_signals"],
+            ),
+        ]
+        for prompt, expected_certainty, expected_signals in financial_and_mixed_cases:
+            assessment = assess_free_text(prompt)
+            self.assertEqual(assessment.level, PrivacyLevel.SENSITIVE, msg=prompt)
+            self.assertEqual(assessment.certainty, expected_certainty, msg=prompt)
+            self.assertEqual(assessment.detection_signals, expected_signals, msg=prompt)
+            with self.assertRaises(PrivacyPolicyBlockedError, msg=prompt):
+                engine.evaluate_request(
+                    provider=groq_provider,
+                    app_settings=settings,
+                    permissions=all_non_zdr_permissions,
+                    requested_scopes=["general", "tasks"],
+                    messages=[AIMessage(role="user", content=prompt)],
+                )
 
     def test_productivity_capability_inquiries_allowed_only_without_pii_or_lookup(self):
         os.environ["AI_ENABLED"] = "true"

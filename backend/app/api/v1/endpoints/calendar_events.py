@@ -14,7 +14,7 @@ from app.schemas.calendar_event import (
     CalendarEventUpdate,
 )
 from app.services import calendar_service
-from app.services.exceptions import CalendarEventNotFoundError
+from app.services.exceptions import CalendarEventNotFoundError, DomainValidationError
 
 router = APIRouter()
 
@@ -56,12 +56,18 @@ def create_calendar_event(
     Create a new calendar event owned by the authenticated user, or idempotently update
     an existing event matching (user_id, client_id).
     """
-    return calendar_service.upsert_calendar_event(
-        db=db,
-        user_id=current_user.id,
-        event_in=event_in,
-        commit=True,
-    )
+    try:
+        return calendar_service.upsert_calendar_event(
+            db=db,
+            user_id=current_user.id,
+            event_in=event_in,
+            commit=True,
+        )
+    except DomainValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
 
 
 @router.post("/sync", response_model=CalendarEventSyncResponse, status_code=status.HTTP_200_OK)

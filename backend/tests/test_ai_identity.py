@@ -238,9 +238,11 @@ class TestStage21AIIdentityAndBoundaries(unittest.TestCase):
                 "usage",
                 "latency_ms",
                 "is_mock",
+                "pending_action",
                 "created_at",
             },
         )
+        self.assertIsNone(body["pending_action"])
         self.assertNotIn("system_instruction", chat_res.text)
         self.assertNotIn("Identity and tone:", chat_res.text)
         self.assertIn("LifeOS", body["reply"])

@@ -1,7 +1,12 @@
 from datetime import datetime
-from typing import Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.schemas.calendar_event import CalendarEventResponse
+from app.schemas.task import TaskResponse
+from app.services.exceptions import DomainValidationError
+from app.services.time_utils import is_valid_timezone, normalize_timezone_name
 
 
 class AIModelCapabilityResponse(BaseModel):
@@ -101,6 +106,158 @@ class AIUsageResponse(BaseModel):
     total_tokens: Optional[int] = None
 
 
+class AIPendingChecklistItemResponse(BaseModel):
+    id: str
+    title: str
+    completed: bool = False
+
+
+class AIPendingTaskProposalResponse(BaseModel):
+    title: str
+    description: Optional[str] = None
+    priority: Literal["low", "medium", "high", "urgent"] = "medium"
+    category: Optional[str] = "General"
+    domain: str = "work"
+    project_tag: Optional[str] = "General"
+    ritual_time: Literal["morning", "afternoon", "evening", "anytime"] = "anytime"
+    schedule_bucket: Literal["today", "upcoming", "someday"] = "today"
+    show_on_today_view: bool = True
+    is_daily_goal: bool = False
+    is_routine: bool = False
+    is_priority: bool = False
+    due_date: Optional[datetime] = None
+    time_slot: Optional[str] = None
+    checklist: List[AIPendingChecklistItemResponse] = Field(default_factory=list)
+
+
+class AIPendingCompleteTaskResponse(BaseModel):
+    task_id: int
+    client_id: str
+    title: str
+    due_date: Optional[str] = None
+    priority: Literal["low", "medium", "high", "urgent"] = "medium"
+    schedule_bucket: Literal["today", "upcoming", "someday"] = "today"
+    is_completed: Literal[False] = False
+
+
+class AICreateTaskPendingActionResponse(BaseModel):
+    action_id: str
+    action_type: Literal["create_task"] = "create_task"
+    status: Literal["pending"] = "pending"
+    expires_at: datetime
+    proposed_task: AIPendingTaskProposalResponse
+
+
+class AICompleteTaskPendingActionResponse(BaseModel):
+    action_id: str
+    action_type: Literal["complete_task"] = "complete_task"
+    status: Literal["pending"] = "pending"
+    expires_at: datetime
+    proposed_completion: AIPendingCompleteTaskResponse
+
+
+class AIPendingCalendarConflictResponse(BaseModel):
+    title: str
+    start_time: str
+    end_time: str
+
+
+class AIPendingCalendarEventProposalResponse(BaseModel):
+    title: str
+    date: str
+    start_time: str
+    end_time: str
+    duration_minutes: int
+    category: Literal[
+        "work",
+        "product",
+        "finance",
+        "health",
+        "deep-work",
+        "ritual",
+        "personal",
+    ] = "work"
+    description: Optional[str] = None
+    location: Optional[str] = None
+    has_video_call: bool = False
+    is_deep_work: bool = False
+    focus_mode_on: bool = False
+    conflicting_events: List[AIPendingCalendarConflictResponse] = Field(default_factory=list)
+
+
+class AICreateCalendarEventPendingActionResponse(BaseModel):
+    action_id: str
+    action_type: Literal["create_calendar_event"] = "create_calendar_event"
+    status: Literal["pending"] = "pending"
+    expires_at: datetime
+    proposed_calendar_event: AIPendingCalendarEventProposalResponse
+
+
+class AICalendarEventSnapshotStateResponse(BaseModel):
+    title: str
+    date: str
+    start_time: str
+    end_time: str
+    duration_minutes: int
+    category: Literal[
+        "work",
+        "product",
+        "finance",
+        "health",
+        "deep-work",
+        "ritual",
+        "personal",
+    ] = "work"
+    description: Optional[str] = None
+    location: Optional[str] = None
+    has_video_call: bool = False
+    is_deep_work: bool = False
+    focus_mode_on: bool = False
+
+
+class AIPendingCalendarEventUpdateProposalResponse(BaseModel):
+    event_id: int
+    client_id: str
+    before: AICalendarEventSnapshotStateResponse
+    after: AICalendarEventSnapshotStateResponse
+    changed_fields: List[str]
+    conflicting_events: List[AIPendingCalendarConflictResponse] = Field(default_factory=list)
+
+
+class AIUpdateCalendarEventPendingActionResponse(BaseModel):
+    action_id: str
+    action_type: Literal["update_calendar_event"] = "update_calendar_event"
+    status: Literal["pending"] = "pending"
+    expires_at: datetime
+    proposed_calendar_event_update: AIPendingCalendarEventUpdateProposalResponse
+
+
+class AIPendingCalendarEventDeleteProposalResponse(BaseModel):
+    event_id: int
+    client_id: str
+    event: AICalendarEventSnapshotStateResponse
+
+
+class AIDeleteCalendarEventPendingActionResponse(BaseModel):
+    action_id: str
+    action_type: Literal["delete_calendar_event"] = "delete_calendar_event"
+    status: Literal["pending"] = "pending"
+    expires_at: datetime
+    proposed_calendar_event_delete: AIPendingCalendarEventDeleteProposalResponse
+
+
+AIPendingActionResponse = Annotated[
+    Union[
+        AICreateTaskPendingActionResponse,
+        AICompleteTaskPendingActionResponse,
+        AICreateCalendarEventPendingActionResponse,
+        AIUpdateCalendarEventPendingActionResponse,
+        AIDeleteCalendarEventPendingActionResponse,
+    ],
+    Field(discriminator="action_type"),
+]
+
+
 class AIChatResponse(BaseModel):
     request_id: str
     user_id: int
@@ -115,4 +272,141 @@ class AIChatResponse(BaseModel):
     usage: AIUsageResponse
     latency_ms: int
     is_mock: bool = False
+    pending_action: Optional[AIPendingActionResponse] = None
     created_at: datetime
+
+
+class AIPermissionsResponse(BaseModel):
+    """
+    Authenticated user's persisted AI context/domain consent settings.
+    Exposes strictly permission flags without secrets or internal DB identifiers.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    allow_tasks_context: bool = False
+    allow_tasks_write: bool = False
+    allow_calendar_context: bool = False
+    allow_calendar_write: bool = False
+    allow_finance_context: bool = False
+    allow_private_notes: bool = False
+    allow_personal_context: bool = False
+    updated_at: Optional[datetime] = None
+
+
+class AIPermissionsUpdateRequest(BaseModel):
+    """
+    Strictly validated consent update payload for PUT /api/v1/ai/permissions.
+    Rejects extra/unknown fields, user identity overrides, nulls, and non-booleans.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    allow_tasks_context: Optional[bool] = None
+    allow_tasks_write: Optional[bool] = None
+    allow_calendar_context: Optional[bool] = None
+    allow_calendar_write: Optional[bool] = None
+    allow_finance_context: Optional[bool] = None
+    allow_private_notes: Optional[bool] = None
+    allow_personal_context: Optional[bool] = None
+
+    @field_validator(
+        "allow_tasks_context",
+        "allow_tasks_write",
+        "allow_calendar_context",
+        "allow_calendar_write",
+        "allow_finance_context",
+        "allow_private_notes",
+        "allow_personal_context",
+        mode="before",
+    )
+    @classmethod
+    def require_strict_boolean(cls, value: Any) -> bool:
+        if not isinstance(value, bool):
+            raise ValueError("Permission settings must be strict booleans (true or false).")
+        return value
+
+    @model_validator(mode="after")
+    def require_at_least_one_field(self) -> "AIPermissionsUpdateRequest":
+        if not self.model_fields_set:
+            raise ValueError("At least one AI permission field must be provided.")
+        return self
+
+
+class UserPreferencesResponse(BaseModel):
+    """
+    Authenticated user's persisted preferences (explicitly separated from AI consent).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    timezone: str = "UTC"
+    updated_at: Optional[datetime] = None
+
+
+class UserTimezoneUpdateRequest(BaseModel):
+    """
+    Strictly validated IANA timezone update payload.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    timezone: str = Field(..., min_length=1, max_length=64)
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_iana_timezone(cls, value: str) -> str:
+        if not isinstance(value, str):
+            raise ValueError("timezone must be a valid IANA timezone string.")
+        cleaned = value.strip()
+        if not cleaned or not is_valid_timezone(cleaned):
+            raise ValueError(f"Unsupported or invalid IANA timezone '{cleaned}'.")
+        try:
+            return normalize_timezone_name(cleaned)
+        except DomainValidationError as exc:
+            raise ValueError(str(exc)) from exc
+
+
+class AIActionDecisionRequest(BaseModel):
+    """
+    Optional request body for POST /api/v1/ai/actions/{action_id}/confirm and /cancel.
+    Strictly forbids arbitrary payload overrides or extra fields.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class AIActionConfirmResponse(BaseModel):
+    """Response returned when a pending AI write confirmation executes atomically."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action_id: str
+    action_type: Literal[
+        "create_task",
+        "complete_task",
+        "create_calendar_event",
+        "update_calendar_event",
+        "delete_calendar_event",
+    ]
+    status: Literal["executed"]
+    confirmed_at: datetime
+    executed_entity_client_id: str
+    task: Optional[TaskResponse] = None
+    calendar_event: Optional[CalendarEventResponse] = None
+
+
+class AIActionCancelResponse(BaseModel):
+    """Response returned when a pending AI write confirmation is cancelled."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action_id: str
+    action_type: Literal[
+        "create_task",
+        "complete_task",
+        "create_calendar_event",
+        "update_calendar_event",
+        "delete_calendar_event",
+    ]
+    status: Literal["cancelled"]

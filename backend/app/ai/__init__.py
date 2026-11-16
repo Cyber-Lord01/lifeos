@@ -1,55 +1,135 @@
-from app.ai.errors import (
-    AIDisabledError,
-    AIError,
-    InvalidAIRequestError,
-    InvalidProviderError,
-    ModelNotAllowedError,
-    PrivacyPolicyBlockedError,
-    ProviderAuthError,
-    ProviderNotConfiguredError,
-    ProviderNotImplementedError,
-    ProviderTimeoutError,
-    ProviderUnavailableError,
-    RateLimitError,
-    sanitize_error_message,
-)
-from app.ai.instructions import (
-    LIFEOS_SYSTEM_INSTRUCTION,
-    build_chat_messages,
-    build_system_instruction,
-    serialize_tool_call,
-    serialize_tool_choice,
-    serialize_tool_definition,
-    serialize_tool_result,
-)
-from app.ai.orchestrator import AIOrchestrator
-from app.ai.privacy import PrivacyEngine, assess_free_text, safe_ai_log_fields
-from app.ai.providers.base import BaseLLMProvider, MockProvider
-from app.ai.registry import ProviderRegistry
-from app.ai.types import (
-    AIMessage,
-    AIStreamChunk,
-    AIToolCall,
-    AIToolChoice,
-    AIToolDefinition,
-    AIToolResult,
-    AIUsage,
-    ClassificationCertainty,
-    ContextItem,
-    ContextSource,
-    FreeTextPrivacyAssessment,
-    ModelCapabilities,
-    NormalizedAIRequest,
-    NormalizedAIResponse,
-    PrivacyLevel,
-    ProviderCapabilities,
-    ProviderPrivacyProfile,
-    UserPrivacyPermissions,
-    validate_conversation_messages,
-)
+"""LifeOS AI privacy, provenance, provider, and orchestration package (lazy public exports)."""
+
+from importlib import import_module
+from typing import TYPE_CHECKING, Any, Dict, Tuple
+
+if TYPE_CHECKING:
+    from app.ai.errors import (
+        AIActionConflictError,
+        AIActionExpiredError,
+        AIActionNotFoundError,
+        AIDisabledError,
+        AIError,
+        InvalidAIRequestError,
+        InvalidProviderError,
+        ModelNotAllowedError,
+        PrivacyPolicyBlockedError,
+        ProviderAuthError,
+        ProviderNotConfiguredError,
+        ProviderNotImplementedError,
+        ProviderTimeoutError,
+        ProviderUnavailableError,
+        RateLimitError,
+        sanitize_error_message,
+    )
+    from app.ai.instructions import (
+        LIFEOS_SYSTEM_INSTRUCTION,
+        build_chat_messages,
+        build_system_instruction,
+        serialize_tool_call,
+        serialize_tool_choice,
+        serialize_tool_definition,
+        serialize_tool_result,
+    )
+    from app.ai.orchestrator import AIOrchestrator
+    from app.ai.privacy import PrivacyEngine, assess_free_text, safe_ai_log_fields
+    from app.ai.provenance import (
+        TRUSTED_DOMAIN_TOOL_SOURCES,
+        ToolMessageProvenance,
+        mint_trusted_tool_message,
+        mint_trusted_tool_result,
+        verify_tool_message_provenance,
+    )
+    from app.ai.providers.base import BaseLLMProvider, MockProvider
+    from app.ai.registry import ProviderRegistry
+    from app.ai.types import (
+        AIMessage,
+        AIStreamChunk,
+        AIToolCall,
+        AIToolChoice,
+        AIToolDefinition,
+        AIToolResult,
+        AIUsage,
+        ClassificationCertainty,
+        ContextItem,
+        ContextSource,
+        FreeTextPrivacyAssessment,
+        ModelCapabilities,
+        NormalizedAIRequest,
+        NormalizedAIResponse,
+        PrivacyLevel,
+        ProviderCapabilities,
+        ProviderPrivacyProfile,
+        RuntimePrivacyRestrictions,
+        UserPrivacyPermissions,
+        intersect_privacy_permissions,
+        validate_conversation_messages,
+    )
+
+_EXPORT_MAP: Dict[str, Tuple[str, str]] = {
+    "AIActionConflictError": ("app.ai.errors", "AIActionConflictError"),
+    "AIActionExpiredError": ("app.ai.errors", "AIActionExpiredError"),
+    "AIActionNotFoundError": ("app.ai.errors", "AIActionNotFoundError"),
+    "AIDisabledError": ("app.ai.errors", "AIDisabledError"),
+    "AIError": ("app.ai.errors", "AIError"),
+    "InvalidAIRequestError": ("app.ai.errors", "InvalidAIRequestError"),
+    "InvalidProviderError": ("app.ai.errors", "InvalidProviderError"),
+    "ModelNotAllowedError": ("app.ai.errors", "ModelNotAllowedError"),
+    "PrivacyPolicyBlockedError": ("app.ai.errors", "PrivacyPolicyBlockedError"),
+    "ProviderAuthError": ("app.ai.errors", "ProviderAuthError"),
+    "ProviderNotConfiguredError": ("app.ai.errors", "ProviderNotConfiguredError"),
+    "ProviderNotImplementedError": ("app.ai.errors", "ProviderNotImplementedError"),
+    "ProviderTimeoutError": ("app.ai.errors", "ProviderTimeoutError"),
+    "ProviderUnavailableError": ("app.ai.errors", "ProviderUnavailableError"),
+    "RateLimitError": ("app.ai.errors", "RateLimitError"),
+    "sanitize_error_message": ("app.ai.errors", "sanitize_error_message"),
+    "LIFEOS_SYSTEM_INSTRUCTION": ("app.ai.instructions", "LIFEOS_SYSTEM_INSTRUCTION"),
+    "build_chat_messages": ("app.ai.instructions", "build_chat_messages"),
+    "build_system_instruction": ("app.ai.instructions", "build_system_instruction"),
+    "serialize_tool_call": ("app.ai.instructions", "serialize_tool_call"),
+    "serialize_tool_choice": ("app.ai.instructions", "serialize_tool_choice"),
+    "serialize_tool_definition": ("app.ai.instructions", "serialize_tool_definition"),
+    "serialize_tool_result": ("app.ai.instructions", "serialize_tool_result"),
+    "AIOrchestrator": ("app.ai.orchestrator", "AIOrchestrator"),
+    "PrivacyEngine": ("app.ai.privacy", "PrivacyEngine"),
+    "assess_free_text": ("app.ai.privacy", "assess_free_text"),
+    "safe_ai_log_fields": ("app.ai.privacy", "safe_ai_log_fields"),
+    "TRUSTED_DOMAIN_TOOL_SOURCES": ("app.ai.provenance", "TRUSTED_DOMAIN_TOOL_SOURCES"),
+    "ToolMessageProvenance": ("app.ai.provenance", "ToolMessageProvenance"),
+    "mint_trusted_tool_message": ("app.ai.provenance", "mint_trusted_tool_message"),
+    "mint_trusted_tool_result": ("app.ai.provenance", "mint_trusted_tool_result"),
+    "verify_tool_message_provenance": ("app.ai.provenance", "verify_tool_message_provenance"),
+    "BaseLLMProvider": ("app.ai.providers.base", "BaseLLMProvider"),
+    "MockProvider": ("app.ai.providers.base", "MockProvider"),
+    "ProviderRegistry": ("app.ai.registry", "ProviderRegistry"),
+    "AIMessage": ("app.ai.types", "AIMessage"),
+    "AIStreamChunk": ("app.ai.types", "AIStreamChunk"),
+    "AIToolCall": ("app.ai.types", "AIToolCall"),
+    "AIToolChoice": ("app.ai.types", "AIToolChoice"),
+    "AIToolDefinition": ("app.ai.types", "AIToolDefinition"),
+    "AIToolResult": ("app.ai.types", "AIToolResult"),
+    "AIUsage": ("app.ai.types", "AIUsage"),
+    "ClassificationCertainty": ("app.ai.types", "ClassificationCertainty"),
+    "ContextItem": ("app.ai.types", "ContextItem"),
+    "ContextSource": ("app.ai.types", "ContextSource"),
+    "FreeTextPrivacyAssessment": ("app.ai.types", "FreeTextPrivacyAssessment"),
+    "ModelCapabilities": ("app.ai.types", "ModelCapabilities"),
+    "NormalizedAIRequest": ("app.ai.types", "NormalizedAIRequest"),
+    "NormalizedAIResponse": ("app.ai.types", "NormalizedAIResponse"),
+    "PrivacyLevel": ("app.ai.types", "PrivacyLevel"),
+    "ProviderCapabilities": ("app.ai.types", "ProviderCapabilities"),
+    "ProviderPrivacyProfile": ("app.ai.types", "ProviderPrivacyProfile"),
+    "RuntimePrivacyRestrictions": ("app.ai.types", "RuntimePrivacyRestrictions"),
+    "UserPrivacyPermissions": ("app.ai.types", "UserPrivacyPermissions"),
+    "intersect_privacy_permissions": ("app.ai.types", "intersect_privacy_permissions"),
+    "validate_conversation_messages": ("app.ai.types", "validate_conversation_messages"),
+}
 
 __all__ = [
     "AIError",
+    "AIActionConflictError",
+    "AIActionExpiredError",
+    "AIActionNotFoundError",
     "AIDisabledError",
     "InvalidAIRequestError",
     "InvalidProviderError",
@@ -71,6 +151,11 @@ __all__ = [
     "serialize_tool_result",
     "AIOrchestrator",
     "PrivacyEngine",
+    "TRUSTED_DOMAIN_TOOL_SOURCES",
+    "ToolMessageProvenance",
+    "mint_trusted_tool_message",
+    "mint_trusted_tool_result",
+    "verify_tool_message_provenance",
     "assess_free_text",
     "safe_ai_log_fields",
     "BaseLLMProvider",
@@ -93,6 +178,22 @@ __all__ = [
     "PrivacyLevel",
     "ProviderCapabilities",
     "ProviderPrivacyProfile",
+    "RuntimePrivacyRestrictions",
     "UserPrivacyPermissions",
+    "intersect_privacy_permissions",
     "validate_conversation_messages",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    spec = _EXPORT_MAP.get(name)
+    if spec is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attr_name = spec
+    value = getattr(import_module(module_name), attr_name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

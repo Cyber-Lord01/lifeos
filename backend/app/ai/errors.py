@@ -157,3 +157,21 @@ class ProviderUnavailableError(AIError):
     error_code = "provider_unavailable"
     http_status = 503
     retryable = True
+
+
+class AIActionNotFoundError(AIError):
+    error_code = "action_not_found"
+    http_status = 404
+    retryable = False
+
+
+class AIActionConflictError(AIError):
+    error_code = "action_conflict"
+    http_status = 409
+    retryable = False
+
+
+class AIActionExpiredError(AIError):
+    error_code = "action_expired"
+    http_status = 410
+    retryable = False
