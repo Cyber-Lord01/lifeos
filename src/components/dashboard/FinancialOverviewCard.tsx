@@ -215,7 +215,7 @@ export const FinancialOverviewCard: React.FC = () => {
 const styles = StyleSheet.create({
   card: {
     padding: 20,
-    marginBottom: Spacing.sm,
+    marginBottom: 20,
   },
   headerRow: {
     flexDirection: 'row',
@@ -305,7 +305,8 @@ const styles = StyleSheet.create({
     gap: 12,
     backgroundColor: Colors.surfaceContainerLow,
     borderRadius: 12,
-    padding: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 21,
   },
   billLeftRow: {
     flexDirection: 'row',
@@ -382,9 +383,11 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 360,
+    minHeight: 280,
+    justifyContent: 'space-between',
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
-    padding: 20,
+    padding: 24,
     borderWidth: 1,
     borderColor: Colors.border,
     shadowColor: '#20242C',
@@ -397,7 +400,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginBottom: 12,
+    marginBottom: 18,
   },
   modalTitle: {
     fontFamily: Fonts.semiBold,
@@ -407,10 +410,10 @@ const styles = StyleSheet.create({
   },
   modalDescription: {
     fontFamily: Fonts.regular,
-    fontSize: 13.5,
-    lineHeight: 20,
+    fontSize: 14,
+    lineHeight: 22,
     color: Colors.onSurfaceVariant,
-    marginBottom: 20,
+    marginBottom: 28,
   },
   boldText: {
     fontFamily: Fonts.bold,

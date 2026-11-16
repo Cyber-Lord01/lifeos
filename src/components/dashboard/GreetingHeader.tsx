@@ -67,14 +67,14 @@ export const GreetingHeader: React.FC = () => {
 
 const styles = StyleSheet.create({
   section: {
-    marginBottom: Spacing.lg,
+    marginBottom: 24,
     paddingTop: 2,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 6,
+    marginBottom: 8,
   },
   dateText: {
     fontFamily: Fonts.medium,

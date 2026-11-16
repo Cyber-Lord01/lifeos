@@ -319,11 +319,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: Spacing.bottomDockOffset + 64,
+    paddingBottom: Spacing.bottomDockOffset + 76,
   },
   agendaSection: {
     paddingHorizontal: 20,
-    marginTop: 24,
+    marginTop: 28,
   },
   agendaHeaderRow: {
     flexDirection: 'row',
@@ -382,7 +382,7 @@ const styles = StyleSheet.create({
     color: Colors.primary,
   },
   timelineStack: {
-    gap: 16,
+    gap: 18,
   },
   emptyAgendaCard: {
     backgroundColor: '#FFFFFF',

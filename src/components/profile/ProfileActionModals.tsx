@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,25 +6,39 @@ import {
   Pressable,
   TextInput,
   ScrollView,
+  ActivityIndicator,
   StyleSheet,
 } from 'react-native';
 import {
   X,
   Check,
+  CheckCircle2,
+  Clock,
   AlertTriangle,
   Shield,
   Sparkles,
   CloudDownload,
   LogOut,
   Trash2,
+  Compass,
 } from 'lucide-react-native';
 import { Colors, Fonts, BorderRadius } from '../../constants/theme';
 import {
   UserProfile,
   LifeDomain,
   CompanionInsightFrequency,
-  LocalAiPrivacyMode,
+  AIPermissionField,
+  AIPermissions,
+  AIPermissionsUpdate,
+  UserAIPreferences,
 } from '../../types';
+import {
+  DEFAULT_AI_PERMISSIONS,
+  DEFAULT_AI_PREFERENCES,
+  formatAiSettingsError,
+  getDeviceIanaTimezone,
+  isValidIanaTimezone,
+} from '../../services/assistantService';
 import { ProfileModalType } from './ProfileSettingsSections';
 
 interface ProfileActionModalsProps {
@@ -39,9 +53,26 @@ interface ProfileActionModalsProps {
   onToggleConnectedAccount: (integrationId: string) => void;
   onClearCompanionHistory: () => void;
   onResetProfileAndPreferences: () => void;
+  /**
+   * Ordinary sign out for authenticated sessions (non-destructive).
+   * When omitted (guest/local-only mode), Sign Out falls back to the local reset.
+   */
+  onSignOut?: () => void;
+  onReplayOnboarding?: () => void;
   onExportLifeDataJson: () => string;
   onOpenCopilot: () => void;
   onFeedbackBanner: (message: string) => void;
+  isAuthenticated?: boolean;
+  aiPermissions?: AIPermissions;
+  aiPreferences?: UserAIPreferences;
+  isAiSettingsLoading?: boolean;
+  isAiPermissionsSaving?: boolean;
+  isAiPreferencesSaving?: boolean;
+  aiSettingsError?: string | null;
+  onUpdateAiPermissions?: (updates: AIPermissionsUpdate) => Promise<AIPermissions>;
+  onUpdateAiPreferences?: (timezone: string) => Promise<UserAIPreferences>;
+  onReloadAiSettings?: () => Promise<void>;
+  onClearAiSettingsError?: () => void;
 }
 
 const WAKE_TIME_OPTIONS = ['6:30 AM', '7:00 AM', '7:30 AM', '8:00 AM', '8:30 AM'];
@@ -72,6 +103,63 @@ const INSIGHT_FREQUENCY_OPTIONS: {
   {
     value: 'Paused',
     description: 'No automatic banners; assistant responds only when asked.',
+  },
+];
+
+const AI_PERMISSION_CONTROLS: {
+  field: AIPermissionField;
+  kind: 'read' | 'write';
+  title: string;
+  description: string;
+}[] = [
+  {
+    field: 'allow_tasks_context',
+    kind: 'read',
+    title: 'Task-Context Access',
+    description:
+      'Allows backend AI tools to read your tasks, priorities, due dates, and completion status.',
+  },
+  {
+    field: 'allow_calendar_context',
+    kind: 'read',
+    title: 'Calendar-Context Access',
+    description:
+      'Allows backend AI tools to read your calendar events, meeting times, and schedule availability.',
+  },
+  {
+    field: 'allow_finance_context',
+    kind: 'read',
+    title: 'Finance-Context Access',
+    description:
+      'Controls whether AI tools may access financial summaries, budgets, bills, and transactions.',
+  },
+  {
+    field: 'allow_personal_context',
+    kind: 'read',
+    title: 'Personal-Context Access',
+    description:
+      'Controls whether AI tools may access personal routines, profile preferences, and general context.',
+  },
+  {
+    field: 'allow_private_notes',
+    kind: 'read',
+    title: 'Private-Notes Access',
+    description:
+      'Controls whether AI tools may access private notes and detailed descriptions on your records.',
+  },
+  {
+    field: 'allow_tasks_write',
+    kind: 'write',
+    title: 'AI Task Proposals (Create & Complete)',
+    description:
+      'Allows Copilot to propose creating a Task or marking an existing Task completed (also requires Task-Context Access for completion). Every action still requires your explicit confirmation.',
+  },
+  {
+    field: 'allow_calendar_write',
+    kind: 'write',
+    title: 'AI Calendar Proposals (Create, Update & Delete)',
+    description:
+      'Allows Copilot to propose creating new Calendar events or updating and deleting existing ones (updating and deleting require Calendar-Context Access). Every action still requires your explicit confirmation.',
   },
 ];
 
@@ -110,9 +198,22 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
   onToggleConnectedAccount,
   onClearCompanionHistory,
   onResetProfileAndPreferences,
+  onSignOut,
+  onReplayOnboarding,
   onExportLifeDataJson,
   onOpenCopilot,
   onFeedbackBanner,
+  isAuthenticated = false,
+  aiPermissions = DEFAULT_AI_PERMISSIONS,
+  aiPreferences = DEFAULT_AI_PREFERENCES,
+  isAiSettingsLoading = false,
+  isAiPermissionsSaving = false,
+  isAiPreferencesSaving = false,
+  aiSettingsError = null,
+  onUpdateAiPermissions,
+  onUpdateAiPreferences,
+  onReloadAiSettings,
+  onClearAiSettingsError,
 }) => {
   const [nameInput, setNameInput] = useState(user.name);
   const [emailInput, setEmailInput] = useState(user.email);
@@ -129,7 +230,20 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
   );
   const [showJsonPreview, setShowJsonPreview] = useState(false);
 
+  // AI Data, Permissions & Timezone Preferences state
+  const [savingPermissionField, setSavingPermissionField] =
+    useState<AIPermissionField | null>(null);
+  const [aiPrivacyLocalError, setAiPrivacyLocalError] = useState<string | null>(null);
+  const [aiPrivacyLocalSuccess, setAiPrivacyLocalSuccess] = useState<string | null>(null);
+  const [timezoneInput, setTimezoneInput] = useState(aiPreferences.timezone || 'UTC');
+  const prevActiveModalRef = useRef<ProfileModalType | null>(null);
+
   useEffect(() => {
+    const justOpenedAiModal =
+      activeModal === 'local_ai_privacy' &&
+      prevActiveModalRef.current !== 'local_ai_privacy';
+    prevActiveModalRef.current = activeModal;
+
     if (activeModal === 'edit_profile') {
       setNameInput(user.name);
       setEmailInput(user.email);
@@ -137,16 +251,107 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
       setMindScoreInput(user.mindScoreLabel);
       setValidationError(null);
     }
+    if (justOpenedAiModal) {
+      setAiPrivacyLocalError(null);
+      setAiPrivacyLocalSuccess(null);
+      setSavingPermissionField(null);
+      setTimezoneInput(aiPreferences.timezone || 'UTC');
+      onClearAiSettingsError?.();
+      if (isAuthenticated && onReloadAiSettings) {
+        void onReloadAiSettings();
+      }
+    }
     setConfirmClearChat(false);
     setConfirmResetAll(false);
     setConfirmSignOut(false);
     setPendingDisconnectId(null);
     setShowJsonPreview(false);
-  }, [activeModal, user]);
+  }, [activeModal, user, isAuthenticated]);
+
+  useEffect(() => {
+    if (activeModal === 'local_ai_privacy') {
+      setTimezoneInput(aiPreferences.timezone || 'UTC');
+    }
+  }, [activeModal, aiPreferences.timezone]);
 
   if (!activeModal) return null;
 
   const firstName = user.name.split(' ')[0] || 'Alex';
+  const deviceTimezone = getDeviceIanaTimezone();
+  const savedTimezone = aiPreferences.timezone || 'UTC';
+  const displayedAiError = aiPrivacyLocalError || aiSettingsError;
+
+  const handleToggleAiPermission = async (
+    field: AIPermissionField,
+    nextValue: boolean
+  ) => {
+    if (
+      !isAuthenticated ||
+      !onUpdateAiPermissions ||
+      isAiSettingsLoading ||
+      isAiPermissionsSaving
+    ) {
+      return;
+    }
+
+    setAiPrivacyLocalError(null);
+    setAiPrivacyLocalSuccess(null);
+    onClearAiSettingsError?.();
+    setSavingPermissionField(field);
+
+    try {
+      const updated = await onUpdateAiPermissions({ [field]: nextValue });
+      const meta = AI_PERMISSION_CONTROLS.find((item) => item.field === field);
+      const label = meta ? meta.title : field;
+      const msg = `${label} ${updated[field] ? 'enabled' : 'disabled'}.`;
+      setAiPrivacyLocalSuccess(msg);
+      onFeedbackBanner(msg);
+    } catch (err) {
+      setAiPrivacyLocalError(
+        formatAiSettingsError(err, 'Unable to update AI permission right now.')
+      );
+    } finally {
+      setSavingPermissionField(null);
+    }
+  };
+
+  const handleSaveTimezone = async (targetTimezone: string) => {
+    if (
+      !isAuthenticated ||
+      !onUpdateAiPreferences ||
+      isAiSettingsLoading ||
+      isAiPreferencesSaving
+    ) {
+      return;
+    }
+
+    const cleaned = targetTimezone.trim();
+    setAiPrivacyLocalError(null);
+    setAiPrivacyLocalSuccess(null);
+    onClearAiSettingsError?.();
+
+    if (!isValidIanaTimezone(cleaned)) {
+      setAiPrivacyLocalError(
+        'Unsupported or invalid IANA timezone. Use a canonical name such as UTC, America/New_York, or Europe/London.'
+      );
+      return;
+    }
+
+    try {
+      const updated = await onUpdateAiPreferences(cleaned);
+      setTimezoneInput(updated.timezone);
+      const msg = `AI timezone preference saved: ${updated.timezone}`;
+      setAiPrivacyLocalSuccess(msg);
+      onFeedbackBanner(msg);
+    } catch (err) {
+      setAiPrivacyLocalError(
+        formatAiSettingsError(
+          err,
+          'Unable to save AI timezone preference right now.'
+        )
+      );
+    }
+  };
 
   const handleSaveProfile = () => {
     const trimmedName = nameInput.trim();
@@ -662,67 +867,269 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
       case 'local_ai_privacy':
         return (
           <View style={styles.sheetBody}>
+            {/* Honest External AI & Backend Consent Disclosure */}
             <View style={styles.honestyCallout}>
               <Shield size={16} color={Colors.primary} />
               <Text style={styles.honestyCalloutText}>
-                Privacy Transparency: LifeOS runs deterministically on your
-                device. Profile preferences are stored locally in AsyncStorage;
-                no personal tasks, calendar events, or financial records are
-                transmitted to external AI servers.
+                How LifeOS AI Processes Data: LifeOS AI Companion uses our
+                configured external AI provider, currently Groq, to respond to
+                your prompts. Server-verified backend permissions control which
+                personal domains AI tools can read when answering you. Enabled
+                information may be processed by Groq during a request. You can
+                revoke any permission below at any time to stop future AI
+                access—disabling a permission stops future access on LifeOS,
+                though it does not delete information already processed by an
+                external provider.
               </Text>
             </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>LOCAL AI CONTEXT MODE</Text>
-              <View style={styles.listStack}>
-                {(
-                  [
-                    {
-                      mode: 'On-device processing prioritised',
-                      desc: 'Retains local session context across Tasks, Calendar & Finance.',
-                    },
-                    {
-                      mode: 'Strict ephemeral context',
-                      desc: 'Minimizes retained conversation context between assistant queries.',
-                    },
-                  ] as { mode: LocalAiPrivacyMode; desc: string }[]
-                ).map((item) => {
-                  const selected = user.localAiPrivacyMode === item.mode;
-                  return (
-                    <Pressable
-                      key={item.mode}
-                      onPress={() => {
-                        onUpdateProfile({ localAiPrivacyMode: item.mode });
-                        onFeedbackBanner(`AI privacy mode: ${item.mode}`);
-                      }}
-                      style={[
-                        styles.optionCard,
-                        selected && styles.optionCardSelected,
-                      ]}
-                    >
+            {displayedAiError ? (
+              <View style={styles.errorBanner} accessibilityLiveRegion="polite">
+                <AlertTriangle size={15} color={Colors.error} />
+                <Text style={styles.errorBannerText}>{displayedAiError}</Text>
+              </View>
+            ) : null}
+
+            {aiPrivacyLocalSuccess ? (
+              <View style={styles.successBanner} accessibilityLiveRegion="polite">
+                <CheckCircle2 size={15} color={Colors.primary} />
+                <Text style={styles.successBannerText}>
+                  {aiPrivacyLocalSuccess}
+                </Text>
+              </View>
+            ) : null}
+
+            {!isAuthenticated ? (
+              <View style={styles.honestyCallout}>
+                <AlertTriangle size={16} color={Colors.secondary} />
+                <Text style={styles.honestyCalloutText}>
+                  Sign in to view and manage your backend AI domain permissions
+                  and timezone preference.
+                </Text>
+              </View>
+            ) : (
+              <>
+                <View style={styles.fieldGroup}>
+                  <View style={styles.sectionHeaderRow}>
+                    <Text style={styles.fieldLabel}>AI CONTEXT PERMISSIONS</Text>
+                    {isAiSettingsLoading ? (
+                      <View style={styles.statusInlineRow}>
+                        <ActivityIndicator size="small" color={Colors.primary} />
+                        <Text style={styles.statusInlineText}>Loading...</Text>
+                      </View>
+                    ) : isAiPermissionsSaving ? (
+                      <View style={styles.statusInlineRow}>
+                        <ActivityIndicator size="small" color={Colors.primary} />
+                        <Text style={styles.statusInlineText}>Saving...</Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <View style={styles.listStack}>
+                    {/* Baseline General Conversation Disclosure */}
+                    <View style={styles.permissionCard}>
                       <View style={styles.optionTextCol}>
-                        <Text style={styles.optionTitle}>{item.mode}</Text>
-                        <Text style={styles.optionSubtitle}>{item.desc}</Text>
+                        <Text style={styles.optionTitle}>
+                          General AI Conversation
+                        </Text>
+                        <Text style={styles.optionSubtitle}>
+                          Always available when signed in for general questions
+                          and planning without accessing private personal
+                          records.
+                        </Text>
                       </View>
                       <View
                         style={[
-                          styles.checkCircle,
-                          selected && styles.checkCircleActive,
+                          styles.statusBadgeBtn,
+                          styles.statusBadgeConnected,
                         ]}
                       >
-                        {selected && (
-                          <Check
-                            size={14}
-                            color={Colors.onPrimary}
-                            strokeWidth={2.5}
-                          />
-                        )}
+                        <Text
+                          style={[
+                            styles.statusBadgeBtnText,
+                            styles.statusTextConnected,
+                          ]}
+                        >
+                          Included
+                        </Text>
                       </View>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+                    </View>
+
+                    {/* 5 Read-Only Backend AI Context Permission Controls */}
+                    {[
+                      {
+                        sectionLabel: null as string | null,
+                        controls: AI_PERMISSION_CONTROLS.filter(
+                          (ctrl) => ctrl.kind === 'read'
+                        ),
+                      },
+                      {
+                        sectionLabel: 'AI ACTION PERMISSIONS',
+                        controls: AI_PERMISSION_CONTROLS.filter(
+                          (ctrl) => ctrl.kind === 'write'
+                        ),
+                      },
+                    ].map((group, groupIndex) => (
+                      <React.Fragment key={group.sectionLabel || `group-${groupIndex}`}>
+                        {group.sectionLabel ? (
+                          <Text style={[styles.fieldLabel, { marginTop: 12 }]}>
+                            {group.sectionLabel}
+                          </Text>
+                        ) : null}
+                        {group.controls.map((ctrl) => {
+                          const isEnabled = Boolean(aiPermissions[ctrl.field]);
+                          const isFieldSaving =
+                            isAiPermissionsSaving &&
+                            savingPermissionField === ctrl.field;
+                          const isDisabled =
+                            isAiSettingsLoading || isAiPermissionsSaving;
+
+                          return (
+                            <View
+                              key={ctrl.field}
+                              style={[
+                                styles.permissionCard,
+                                isEnabled && styles.permissionCardEnabled,
+                              ]}
+                            >
+                              <View style={styles.optionTextCol}>
+                                <Text style={styles.optionTitle}>{ctrl.title}</Text>
+                                <Text style={styles.optionSubtitle}>
+                                  {ctrl.description}
+                                </Text>
+                                <Text style={styles.permissionStatusText}>
+                                  {isFieldSaving
+                                    ? 'Saving change...'
+                                    : isEnabled
+                                    ? ctrl.kind === 'write'
+                                      ? 'Allowed with explicit confirmation'
+                                      : 'Allowed for backend AI tools'
+                                    : 'Blocked (fail-closed)'}
+                                </Text>
+                              </View>
+
+                              <Pressable
+                                onPress={() =>
+                                  void handleToggleAiPermission(
+                                    ctrl.field,
+                                    !isEnabled
+                                  )
+                                }
+                                disabled={isDisabled}
+                                style={[
+                                  styles.modalSwitchTrack,
+                                  isEnabled
+                                    ? styles.modalSwitchTrackActive
+                                    : styles.modalSwitchTrackInactive,
+                                  isDisabled && styles.disabledControl,
+                                ]}
+                                accessibilityRole="switch"
+                                accessibilityState={{
+                                  checked: isEnabled,
+                                  disabled: isDisabled,
+                                }}
+                                accessibilityLabel={ctrl.title}
+                                hitSlop={8}
+                              >
+                                <View
+                                  style={[
+                                    styles.modalSwitchThumb,
+                                    isEnabled
+                                      ? styles.modalSwitchThumbActive
+                                      : styles.modalSwitchThumbInactive,
+                                  ]}
+                                />
+                              </Pressable>
+                            </View>
+                          );
+                        })}
+                      </React.Fragment>
+                    ))}
+                  </View>
+                </View>
+
+                {/* Explicit IANA Timezone Preference */}
+                <View style={styles.fieldGroup}>
+                  <View style={styles.sectionHeaderRow}>
+                    <Text style={styles.fieldLabel}>AI TIMEZONE PREFERENCE</Text>
+                    {isAiPreferencesSaving ? (
+                      <View style={styles.statusInlineRow}>
+                        <ActivityIndicator size="small" color={Colors.primary} />
+                        <Text style={styles.statusInlineText}>Saving...</Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <View style={styles.timezoneCard}>
+                    <View style={styles.timezoneSummaryRow}>
+                      <Clock size={16} color={Colors.primary} />
+                      <View style={styles.optionTextCol}>
+                        <Text style={styles.optionTitle}>
+                          Saved Timezone: {savedTimezone}
+                        </Text>
+                        <Text style={styles.optionSubtitle}>
+                          Used by backend Task and Calendar tools to interpret
+                          &ldquo;today&rdquo;, &ldquo;tomorrow&rdquo;, and local
+                          event times.
+                        </Text>
+                      </View>
+                    </View>
+
+                    {deviceTimezone ? (
+                      <Pressable
+                        onPress={() => void handleSaveTimezone(deviceTimezone)}
+                        disabled={isAiSettingsLoading || isAiPreferencesSaving}
+                        style={[
+                          styles.exportActionBtn,
+                          (isAiSettingsLoading || isAiPreferencesSaving) &&
+                            styles.disabledControl,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Use device timezone ${deviceTimezone}`}
+                      >
+                        <Text style={styles.exportActionBtnText}>
+                          Use device timezone ({deviceTimezone})
+                        </Text>
+                      </Pressable>
+                    ) : (
+                      <Text style={styles.optionSubtitle}>
+                        Device timezone unavailable in this runtime. Enter a
+                        valid IANA timezone below.
+                      </Text>
+                    )}
+
+                    <View style={styles.timezoneInputRow}>
+                      <TextInput
+                        value={timezoneInput}
+                        onChangeText={(text) => {
+                          setTimezoneInput(text);
+                          if (aiPrivacyLocalError) setAiPrivacyLocalError(null);
+                        }}
+                        placeholder="e.g., UTC or America/New_York"
+                        placeholderTextColor={Colors.outline}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        style={[styles.textInput, styles.timezoneTextInput]}
+                        accessibilityLabel="IANA Timezone Input"
+                      />
+                      <Pressable
+                        onPress={() => void handleSaveTimezone(timezoneInput)}
+                        disabled={isAiSettingsLoading || isAiPreferencesSaving}
+                        style={[
+                          styles.timezoneSaveBtn,
+                          (isAiSettingsLoading || isAiPreferencesSaving) &&
+                            styles.disabledControl,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel="Save Timezone"
+                      >
+                        <Text style={styles.primaryButtonText}>Save</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                </View>
+              </>
+            )}
 
             {/* Confirmation-gated Clear Companion History */}
             <View style={styles.dangerZoneCard}>
@@ -886,6 +1293,37 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
               </Text>
             </Pressable>
 
+            {onReplayOnboarding && (
+              <>
+                <View style={[styles.optionCard, { marginTop: 12 }]}>
+                  <View style={styles.optionTextCol}>
+                    <Text style={styles.optionTitle}>
+                      Product Tour & Onboarding
+                    </Text>
+                    <Text style={styles.optionSubtitle}>
+                      Revisit the 5 guided screens introducing tasks, calendar,
+                      financial overview, and the AI Copilot.
+                    </Text>
+                  </View>
+                </View>
+
+                <Pressable
+                  onPress={() => {
+                    onClose();
+                    onReplayOnboarding();
+                  }}
+                  style={styles.exportActionBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Replay Onboarding Tour"
+                >
+                  <Compass size={17} color={Colors.primary} />
+                  <Text style={styles.exportActionBtnText}>
+                    Replay Onboarding Tour
+                  </Text>
+                </Pressable>
+              </>
+            )}
+
             <View style={styles.honestyCallout}>
               <Shield size={16} color={Colors.primary} />
               <Text style={styles.honestyCalloutText}>
@@ -905,18 +1343,18 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
         return (
           <View style={styles.sheetBody}>
             <View style={styles.honestyCallout}>
-              <AlertTriangle size={16} color={Colors.error} />
+              <AlertTriangle size={16} color={onSignOut ? Colors.primary : Colors.error} />
               <Text style={styles.honestyCalloutText}>
-                Local Session Notice: LifeOS is currently running in local-first
-                mode without a remote authentication server. Signing out resets
-                your current local session and preferences back to their default
-                state.
+                {onSignOut
+                  ? 'You are about to sign out of your LifeOS account. Your locally stored workspace data remains saved on this device and will be restored when you sign back in.'
+                  : 'Local Session Notice: Signing out resets your temporary local session and preferences back to their default state.'}
               </Text>
             </View>
 
             <Text style={styles.sheetDescription}>
-              Are you sure you want to sign out of {firstName}&apos;s LifeOS
-              and reset local session preferences?
+              {onSignOut
+                ? `Are you sure you want to sign out of ${firstName}'s LifeOS?`
+                : `Are you sure you want to sign out of ${firstName}'s LifeOS and reset local session preferences?`}
             </Text>
 
             {!confirmSignOut ? (
@@ -944,17 +1382,23 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
                 </Pressable>
                 <Pressable
                   onPress={() => {
-                    onResetProfileAndPreferences();
+                    if (onSignOut) {
+                      onSignOut();
+                    } else {
+                      onResetProfileAndPreferences();
+                    }
                     setConfirmSignOut(false);
                     onFeedbackBanner(
-                      `Signed out · Local session reset to default`
+                      onSignOut
+                        ? 'Signed out · Your data stays saved on this device'
+                        : 'Signed out · Local session reset to default'
                     );
                     onClose();
                   }}
                   style={styles.dangerSolidButton}
                 >
                   <Text style={styles.dangerSolidButtonText}>
-                    Confirm Sign Out & Reset
+                    {onSignOut ? 'Confirm Sign Out' : 'Confirm Sign Out & Reset'}
                   </Text>
                 </Pressable>
               </View>
@@ -971,7 +1415,7 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
     morning_briefing: 'Morning Audio & Card Briefing',
     companion_insights: 'Companion Proactive Insights',
     connected_accounts: 'Connected Accounts',
-    local_ai_privacy: 'Local AI Data & Privacy',
+    local_ai_privacy: 'AI Data & Privacy',
     export_backup: 'Export Life Data & Backups',
     help_support: 'Help & Concierge Support',
     sign_out: `Sign Out of ${firstName}'s LifeOS`,
@@ -1003,6 +1447,7 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
 
           <ScrollView
             showsVerticalScrollIndicator={false}
+            style={styles.sheetScrollView}
             contentContainerStyle={styles.sheetScroll}
           >
             {renderModalContent()}
@@ -1026,16 +1471,17 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceContainerLowest,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 28,
-    maxHeight: '86%',
+    paddingHorizontal: 24,
+    paddingTop: 24,
+    paddingBottom: 34,
+    minHeight: '70%',
+    maxHeight: '92%',
   },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    marginBottom: 20,
   },
   sheetTitle: {
     fontFamily: Fonts.semiBold,
@@ -1051,23 +1497,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  sheetScrollView: {
+    flexGrow: 1,
+    flexShrink: 1,
+  },
   sheetScroll: {
-    paddingBottom: 8,
+    paddingTop: 6,
+    paddingBottom: 28,
   },
   sheetBody: {
-    gap: 16,
+    gap: 22,
+    paddingVertical: 4,
   },
   sheetDescription: {
     fontFamily: Fonts.regular,
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 14,
+    lineHeight: 22,
     color: Colors.secondary,
   },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    padding: 10,
+    padding: 12,
     borderRadius: 12,
     backgroundColor: Colors.errorContainer,
   },
@@ -1077,8 +1529,121 @@ const styles = StyleSheet.create({
     color: Colors.error,
     flex: 1,
   },
-  fieldGroup: {
+  successBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: Colors.secondaryContainer,
+  },
+  successBannerText: {
+    fontFamily: Fonts.medium,
+    fontSize: 12,
+    color: Colors.onSecondaryContainer,
+    flex: 1,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  statusInlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
+  },
+  statusInlineText: {
+    fontFamily: Fonts.medium,
+    fontSize: 11,
+    color: Colors.primary,
+  },
+  permissionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: Colors.surfaceContainerLow,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    gap: 12,
+  },
+  permissionCardEnabled: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.onPrimaryContainer,
+  },
+  permissionStatusText: {
+    fontFamily: Fonts.medium,
+    fontSize: 11,
+    lineHeight: 15,
+    color: Colors.primary,
+    marginTop: 4,
+  },
+  modalSwitchTrack: {
+    width: 44,
+    height: 24,
+    borderRadius: 12,
+    padding: 2,
+    justifyContent: 'center',
+  },
+  modalSwitchTrackActive: {
+    backgroundColor: Colors.primary,
+  },
+  modalSwitchTrackInactive: {
+    backgroundColor: Colors.surfaceContainerHighest,
+  },
+  modalSwitchThumb: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#181C23',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.14,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  modalSwitchThumbActive: {
+    alignSelf: 'flex-end',
+  },
+  modalSwitchThumbInactive: {
+    alignSelf: 'flex-start',
+  },
+  disabledControl: {
+    opacity: 0.55,
+  },
+  timezoneCard: {
+    padding: 16,
+    borderRadius: 14,
+    backgroundColor: Colors.surfaceContainerLow,
+    gap: 12,
+  },
+  timezoneSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  timezoneInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  timezoneTextInput: {
+    flex: 1,
+    backgroundColor: Colors.surfaceContainerLowest,
+  },
+  timezoneSaveBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    borderRadius: 12,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fieldGroup: {
+    gap: 10,
   },
   fieldLabel: {
     fontFamily: Fonts.semiBold,
@@ -1090,8 +1655,8 @@ const styles = StyleSheet.create({
   textInput: {
     backgroundColor: Colors.surfaceContainerLow,
     borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
     fontFamily: Fonts.medium,
     fontSize: 14,
     color: Colors.onSurface,
@@ -1101,11 +1666,11 @@ const styles = StyleSheet.create({
   chipWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
   },
   choiceChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderRadius: BorderRadius.full,
     backgroundColor: Colors.surfaceContainerLow,
     borderWidth: 1,
@@ -1125,13 +1690,13 @@ const styles = StyleSheet.create({
     color: Colors.primary,
   },
   listStack: {
-    gap: 10,
+    gap: 14,
   },
   optionCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 14,
+    padding: 16,
     borderRadius: 14,
     backgroundColor: Colors.surfaceContainerLow,
     borderWidth: 1,
@@ -1139,7 +1704,7 @@ const styles = StyleSheet.create({
   },
   optionCardSelected: {
     borderColor: Colors.primary,
-    backgroundColor: '#EEF6F2',
+    backgroundColor: Colors.onPrimaryContainer,
   },
   optionTextCol: {
     flex: 1,
@@ -1174,8 +1739,8 @@ const styles = StyleSheet.create({
   honestyCallout: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
-    padding: 12,
+    gap: 12,
+    padding: 14,
     borderRadius: 12,
     backgroundColor: Colors.surfaceContainerLow,
     borderWidth: 1,
@@ -1185,14 +1750,14 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: Fonts.regular,
     fontSize: 12,
-    lineHeight: 17,
+    lineHeight: 18,
     color: Colors.onSurfaceVariant,
   },
   integrationItemCard: {
-    padding: 14,
+    padding: 16,
     borderRadius: 14,
     backgroundColor: Colors.surfaceContainerLow,
-    gap: 10,
+    gap: 12,
   },
   integrationTopRow: {
     flexDirection: 'row',
@@ -1260,12 +1825,12 @@ const styles = StyleSheet.create({
     color: Colors.onError,
   },
   dangerZoneCard: {
-    padding: 14,
+    padding: 16,
     borderRadius: 14,
     backgroundColor: '#FFF8F7',
     borderWidth: 1,
     borderColor: Colors.errorContainer,
-    gap: 8,
+    gap: 10,
   },
   dangerZoneTitle: {
     fontFamily: Fonts.semiBold,
@@ -1316,12 +1881,12 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.regular,
     fontSize: 11,
     lineHeight: 15,
-    color: '#D5E7DC',
+    color: Colors.iceBlue,
   },
   actionFooterRow: {
     flexDirection: 'row',
-    gap: 10,
-    marginTop: 4,
+    gap: 12,
+    marginTop: 12,
   },
   secondaryButton: {
     flex: 1,

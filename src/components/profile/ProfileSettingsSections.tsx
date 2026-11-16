@@ -18,22 +18,16 @@ import {
   Infinity as InfinityIcon,
 } from 'lucide-react-native';
 import { Colors, Fonts, BorderRadius } from '../../constants/theme';
-import { UserProfile } from '../../types';
+import { AIPermissions, ProfileModalType, UserAIPreferences, UserProfile } from '../../types';
+import { AI_PERMISSION_FIELDS } from '../../services/assistantService';
 
-export type ProfileModalType =
-  | 'edit_profile'
-  | 'routine_rhythm'
-  | 'life_domains'
-  | 'morning_briefing'
-  | 'companion_insights'
-  | 'connected_accounts'
-  | 'local_ai_privacy'
-  | 'export_backup'
-  | 'help_support'
-  | 'sign_out';
+export type { ProfileModalType };
 
 interface ProfileSettingsSectionsProps {
   user: UserProfile;
+  isAuthenticated?: boolean;
+  aiPermissions?: AIPermissions;
+  aiPreferences?: UserAIPreferences;
   onOpenModal: (modalType: ProfileModalType) => void;
   onToggleSetting: (
     field:
@@ -81,11 +75,25 @@ const StitchSwitch: React.FC<StitchSwitchProps> = ({
 
 export const ProfileSettingsSections: React.FC<ProfileSettingsSectionsProps> = ({
   user,
+  isAuthenticated = false,
+  aiPermissions,
+  aiPreferences,
   onOpenModal,
   onToggleSetting,
   onSelectTheme,
 }) => {
   const firstName = user.name.split(' ')[0] || 'Alex';
+
+  const enabledAiCount = aiPermissions
+    ? AI_PERMISSION_FIELDS.filter((field) => Boolean(aiPermissions[field])).length
+    : 0;
+  const aiPrivacySubtitle = isAuthenticated
+    ? `${
+        enabledAiCount > 0
+          ? `${enabledAiCount} AI domain${enabledAiCount === 1 ? '' : 's'} enabled`
+          : 'General AI chat only'
+      } · ${aiPreferences?.timezone || 'UTC'}`
+    : 'Sign in to manage AI permissions';
 
   const domainDisplayNames: Record<string, string> = {
     work: 'Work',
@@ -385,7 +393,7 @@ export const ProfileSettingsSections: React.FC<ProfileSettingsSectionsProps> = (
             </View>
           </Pressable>
 
-          {/* Row 2: Local AI Data & Privacy */}
+          {/* Row 2: AI Data & Privacy */}
           <Pressable
             onPress={() => onOpenModal('local_ai_privacy')}
             style={({ pressed }) => [
@@ -393,16 +401,16 @@ export const ProfileSettingsSections: React.FC<ProfileSettingsSectionsProps> = (
               pressed && styles.rowPressed,
             ]}
             accessibilityRole="button"
-            accessibilityLabel="Local AI Data and Privacy"
+            accessibilityLabel="AI Data and Privacy"
           >
             <View style={styles.rowLeft}>
               <View style={styles.iconBox}>
                 <Shield size={17} color={Colors.primary} strokeWidth={2} />
               </View>
               <View style={styles.rowTextCol}>
-                <Text style={styles.rowTitle}>Local AI Data & Privacy</Text>
-                <Text style={styles.rowSubtitle}>
-                  {user.localAiPrivacyMode}
+                <Text style={styles.rowTitle}>AI Data & Privacy</Text>
+                <Text style={styles.rowSubtitle} numberOfLines={1}>
+                  {aiPrivacySubtitle}
                 </Text>
               </View>
             </View>
@@ -538,11 +546,11 @@ export const ProfileSettingsSections: React.FC<ProfileSettingsSectionsProps> = (
 const styles = StyleSheet.create({
   sectionsContainer: {
     flexDirection: 'column',
-    gap: 22,
+    gap: 26,
   },
   sectionBlock: {
     flexDirection: 'column',
-    gap: 6,
+    gap: 8,
   },
   sectionHeader: {
     fontFamily: Fonts.semiBold,
@@ -552,6 +560,7 @@ const styles = StyleSheet.create({
     color: Colors.secondary,
     textTransform: 'uppercase',
     paddingHorizontal: 4,
+    marginBottom: 2,
   },
   sectionCard: {
     backgroundColor: Colors.surfaceContainerLowest, // #FFFFFF
@@ -566,7 +575,7 @@ const styles = StyleSheet.create({
   appearanceCard: {
     backgroundColor: Colors.surfaceContainerLowest,
     borderRadius: 16,
-    padding: 16,
+    padding: 18,
     gap: 16,
     shadowColor: '#20242C',
     shadowOffset: { width: 0, height: 2 },
@@ -576,14 +585,14 @@ const styles = StyleSheet.create({
   },
   rowButton: {
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 21,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   rowStatic: {
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 21,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -674,7 +683,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: BorderRadius.full,
-    backgroundColor: Colors.secondaryContainer, // #D5E7DC
+    backgroundColor: Colors.secondaryContainer,
   },
   activeCountText: {
     fontFamily: Fonts.semiBold,
@@ -690,10 +699,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   switchTrackActive: {
-    backgroundColor: Colors.primary, // #48615A
+    backgroundColor: Colors.primary,
   },
   switchTrackInactive: {
-    backgroundColor: Colors.surfaceContainerHighest, // #DFE2ED
+    backgroundColor: Colors.surfaceContainerHighest,
   },
   switchThumb: {
     width: 20,
@@ -713,7 +722,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   signOutWrapper: {
-    paddingTop: 8,
+    paddingTop: 12,
   },
   signOutButton: {
     width: '100%',

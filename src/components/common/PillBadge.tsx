@@ -24,7 +24,7 @@ export const PillBadge: React.FC<PillBadgeProps> = ({
     if (variant === 'domain' && domain) {
       switch (domain) {
         case 'work':
-          return { bg: '#EBF2EE', text: Colors.primary };
+          return { bg: '#EFF6FF', text: Colors.primary };
         case 'health':
           return { bg: '#E7F6ED', text: Colors.success };
         case 'finance':

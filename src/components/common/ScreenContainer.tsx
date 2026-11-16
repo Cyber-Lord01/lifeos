@@ -22,7 +22,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
 
   const containerPaddingTop = Math.max(insets.top, 16);
   const containerPaddingBottom = hasBottomDock
-    ? Spacing.bottomDockOffset + insets.bottom
+    ? Spacing.bottomDockOffset + insets.bottom + 16
     : insets.bottom + 16;
 
   if (scrollable) {

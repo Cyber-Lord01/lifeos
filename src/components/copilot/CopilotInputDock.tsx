@@ -23,6 +23,7 @@ export const CopilotInputDock: React.FC<CopilotInputDockProps> = ({
   const [voiceActive, setVoiceActive] = useState(false);
 
   const handleSend = () => {
+    if (isThinking) return;
     const trimmed = inputText.trim();
     if (!trimmed) return;
     onSendMessage(trimmed);
@@ -31,15 +32,18 @@ export const CopilotInputDock: React.FC<CopilotInputDockProps> = ({
 
   return (
     <View style={styles.dockOuter}>
-      <View style={styles.pillContainer}>
+      <View testID="lifeos-input-group" style={styles.pillContainer}>
         {/* Left Plus Button */}
         <Pressable
           onPress={onQuickPlusPress}
+          disabled={isThinking}
           style={({ pressed }) => [
             styles.plusButton,
-            pressed && styles.buttonPressed,
+            isThinking && styles.buttonDisabled,
+            pressed && !isThinking && styles.buttonPressed,
           ]}
           accessibilityRole="button"
+          accessibilityState={{ disabled: isThinking }}
           accessibilityLabel="Add attachment or quick prompt"
           hitSlop={8}
         >
@@ -54,7 +58,7 @@ export const CopilotInputDock: React.FC<CopilotInputDockProps> = ({
           returnKeyType="send"
           placeholder={
             isThinking
-              ? 'Thinking with tranquil clarity...'
+              ? 'Thinking...'
               : 'Ask LifeOS anything or plan your day...'
           }
           placeholderTextColor={Colors.outline}
@@ -89,11 +93,14 @@ export const CopilotInputDock: React.FC<CopilotInputDockProps> = ({
         {/* Send Button */}
         <Pressable
           onPress={handleSend}
+          disabled={isThinking}
           style={({ pressed }) => [
             styles.sendButton,
-            pressed && styles.buttonPressed,
+            isThinking && styles.buttonDisabled,
+            pressed && !isThinking && styles.buttonPressed,
           ]}
           accessibilityRole="button"
+          accessibilityState={{ disabled: isThinking }}
           accessibilityLabel="Send message to LifeOS Copilot"
           hitSlop={8}
         >
@@ -106,7 +113,7 @@ export const CopilotInputDock: React.FC<CopilotInputDockProps> = ({
 
 const styles = StyleSheet.create({
   dockOuter: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 16,
     backgroundColor: 'rgba(249, 249, 255, 0.92)',
@@ -166,12 +173,15 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: Colors.primary, // #48615A
+    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   buttonPressed: {
     opacity: 0.8,
     transform: [{ scale: 0.96 }],
+  },
+  buttonDisabled: {
+    opacity: 0.45,
   },
 });

@@ -44,7 +44,7 @@ export const EveningReflectionBanner: React.FC<EveningReflectionBannerProps> = (
 const styles = StyleSheet.create({
   outerWrap: {
     paddingHorizontal: 20,
-    marginTop: 24,
+    marginTop: 28,
   },
   bannerCard: {
     backgroundColor: 'rgba(229, 232, 243, 0.48)', // surface-container-high/45

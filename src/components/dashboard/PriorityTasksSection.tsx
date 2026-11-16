@@ -127,14 +127,14 @@ export const PriorityTasksSection: React.FC = () => {
 
 const styles = StyleSheet.create({
   section: {
-    marginBottom: Spacing.lg,
+    marginBottom: 42,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 2,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   titleRow: {
     flexDirection: 'row',
@@ -161,7 +161,7 @@ const styles = StyleSheet.create({
     color: Colors.primary,
   },
   listContainer: {
-    gap: 10,
+    gap: 18,
   },
   taskCard: {
     flexDirection: 'row',
@@ -171,7 +171,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: 14,
+    padding: 16,
     shadowColor: '#20242C',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.03,
@@ -227,7 +227,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.semiBold,
     fontSize: 10,
     lineHeight: 14,
-    color: '#3B4A42',
+    color: Colors.onSecondaryContainer,
     letterSpacing: 0.3,
   },
   domainBadge: {

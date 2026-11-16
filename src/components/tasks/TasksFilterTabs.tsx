@@ -82,7 +82,7 @@ export const TasksFilterTabs: React.FC<TasksFilterTabsProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    marginTop: 16,
+    marginTop: 22,
   },
   scrollContent: {
     flexDirection: 'row',

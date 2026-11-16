@@ -137,7 +137,7 @@ export const TodaysFocusCard: React.FC = () => {
 const styles = StyleSheet.create({
   card: {
     padding: 20,
-    marginBottom: Spacing.lg,
+    marginBottom: 28,
   },
   headerRow: {
     flexDirection: 'row',

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Sunrise, Sun, Moon, Plus, CalendarClock, CheckCircle2 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/common/ScreenContainer';
 import { FloatingCopilotPill } from '../../components/common/FloatingCopilotPill';
@@ -16,6 +17,9 @@ import { useLifeOS } from '../../context/LifeOSContext';
 import { Task, LifeDomain, TaskPriority } from '../../types';
 
 export default function TasksScreen() {
+  const insets = useSafeAreaInsets();
+  const fabBottom = 64 + Math.max(insets.bottom, 12) + 14;
+
   const {
     tasks,
     toggleTask,
@@ -345,7 +349,7 @@ export default function TasksScreen() {
       </ScreenContainer>
 
       {/* Primary Floating Action Button (+ New Task) on Bottom-Left */}
-      <View style={styles.newTaskFabContainer}>
+      <View style={[styles.newTaskFabContainer, { bottom: fabBottom }]}>
         <Pressable
           onPress={openNewTaskModal}
           style={({ pressed }) => [
@@ -384,17 +388,18 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   scrollContent: {
-    paddingBottom: Spacing.bottomDockOffset + 68,
+    paddingBottom: Spacing.bottomDockOffset + 76,
   },
   sectionBlock: {
-    marginTop: 24,
-    gap: 10,
+    marginTop: 42,
+    gap: 12,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 4,
+    marginBottom: 2,
   },
   sectionTitleGroup: {
     flexDirection: 'row',
@@ -430,7 +435,7 @@ const styles = StyleSheet.create({
     color: Colors.primary,
   },
   cardsStack: {
-    gap: 10,
+    gap: 18,
   },
   emptyStateCard: {
     marginTop: 24,

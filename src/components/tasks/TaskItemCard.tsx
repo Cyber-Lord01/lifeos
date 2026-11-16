@@ -442,13 +442,13 @@ const styles = StyleSheet.create({
     color: Colors.onSecondaryContainer,
   },
   projectPillSecondaryFixed: {
-    backgroundColor: '#D5E7DC',
+    backgroundColor: Colors.secondaryContainer,
   },
   projectTextSecondaryFixed: {
     fontFamily: Fonts.medium,
     fontSize: 10,
     lineHeight: 14,
-    color: '#101E18',
+    color: Colors.onSecondaryContainer,
   },
   projectPillLow: {
     backgroundColor: Colors.surfaceContainerLow,

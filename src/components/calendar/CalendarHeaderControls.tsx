@@ -128,8 +128,8 @@ export const CalendarHeaderControls: React.FC<CalendarHeaderControlsProps> = ({
 const styles = StyleSheet.create({
   container: {
     paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 8,
+    paddingTop: 14,
+    paddingBottom: 10,
   },
   topRow: {
     flexDirection: 'row',
@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   todayPillButton: {
-    backgroundColor: Colors.secondaryContainer, // #D5E7DC
+    backgroundColor: Colors.secondaryContainer,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: BorderRadius.full,
@@ -177,13 +177,13 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.medium,
     fontSize: 12,
     lineHeight: 16,
-    color: '#3B4A42', // on-secondary-fixed-variant
+    color: Colors.onSecondaryContainer,
   },
   addEventButton: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: Colors.primary, // #48615A
+    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#181C23',
@@ -193,7 +193,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   segmentedTrack: {
-    marginTop: 12,
+    marginTop: 14,
     flexDirection: 'row',
     backgroundColor: Colors.surfaceContainerLow, // #F1F3FE
     padding: 4,

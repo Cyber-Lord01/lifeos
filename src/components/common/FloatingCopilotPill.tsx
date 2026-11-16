@@ -21,8 +21,9 @@ export const FloatingCopilotPill: React.FC<FloatingCopilotPillProps> = ({ onPres
     }
   };
 
-  // 64px dock height + safe area bottom + 16px buffer
-  const bottomPosition = 64 + Math.max(insets.bottom, 8) + 16;
+  // 64px floating dock height + floating dock bottom offset + 14px clear buffer
+  const dockBottom = Math.max(insets.bottom, 12);
+  const bottomPosition = 64 + dockBottom + 14;
 
   return (
     <Pressable

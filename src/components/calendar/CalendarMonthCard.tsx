@@ -137,7 +137,7 @@ export const CalendarMonthCard: React.FC<CalendarMonthCardProps> = ({
 const styles = StyleSheet.create({
   outerWrap: {
     paddingHorizontal: 20,
-    marginTop: 8,
+    marginTop: 14,
   },
   card: {
     backgroundColor: Colors.surfaceContainerLowest, // #FFFFFF
@@ -196,7 +196,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: Colors.primary, // #48615A
+    backgroundColor: Colors.primary,
     shadowColor: '#181C23',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.12,

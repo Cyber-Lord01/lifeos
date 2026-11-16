@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { CheckCircle2 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/common/ScreenContainer';
 import { FloatingCopilotPill } from '../../components/common/FloatingCopilotPill';
@@ -13,9 +13,14 @@ import {
 import { ProfileActionModals } from '../../components/profile/ProfileActionModals';
 import { Colors, Fonts, Spacing, BorderRadius } from '../../constants/theme';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { isValidProfileModalType } from '../../types';
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ openModal?: string | string[] }>();
+  const rawOpenModalParam = Array.isArray(params?.openModal)
+    ? params.openModal[0]
+    : params?.openModal;
   const {
     user,
     tasks,
@@ -27,10 +32,60 @@ export default function ProfileScreen() {
     clearCompanionHistory,
     resetProfileAndPreferences,
     exportLifeDataJson,
+    isAuthenticated,
+    signOut,
+    replayOnboarding,
+    aiPermissions,
+    aiPreferences,
+    isAiSettingsLoading,
+    isAiPermissionsSaving,
+    isAiPreferencesSaving,
+    aiSettingsError,
+    loadAiPermissions,
+    loadAiPreferences,
+    updateAiPermissions,
+    updateAiPreferences,
+    clearAiSettingsError,
+    pendingProfileModal,
+    consumePendingProfileModal,
   } = useLifeOS();
+
+  const handleReloadAiSettings = async () => {
+    await Promise.all([loadAiPermissions(), loadAiPreferences()]);
+  };
 
   const [activeModal, setActiveModal] = useState<ProfileModalType | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const lastConsumedRouteModalRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!rawOpenModalParam) {
+      lastConsumedRouteModalRef.current = null;
+    }
+
+    const fromContext = pendingProfileModal ? consumePendingProfileModal() : null;
+    const validContextModal = isValidProfileModalType(fromContext) ? fromContext : null;
+
+    let validRouteModal: ProfileModalType | null = null;
+    if (rawOpenModalParam && lastConsumedRouteModalRef.current !== rawOpenModalParam) {
+      lastConsumedRouteModalRef.current = rawOpenModalParam;
+      if (isValidProfileModalType(rawOpenModalParam)) {
+        validRouteModal = rawOpenModalParam;
+      }
+      if (typeof (router as any)?.setParams === 'function') {
+        try {
+          (router as any).setParams({ openModal: undefined });
+        } catch {
+          // Ignore if router stub cannot mutate search params
+        }
+      }
+    }
+
+    const targetModal = validContextModal ?? validRouteModal;
+    if (targetModal) {
+      setActiveModal((current) => (current === targetModal ? current : targetModal));
+    }
+  }, [pendingProfileModal, rawOpenModalParam, consumePendingProfileModal, router]);
 
   const showFeedback = (message: string) => {
     setFeedbackMessage(message);
@@ -108,6 +163,9 @@ export default function ProfileScreen() {
         {/* 3. Five Settings Sections, Sign Out Button & Version Footer */}
         <ProfileSettingsSections
           user={user}
+          isAuthenticated={isAuthenticated}
+          aiPermissions={aiPermissions}
+          aiPreferences={aiPreferences}
           onOpenModal={(modal) => setActiveModal(modal)}
           onToggleSetting={handleToggleSetting}
           onSelectTheme={handleSelectTheme}
@@ -130,9 +188,22 @@ export default function ProfileScreen() {
         onToggleConnectedAccount={toggleConnectedAccount}
         onClearCompanionHistory={clearCompanionHistory}
         onResetProfileAndPreferences={resetProfileAndPreferences}
+        onSignOut={isAuthenticated ? () => void signOut() : undefined}
+        onReplayOnboarding={() => void replayOnboarding()}
         onExportLifeDataJson={exportLifeDataJson}
         onOpenCopilot={() => router.push('/copilot' as any)}
         onFeedbackBanner={showFeedback}
+        isAuthenticated={isAuthenticated}
+        aiPermissions={aiPermissions}
+        aiPreferences={aiPreferences}
+        isAiSettingsLoading={isAiSettingsLoading}
+        isAiPermissionsSaving={isAiPermissionsSaving}
+        isAiPreferencesSaving={isAiPreferencesSaving}
+        aiSettingsError={aiSettingsError}
+        onUpdateAiPermissions={updateAiPermissions}
+        onUpdateAiPreferences={updateAiPreferences}
+        onReloadAiSettings={handleReloadAiSettings}
+        onClearAiSettingsError={clearAiSettingsError}
       />
     </>
   );
@@ -140,7 +211,7 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   scrollContent: {
-    paddingBottom: Spacing.bottomDockOffset + 56,
+    paddingBottom: Spacing.bottomDockOffset + 68,
   },
   feedbackBanner: {
     flexDirection: 'row',

@@ -64,13 +64,13 @@ export const DailyMomentumCard: React.FC = () => {
 
 const styles = StyleSheet.create({
   card: {
-    marginTop: 16,
-    padding: 16,
-    borderRadius: 12,
+    marginTop: 22,
+    padding: 18,
+    borderRadius: 14,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: 'rgba(193, 200, 196, 0.25)',
-    gap: 8,
+    gap: 10,
     shadowColor: '#20242C',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.03,
@@ -124,7 +124,7 @@ const styles = StyleSheet.create({
   secondaryFill: {
     height: '100%',
     borderRadius: BorderRadius.full,
-    backgroundColor: '#B9CBC0',
+    backgroundColor: Colors.secondary,
   },
   bottomRow: {
     flexDirection: 'row',

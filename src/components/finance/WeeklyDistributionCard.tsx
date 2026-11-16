@@ -86,7 +86,7 @@ export const WeeklyDistributionCard: React.FC<WeeklyDistributionCardProps> = ({
               width="34"
               height={b1.h}
               rx="6"
-              fill="#D5E7DC"
+              fill={Colors.secondaryContainer}
             />
             {b1.capH > 0 && (
               <Rect
@@ -95,13 +95,13 @@ export const WeeklyDistributionCard: React.FC<WeeklyDistributionCardProps> = ({
                 width="34"
                 height={b1.capH}
                 rx="6"
-                fill="#607A72"
+                fill={Colors.secondary}
               />
             )}
             <SvgText
               x="39"
               y={Math.max(14, b1.y - 8)}
-              fill="#52625A"
+              fill={Colors.onSecondaryContainer}
               fontSize="10"
               fontWeight="600"
               fontFamily={FontFamily.semiBold}
@@ -128,7 +128,7 @@ export const WeeklyDistributionCard: React.FC<WeeklyDistributionCardProps> = ({
               width="34"
               height={b2.h}
               rx="6"
-              fill="#D5E7DC"
+              fill={Colors.secondaryContainer}
             />
             {b2.capH > 0 && (
               <Rect
@@ -137,7 +137,7 @@ export const WeeklyDistributionCard: React.FC<WeeklyDistributionCardProps> = ({
                 width="34"
                 height={b2.capH}
                 rx="6"
-                fill="#48615A"
+                fill={Colors.primary}
               />
             )}
             <SvgText
@@ -170,7 +170,7 @@ export const WeeklyDistributionCard: React.FC<WeeklyDistributionCardProps> = ({
               width="34"
               height={b3.h}
               rx="6"
-              fill="#D5E7DC"
+              fill={Colors.secondaryContainer}
             />
             {b3.capH > 0 && (
               <Rect
@@ -179,13 +179,13 @@ export const WeeklyDistributionCard: React.FC<WeeklyDistributionCardProps> = ({
                 width="34"
                 height={b3.capH}
                 rx="6"
-                fill="#607A72"
+                fill={Colors.secondary}
               />
             )}
             <SvgText
               x="199"
               y={Math.max(14, b3.y - 8)}
-              fill="#52625A"
+              fill={Colors.onSecondaryContainer}
               fontSize="10"
               fontWeight="600"
               fontFamily={FontFamily.semiBold}
@@ -249,12 +249,12 @@ export const WeeklyDistributionCard: React.FC<WeeklyDistributionCardProps> = ({
 const styles = StyleSheet.create({
   outerWrap: {
     paddingHorizontal: 20,
-    marginTop: 20,
+    marginTop: 26,
   },
   card: {
     backgroundColor: 'rgba(255, 255, 255, 0.92)',
     borderRadius: 16,
-    padding: 16,
+    padding: 18,
     gap: 10,
     borderWidth: 1,
     borderColor: 'rgba(194, 200, 197, 0.14)',

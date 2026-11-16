@@ -152,8 +152,8 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: Colors.surfaceContainerLowest, // #FFFFFF
     borderRadius: 16,
-    padding: 16,
-    marginBottom: 22,
+    padding: 18,
+    marginBottom: 26,
     shadowColor: '#20242C',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.03,
@@ -204,7 +204,7 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: Colors.primary, // #48615A
+    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#181C23',
@@ -246,14 +246,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: BorderRadius.full,
-    backgroundColor: Colors.secondaryContainer, // #D5E7DC
+    backgroundColor: Colors.secondaryContainer,
   },
   memberBadgeText: {
     fontFamily: Fonts.semiBold,
     fontSize: 10,
     lineHeight: 14,
     letterSpacing: 0.3,
-    color: Colors.onSecondaryContainer, // #58685F
+    color: Colors.onSecondaryContainer,
   },
   tuneButton: {
     width: 36,

@@ -45,6 +45,6 @@ export default function HomeDashboardScreen() {
 
 const styles = StyleSheet.create({
   scrollContent: {
-    paddingBottom: Spacing.bottomDockOffset + 56, // Extra clearance for FloatingCopilotPill + Dock
+    paddingBottom: Spacing.bottomDockOffset + 68, // Extra clearance for FloatingCopilotPill + Dock
   },
 });

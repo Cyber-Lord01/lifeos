@@ -46,7 +46,7 @@ export const TasksSearchBar: React.FC<TasksSearchBarProps> = ({
     <View style={styles.wrapper}>
       <View style={styles.row}>
         {/* Search Input Box */}
-        <View style={styles.inputContainer}>
+        <View testID="lifeos-input-group" style={styles.inputContainer}>
           <Search
             size={17}
             color={Colors.outline}
@@ -155,7 +155,7 @@ export const TasksSearchBar: React.FC<TasksSearchBarProps> = ({
 
 const styles = StyleSheet.create({
   wrapper: {
-    marginTop: 16,
+    marginTop: 20,
   },
   row: {
     flexDirection: 'row',

@@ -164,7 +164,11 @@ export const TransactionEditorModal: React.FC<TransactionEditorModalProps> = ({
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.bodyScroll}
+            contentContainerStyle={styles.bodyContent}
+            showsVerticalScrollIndicator={false}
+          >
             {errorMsg ? (
               <View style={styles.errorBanner} accessibilityRole="alert">
                 <AlertTriangle size={15} color="#93000A" strokeWidth={2} />
@@ -479,7 +483,11 @@ export const BillEditorModal: React.FC<BillEditorModalProps> = ({
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.bodyScroll}
+            contentContainerStyle={styles.bodyContent}
+            showsVerticalScrollIndicator={false}
+          >
             {errorMsg ? (
               <View style={styles.errorBanner} accessibilityRole="alert">
                 <AlertTriangle size={15} color="#93000A" strokeWidth={2} />
@@ -658,42 +666,48 @@ export const BudgetTargetModal: React.FC<BudgetTargetModalProps> = ({
             </Pressable>
           </View>
 
-          <Text style={styles.fieldLabel}>MONTHLY TARGET (USD)</Text>
-          <TextInput
-            value={budgetStr}
-            onChangeText={setBudgetStr}
-            keyboardType="decimal-pad"
-            style={styles.textInput}
-          />
+          <ScrollView
+            style={styles.bodyScroll}
+            contentContainerStyle={styles.bodyContent}
+            showsVerticalScrollIndicator={false}
+          >
+            <Text style={styles.fieldLabel}>MONTHLY TARGET (USD)</Text>
+            <TextInput
+              value={budgetStr}
+              onChangeText={setBudgetStr}
+              keyboardType="decimal-pad"
+              style={styles.textInput}
+            />
 
-          <View style={[styles.chipsWrap, { marginTop: 12 }]}>
-            {[3800, 3000, 2000, 0].map((preset) => (
-              <Pressable
-                key={preset}
-                onPress={() => setBudgetStr(String(preset))}
-                style={[
-                  styles.chip,
-                  parseFloat(budgetStr) === preset && styles.chipActive,
-                ]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: parseFloat(budgetStr) === preset }}
-                accessibilityLabel={`Preset $${preset}`}
-                hitSlop={6}
-              >
-                <Text
+            <View style={[styles.chipsWrap, { marginTop: 16 }]}>
+              {[3800, 3000, 2000, 0].map((preset) => (
+                <Pressable
+                  key={preset}
+                  onPress={() => setBudgetStr(String(preset))}
                   style={[
-                    styles.chipText,
-                    parseFloat(budgetStr) === preset && styles.chipTextActive,
+                    styles.chip,
+                    parseFloat(budgetStr) === preset && styles.chipActive,
                   ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: parseFloat(budgetStr) === preset }}
+                  accessibilityLabel={`Preset $${preset}`}
+                  hitSlop={6}
                 >
-                  {formatCurrency(preset, {
-                    minimumFractionDigits: 0,
-                    maximumFractionDigits: 0,
-                  })}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+                  <Text
+                    style={[
+                      styles.chipText,
+                      parseFloat(budgetStr) === preset && styles.chipTextActive,
+                    ]}
+                  >
+                    {formatCurrency(preset, {
+                      minimumFractionDigits: 0,
+                      maximumFractionDigits: 0,
+                    })}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
 
           <View style={styles.footerRow}>
             <Pressable
@@ -863,7 +877,11 @@ export const SubscriptionEditorModal: React.FC<SubscriptionEditorModalProps> = (
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.bodyScroll}
+            contentContainerStyle={styles.bodyContent}
+            showsVerticalScrollIndicator={false}
+          >
             {errorMsg ? (
               <View style={styles.errorBanner} accessibilityRole="alert">
                 <AlertTriangle size={15} color="#93000A" strokeWidth={2} />
@@ -1064,18 +1082,28 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 28,
-    maxHeight: '85%',
+    paddingHorizontal: 24,
+    paddingTop: 24,
+    paddingBottom: 34,
+    minHeight: '72%',
+    maxHeight: '92%',
     borderWidth: 1,
     borderColor: 'rgba(194, 200, 197, 0.3)',
+  },
+  bodyScroll: {
+    flexGrow: 1,
+    flexShrink: 1,
+  },
+  bodyContent: {
+    paddingTop: 6,
+    paddingBottom: 28,
+    gap: 4,
   },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
+    marginBottom: 20,
   },
   overline: {
     fontFamily: FontFamily.semiBold,
@@ -1103,9 +1131,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     backgroundColor: '#FFDAD6',
-    padding: 10,
+    padding: 12,
     borderRadius: 10,
-    marginBottom: 10,
+    marginBottom: 14,
   },
   errorText: {
     fontFamily: FontFamily.medium,
@@ -1118,12 +1146,12 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 0.8,
     color: Colors.secondary,
-    marginTop: 12,
-    marginBottom: 6,
+    marginTop: 18,
+    marginBottom: 8,
   },
   typeRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 12,
   },
   typePill: {
     flex: 1,
@@ -1131,7 +1159,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderRadius: 12,
     backgroundColor: Colors.surfaceContainerLow,
   },
@@ -1150,8 +1178,8 @@ const styles = StyleSheet.create({
   textInput: {
     backgroundColor: Colors.surfaceContainerLowest,
     borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
     fontFamily: FontFamily.medium,
     fontSize: 14,
     color: Colors.onSurface,
@@ -1161,11 +1189,11 @@ const styles = StyleSheet.create({
   chipsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
   },
   chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
     borderRadius: BorderRadius.full,
     backgroundColor: Colors.surfaceContainerLow,
   },
@@ -1186,10 +1214,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    padding: 14,
+    padding: 16,
     borderRadius: 14,
     backgroundColor: Colors.secondaryContainer,
-    marginBottom: 8,
+    marginBottom: 14,
   },
   payBannerTextCol: {
     flex: 1,
@@ -1224,8 +1252,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    marginTop: 18,
-    paddingTop: 12,
+    marginTop: 20,
+    paddingTop: 16,
     borderTopWidth: 1,
     borderTopColor: Colors.surfaceContainerLow,
   },

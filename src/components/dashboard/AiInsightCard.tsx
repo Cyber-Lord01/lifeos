@@ -166,14 +166,14 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.card,
     borderWidth: 1,
     borderColor: 'rgba(228, 225, 239, 0.9)',
-    padding: 16,
-    marginBottom: Spacing.lg,
+    padding: 18,
+    marginBottom: 28,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    marginBottom: 12,
   },
   badgeRow: {
     flexDirection: 'row',
@@ -219,7 +219,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 12,
+    marginTop: 14,
   },
   primaryButton: {
     flexDirection: 'row',
@@ -262,9 +262,11 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 360,
+    minHeight: 280,
+    justifyContent: 'space-between',
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
-    padding: 20,
+    padding: 24,
     borderWidth: 1,
     borderColor: Colors.border,
     shadowColor: '#20242C',
@@ -277,7 +279,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginBottom: 12,
+    marginBottom: 18,
   },
   modalTitle: {
     fontFamily: Fonts.semiBold,
@@ -287,10 +289,10 @@ const styles = StyleSheet.create({
   },
   modalDescription: {
     fontFamily: Fonts.regular,
-    fontSize: 13.5,
-    lineHeight: 20,
+    fontSize: 14,
+    lineHeight: 22,
     color: Colors.onSurfaceVariant,
-    marginBottom: 20,
+    marginBottom: 28,
   },
   modalActions: {
     flexDirection: 'row',

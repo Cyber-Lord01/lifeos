@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Check,
   Plus,
+  Receipt,
 } from 'lucide-react-native';
 import { Colors, Fonts as FontFamily, BorderRadius } from '../../constants/theme';
 import { Bill } from '../../types';
@@ -17,12 +18,14 @@ interface UpcomingBillsSectionProps {
   bills: Bill[];
   onSelectBill: (bill: Bill) => void;
   onAddBillPress: () => void;
+  isFocusedView?: boolean;
 }
 
 export const UpcomingBillsSection: React.FC<UpcomingBillsSectionProps> = ({
   bills,
   onSelectBill,
   onAddBillPress,
+  isFocusedView = false,
 }) => {
   const scheduledCount = bills.filter((b) => !b.isPaid).length;
 
@@ -53,34 +56,42 @@ export const UpcomingBillsSection: React.FC<UpcomingBillsSectionProps> = ({
   };
 
   return (
-    <View style={styles.section}>
+    <View style={[styles.section, isFocusedView && styles.sectionFocused]}>
       {/* Section Header */}
       <View style={styles.headerRow}>
-        <View style={styles.titleRow}>
-          <Clock size={17} color={Colors.primary} strokeWidth={2.2} />
-          <Text style={styles.sectionTitle} numberOfLines={1}>
-            Upcoming Bills (Next 7 Days)
+        <View style={styles.titleBlock}>
+          <View style={styles.titleRow}>
+            <Clock size={17} color={Colors.primary} strokeWidth={2.2} />
+            <Text style={styles.sectionTitle} numberOfLines={1}>
+              Upcoming Bills
+            </Text>
+          </View>
+          <Text style={styles.sectionSubtitle}>
+            {bills.length === 0
+              ? 'Next 7 days · No bills scheduled'
+              : `${scheduledCount} unpaid · ${bills.length} total`}
           </Text>
         </View>
 
         <Pressable
           onPress={onAddBillPress}
           style={({ pressed }) => [
-            styles.scheduledPill,
+            styles.addBillButton,
             pressed && styles.pressed,
           ]}
           accessibilityRole="button"
-          accessibilityLabel={`${scheduledCount} Scheduled bills. Tap to add a bill`}
+          accessibilityLabel="Add new bill"
+          hitSlop={8}
         >
-          <Text style={styles.scheduledPillText}>
-            {scheduledCount} Scheduled
-          </Text>
+          <Plus size={14} color="#FFFFFF" strokeWidth={2.5} />
+          <Text style={styles.addBillButtonText}>Add Bill</Text>
         </Pressable>
       </View>
 
-      {/* Bills Stack */}
-      <View style={styles.cardsStack}>
-        {bills.map((bill) => {
+      {/* Bills Stack or Empty State */}
+      {bills.length > 0 ? (
+        <View style={styles.cardsStack}>
+          {bills.map((bill) => {
           return (
             <Pressable
               key={bill.id}
@@ -137,7 +148,7 @@ export const UpcomingBillsSection: React.FC<UpcomingBillsSectionProps> = ({
                   <View style={styles.paidBadge}>
                     <Check
                       size={11}
-                      color={Colors.onSecondaryContainer}
+                      color={Colors.success}
                       strokeWidth={2.5}
                     />
                     <Text style={styles.paidBadgeText}>Paid</Text>
@@ -153,7 +164,31 @@ export const UpcomingBillsSection: React.FC<UpcomingBillsSectionProps> = ({
             </Pressable>
           );
         })}
-      </View>
+        </View>
+      ) : (
+        <View style={styles.emptyCard}>
+          <View style={styles.emptyIconCircle}>
+            <Receipt size={20} color={Colors.primary} strokeWidth={2} />
+          </View>
+          <Text style={styles.emptyTitle}>No Upcoming Bills</Text>
+          <Text style={styles.emptySubtitle}>
+            Add upcoming rent, utilities, or recurring payments so due dates and
+            amounts stay visible here.
+          </Text>
+          <Pressable
+            onPress={onAddBillPress}
+            style={({ pressed }) => [
+              styles.emptyAddButton,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Create Your First Bill"
+          >
+            <Plus size={14} color="#FFFFFF" strokeWidth={2.5} />
+            <Text style={styles.emptyAddButtonText}>Create Your First Bill</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 };
@@ -161,20 +196,26 @@ export const UpcomingBillsSection: React.FC<UpcomingBillsSectionProps> = ({
 const styles = StyleSheet.create({
   section: {
     paddingHorizontal: 20,
-    marginTop: 22,
+    marginTop: 42,
     gap: 12,
+  },
+  sectionFocused: {
+    marginTop: 6,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
+  },
+  titleBlock: {
+    flex: 1,
+    gap: 2,
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    flex: 1,
-    paddingRight: 8,
   },
   sectionTitle: {
     fontFamily: FontFamily.semiBold,
@@ -182,39 +223,87 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     color: Colors.onSurface,
   },
-  rightControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  scheduledPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2.5,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.surfaceContainerHigh, // #E5E8F3
-  },
-  scheduledPillText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 10,
-    lineHeight: 14,
+  sectionSubtitle: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+    lineHeight: 16,
     color: Colors.onSurfaceVariant,
   },
-  addIconBtn: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+  addBillButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    minHeight: 34,
+    borderRadius: BorderRadius.full,
+    backgroundColor: Colors.primary,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.18,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  addBillButtonText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12,
+    lineHeight: 16,
+    color: '#FFFFFF',
+  },
+  emptyCard: {
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    borderRadius: 16,
+    padding: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(194, 200, 197, 0.2)',
+  },
+  emptyIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: Colors.secondaryContainer,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 10,
+  },
+  emptyTitle: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 16,
+    color: Colors.onSurface,
+  },
+  emptySubtitle: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+    lineHeight: 18,
+    color: Colors.onSurfaceVariant,
+    textAlign: 'center',
+    marginTop: 4,
+    marginBottom: 16,
+  },
+  emptyAddButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: BorderRadius.full,
+  },
+  emptyAddButtonText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12,
+    color: '#FFFFFF',
   },
   cardsStack: {
-    gap: 8,
+    gap: 15,
   },
   billCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 24,
     borderRadius: 14,
     backgroundColor: 'rgba(255, 255, 255, 0.92)',
     borderWidth: 1,
@@ -246,7 +335,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceContainer, // #EBEDF9
   },
   iconBoxSage: {
-    backgroundColor: Colors.secondaryContainer, // #D5E7DC
+    backgroundColor: Colors.secondaryContainer,
   },
   textCol: {
     flex: 1,
@@ -322,14 +411,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: BorderRadius.full,
-    backgroundColor: Colors.secondaryContainer,
+    backgroundColor: Colors.successContainer,
     marginTop: 2,
   },
   paidBadgeText: {
     fontFamily: FontFamily.semiBold,
     fontSize: 10,
     lineHeight: 13,
-    color: Colors.onSecondaryContainer,
+    color: Colors.success,
   },
   pressed: {
     opacity: 0.85,

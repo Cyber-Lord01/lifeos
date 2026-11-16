@@ -36,16 +36,16 @@ export const TimelineEventItem: React.FC<TimelineEventItemProps> = ({
     switch (event.category) {
       case 'work':
         return {
-          accentColor: '#48615A', // bg-primary
-          badgeBg: '#D5E7DC',     // bg-secondary-container
-          badgeText: '#58685F',   // text-on-secondary-container
+          accentColor: Colors.primary,            // Electric Azure
+          badgeBg: Colors.secondaryContainer,     // Light Azure
+          badgeText: Colors.onSecondaryContainer, // Deep Azure Text
           badgeLabel: event.tagLabel || 'Work',
         };
       case 'product':
         return {
-          accentColor: '#607A72', // bg-primary-container
-          badgeBg: '#CDE9DF',     // bg-primary-fixed
-          badgeText: '#334C45',   // text-on-primary-fixed-variant
+          accentColor: Colors.secondary,          // Bright Azure
+          badgeBg: Colors.primaryFixed,           // Ice Blue
+          badgeText: '#1E3A8A',
           badgeLabel: event.tagLabel || 'Product',
         };
       case 'finance':
@@ -57,14 +57,20 @@ export const TimelineEventItem: React.FC<TimelineEventItemProps> = ({
           badgeLabel: event.tagLabel || 'Finance',
         };
       case 'health':
+        return {
+          accentColor: Colors.domainHealth,       // Semantic Health Green (#3D8A66)
+          badgeBg: Colors.successContainer,       // Semantic Green Container (#D5E7DC)
+          badgeText: '#26543E',
+          badgeLabel: event.tagLabel || 'Health & Motion',
+        };
       case 'ritual':
       case 'personal':
       default:
         return {
-          accentColor: '#52625A', // bg-secondary
-          badgeBg: '#D5E7DC',     // bg-secondary-container
-          badgeText: '#58685F',   // text-on-secondary-container
-          badgeLabel: event.tagLabel || 'Health & Motion',
+          accentColor: Colors.secondary,
+          badgeBg: Colors.secondaryContainer,
+          badgeText: Colors.onSecondaryContainer,
+          badgeLabel: event.tagLabel || 'Personal',
         };
     }
   };

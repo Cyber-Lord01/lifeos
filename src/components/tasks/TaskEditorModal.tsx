@@ -157,6 +157,7 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
 
           <ScrollView
             showsVerticalScrollIndicator={false}
+            style={styles.bodyScroll}
             contentContainerStyle={styles.formContent}
           >
             {/* Task Title */}
@@ -403,21 +404,26 @@ const styles = StyleSheet.create({
   sheet: {
     width: '100%',
     maxWidth: 400,
-    maxHeight: '85%',
+    minHeight: '70%',
+    maxHeight: '90%',
     backgroundColor: '#FFFFFF',
     borderRadius: 24,
-    padding: 20,
+    padding: 24,
     shadowColor: '#181C23',
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.16,
     shadowRadius: 28,
     elevation: 10,
   },
+  bodyScroll: {
+    flexGrow: 1,
+    flexShrink: 1,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 20,
   },
   headerTitle: {
     fontFamily: Fonts.semiBold,
@@ -434,11 +440,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   formContent: {
-    gap: 14,
-    paddingBottom: 8,
+    gap: 20,
+    paddingTop: 6,
+    paddingBottom: 24,
   },
   fieldGroup: {
-    gap: 6,
+    gap: 10,
   },
   label: {
     fontFamily: Fonts.semiBold,
@@ -448,10 +455,10 @@ const styles = StyleSheet.create({
     color: Colors.secondary,
   },
   textInput: {
-    height: 44,
+    height: 48,
     borderRadius: 12,
     backgroundColor: Colors.surfaceContainerLow,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     fontFamily: Fonts.regular,
     fontSize: 14,
     color: Colors.onSurface,
@@ -461,11 +468,11 @@ const styles = StyleSheet.create({
   selectorRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
   },
   optionPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 15,
+    paddingVertical: 9,
     borderRadius: BorderRadius.full,
     backgroundColor: Colors.surfaceContainerLow,
     borderWidth: 1,
@@ -485,13 +492,13 @@ const styles = StyleSheet.create({
   },
   twoColRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 12,
   },
   checklistBox: {
     backgroundColor: Colors.surfaceContainerLow,
     borderRadius: 12,
-    padding: 10,
-    gap: 8,
+    padding: 14,
+    gap: 12,
   },
   subtaskRow: {
     flexDirection: 'row',
@@ -527,9 +534,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 10,
-    marginTop: 16,
-    paddingTop: 12,
+    gap: 12,
+    marginTop: 20,
+    paddingTop: 16,
     borderTopWidth: 1,
     borderTopColor: Colors.border,
   },

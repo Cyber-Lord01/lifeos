@@ -42,10 +42,10 @@ const CATEGORIES: Array<{
   tagLabel: string;
   dotColor: string;
 }> = [
-  { key: 'work', label: 'Work', tagLabel: 'Work', dotColor: '#48615A' },
-  { key: 'product', label: 'Product', tagLabel: 'Product', dotColor: '#607A72' },
-  { key: 'finance', label: 'Finance', tagLabel: 'Finance', dotColor: '#5C5B66' },
-  { key: 'health', label: 'Health & Motion', tagLabel: 'Health & Motion', dotColor: '#52625A' },
+  { key: 'work', label: 'Work', tagLabel: 'Work', dotColor: Colors.primary },
+  { key: 'product', label: 'Product', tagLabel: 'Product', dotColor: Colors.secondary },
+  { key: 'finance', label: 'Finance', tagLabel: 'Finance', dotColor: Colors.domainFinance },
+  { key: 'health', label: 'Health & Motion', tagLabel: 'Health & Motion', dotColor: Colors.domainHealth },
 ];
 
 const TIME_PRESETS = [
@@ -229,6 +229,7 @@ export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
 
           <ScrollView
             showsVerticalScrollIndicator={false}
+            style={styles.bodyScroll}
             contentContainerStyle={styles.scrollContent}
           >
             {/* Validation Error */}
@@ -354,7 +355,7 @@ export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
 
             {/* Location / Context Input */}
             <Text style={styles.fieldLabel}>LOCATION OR ROOM</Text>
-            <View style={styles.inputWithIcon}>
+            <View testID="lifeos-input-group" style={styles.inputWithIcon}>
               <MapPin size={16} color={Colors.secondary} strokeWidth={2} />
               <TextInput
                 value={location}
@@ -494,18 +495,23 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background, // #FAF9FE
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 28,
-    maxHeight: '86%',
+    paddingHorizontal: 24,
+    paddingTop: 24,
+    paddingBottom: 34,
+    minHeight: '72%',
+    maxHeight: '92%',
     borderWidth: 1,
     borderColor: 'rgba(194, 200, 197, 0.3)',
+  },
+  bodyScroll: {
+    flexGrow: 1,
+    flexShrink: 1,
   },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
+    marginBottom: 20,
   },
   sheetOverline: {
     fontFamily: FontFamily.semiBold,
@@ -529,17 +535,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   scrollContent: {
-    paddingBottom: 12,
+    paddingTop: 6,
+    paddingBottom: 28,
+    gap: 4,
   },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     backgroundColor: '#FFDAD6',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     borderRadius: 12,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   errorText: {
     fontFamily: FontFamily.medium,
@@ -552,9 +560,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 10,
     backgroundColor: '#FFDAD6',
-    padding: 12,
+    padding: 14,
     borderRadius: 12,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   conflictTextCol: {
     flex: 1,
@@ -575,14 +583,14 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 0.9,
     color: Colors.secondary,
-    marginTop: 10,
-    marginBottom: 6,
+    marginTop: 18,
+    marginBottom: 8,
   },
   textInput: {
     backgroundColor: Colors.surfaceContainerLowest,
     borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
     fontFamily: FontFamily.medium,
     fontSize: 14,
     color: Colors.onSurface,
@@ -592,14 +600,14 @@ const styles = StyleSheet.create({
   categoryGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
   },
   categoryChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
     borderRadius: BorderRadius.full,
     backgroundColor: Colors.surfaceContainerLow,
     borderWidth: 1,
@@ -626,14 +634,14 @@ const styles = StyleSheet.create({
   presetGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
   },
   presetPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
     borderRadius: 10,
     backgroundColor: Colors.surfaceContainerLow,
   },
@@ -652,25 +660,25 @@ const styles = StyleSheet.create({
   inputWithIcon: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
     backgroundColor: Colors.surfaceContainerLowest,
     borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
     borderWidth: 1,
     borderColor: 'rgba(194, 200, 197, 0.35)',
   },
   iconTextInput: {
     flex: 1,
     fontFamily: FontFamily.regular,
-    fontSize: 13,
+    fontSize: 14,
     color: Colors.onSurface,
     padding: 0,
   },
   togglesRow: {
     flexDirection: 'row',
-    gap: 10,
-    marginTop: 14,
+    gap: 12,
+    marginTop: 20,
   },
   togglePill: {
     flex: 1,
@@ -678,7 +686,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderRadius: 12,
     backgroundColor: Colors.surfaceContainerLow,
     borderWidth: 1,
@@ -702,8 +710,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    marginTop: 16,
-    paddingTop: 12,
+    marginTop: 20,
+    paddingTop: 16,
     borderTopWidth: 1,
     borderTopColor: Colors.surfaceContainerLow,
   },

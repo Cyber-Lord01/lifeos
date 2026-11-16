@@ -27,87 +27,101 @@ export const FloatingBottomDock: React.FC<BottomTabBarProps> = ({
   navigation,
 }) => {
   const insets = useSafeAreaInsets();
+  const bottomOffset = Math.max(insets.bottom, 12);
 
   return (
-    <View style={[styles.dockContainer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-      <BlurView
-        intensity={Platform.OS === 'ios' ? 80 : 100}
-        tint="light"
-        style={styles.blurSurface}
-      >
-        <View style={styles.dockInner}>
-          {state.routes.map((route, index) => {
-            const isFocused = state.index === index;
-            const tabConfig = TABS.find((t) => t.name === route.name) || {
-              name: route.name,
-              label: route.name,
-              icon: Home,
-            };
+    <View
+      style={[styles.dockContainer, { bottom: bottomOffset }]}
+      pointerEvents="box-none"
+    >
+      <View style={styles.dockShadowWrap}>
+        <BlurView
+          intensity={Platform.OS === 'ios' ? 75 : 85}
+          tint="light"
+          style={styles.blurSurface}
+        >
+          <View style={styles.dockInner}>
+            {state.routes.map((route, index) => {
+              const isFocused = state.index === index;
+              const tabConfig = TABS.find((t) => t.name === route.name) || {
+                name: route.name,
+                label: route.name,
+                icon: Home,
+              };
 
-            const IconComponent = tabConfig.icon;
-            const activeColor = Colors.primary;
-            const inactiveColor = Colors.outline;
+              const IconComponent = tabConfig.icon;
+              const activeColor = Colors.primary;
+              const inactiveColor = Colors.outline;
 
-            const onPress = () => {
-              const event = navigation.emit({
-                type: 'tabPress',
-                target: route.key,
-                canPreventDefault: true,
-              });
+              const onPress = () => {
+                const event = navigation.emit({
+                  type: 'tabPress',
+                  target: route.key,
+                  canPreventDefault: true,
+                });
 
-              if (!isFocused && !event.defaultPrevented) {
-                navigation.navigate(route.name);
-              }
-            };
+                if (!isFocused && !event.defaultPrevented) {
+                  navigation.navigate(route.name);
+                }
+              };
 
-            const onLongPress = () => {
-              navigation.emit({
-                type: 'tabLongPress',
-                target: route.key,
-              });
-            };
+              const onLongPress = () => {
+                navigation.emit({
+                  type: 'tabLongPress',
+                  target: route.key,
+                });
+              };
 
-            return (
-              <Pressable
-                key={route.key}
-                onPress={onPress}
-                onLongPress={onLongPress}
-                style={styles.tabButton}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: isFocused }}
-                accessibilityLabel={`${tabConfig.label}, tab ${index + 1} of ${state.routes.length}${isFocused ? ', active' : ''}`}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <View style={styles.iconWrapper}>
-                  <IconComponent
-                    size={22}
-                    color={isFocused ? activeColor : inactiveColor}
-                    strokeWidth={isFocused ? 2.2 : 1.8}
-                  />
-                </View>
-
-                <Text
-                  style={[
-                    styles.tabLabel,
-                    isFocused ? styles.activeTabLabel : styles.inactiveTabLabel,
+              return (
+                <Pressable
+                  key={route.key}
+                  onPress={onPress}
+                  onLongPress={onLongPress}
+                  style={({ pressed }) => [
+                    styles.tabButton,
+                    pressed && styles.tabButtonPressed,
                   ]}
-                  numberOfLines={1}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: isFocused }}
+                  accessibilityLabel={`${tabConfig.label}, tab ${index + 1} of ${state.routes.length}${isFocused ? ', active' : ''}`}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                  {tabConfig.label}
-                </Text>
+                  <View
+                    style={[
+                      styles.iconWrapper,
+                      isFocused && styles.iconWrapperActive,
+                    ]}
+                  >
+                    <IconComponent
+                      size={21}
+                      color={isFocused ? activeColor : inactiveColor}
+                      strokeWidth={isFocused ? 2.3 : 1.8}
+                    />
+                  </View>
 
-                {/* Stitch Active Indicator Dot */}
-                <View
-                  style={[
-                    styles.activeDot,
-                    { backgroundColor: isFocused ? Colors.primary : 'transparent' },
-                  ]}
-                />
-              </Pressable>
-            );
-          })}
-        </View>
-      </BlurView>
+                  <Text
+                    style={[
+                      styles.tabLabel,
+                      isFocused ? styles.activeTabLabel : styles.inactiveTabLabel,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {tabConfig.label}
+                  </Text>
+
+                  {/* Stitch Active Indicator: Refined pill bar */}
+                  <View
+                    style={[
+                      styles.activeIndicator,
+                      { backgroundColor: isFocused ? Colors.primary : 'transparent' },
+                    ]}
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
+        </BlurView>
+      </View>
     </View>
   );
 };
@@ -115,43 +129,65 @@ export const FloatingBottomDock: React.FC<BottomTabBarProps> = ({
 const styles = StyleSheet.create({
   dockContainer: {
     position: 'absolute',
-    bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 50,
   },
+  dockShadowWrap: {
+    width: '92%',
+    maxWidth: 420,
+    borderRadius: 32,
+    borderWidth: 1,
+    borderColor: Platform.select({
+      ios: 'rgba(255, 255, 255, 0.75)',
+      default: 'rgba(225, 230, 238, 0.85)',
+    }),
+    shadowColor: '#1A212B',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.12,
+    shadowRadius: 24,
+    elevation: 12,
+  },
   blurSurface: {
     width: '100%',
-    backgroundColor: Platform.OS === 'android' ? 'rgba(255, 255, 255, 0.94)' : 'rgba(255, 255, 255, 0.88)',
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-    shadowColor: '#20242C',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 20,
-    elevation: 8,
+    borderRadius: 32,
+    overflow: 'hidden',
+    backgroundColor: Platform.select({
+      ios: 'rgba(255, 255, 255, 0.78)',
+      android: 'rgba(255, 255, 255, 0.90)',
+      default: 'rgba(255, 255, 255, 0.84)',
+    }),
   },
   dockInner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
     height: 64,
-    paddingHorizontal: Spacing.sm,
+    paddingHorizontal: 8,
   },
   tabButton: {
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 58,
-    minHeight: 48,
-    paddingVertical: 4,
+    flex: 1,
+    minWidth: 54,
+    minHeight: 52,
+    paddingVertical: 2,
+  },
+  tabButtonPressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.95 }],
   },
   iconWrapper: {
     alignItems: 'center',
     justifyContent: 'center',
-    height: 24,
+    width: 38,
+    height: 26,
+    borderRadius: 13,
+  },
+  iconWrapperActive: {
+    backgroundColor: 'rgba(72, 97, 90, 0.09)',
   },
   tabLabel: {
     fontSize: 10,
@@ -168,10 +204,10 @@ const styles = StyleSheet.create({
     color: Colors.outline,
     fontWeight: '400',
   },
-  activeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    marginTop: 3,
+  activeIndicator: {
+    width: 14,
+    height: 3,
+    borderRadius: 1.5,
+    marginTop: 2,
   },
 });

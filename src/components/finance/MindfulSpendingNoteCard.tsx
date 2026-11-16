@@ -27,13 +27,13 @@ export const MindfulSpendingNoteCard: React.FC = () => {
 const styles = StyleSheet.create({
   outerWrap: {
     paddingHorizontal: 20,
-    marginTop: 22,
+    marginTop: 28,
   },
   card: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
-    padding: 16,
+    padding: 18,
     borderRadius: 14,
     backgroundColor: 'rgba(228, 225, 239, 0.45)', // tertiary-fixed/40
   },

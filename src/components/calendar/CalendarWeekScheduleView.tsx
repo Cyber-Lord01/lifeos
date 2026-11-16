@@ -271,7 +271,7 @@ const styles = StyleSheet.create({
   },
   dayCardSelected: {
     borderColor: Colors.primary,
-    backgroundColor: '#FAFDFB',
+    backgroundColor: Colors.onPrimaryContainer,
   },
   dayTopRow: {
     flexDirection: 'row',

@@ -20,6 +20,11 @@ import { SubscriptionsRibbonSection } from '../../components/finance/Subscriptio
 import { RecentTransactionsSection } from '../../components/finance/RecentTransactionsSection';
 import { MindfulSpendingNoteCard } from '../../components/finance/MindfulSpendingNoteCard';
 import {
+  FinanceCategoryTabs,
+  FinanceCategoryTab,
+} from '../../components/finance/FinanceCategoryTabs';
+import { FinanceBudgetSection } from '../../components/finance/FinanceBudgetSection';
+import {
   TransactionEditorModal,
   BillEditorModal,
   BudgetTargetModal,
@@ -49,6 +54,8 @@ export default function FinanceScreen() {
 
   const [selectedMonth, setSelectedMonth] =
     useState<FinanceMonthKey>('2024-10');
+  const [activeCategory, setActiveCategory] =
+    useState<FinanceCategoryTab>('overview');
 
   const [txModalVisible, setTxModalVisible] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
@@ -120,44 +127,97 @@ export default function FinanceScreen() {
             onSelectMonth={setSelectedMonth}
           />
 
-          {/* 3. Monthly Spending Overview & Cash Flow Metrics Card */}
-          <SpendingOverviewCard
-            summary={monthSummary}
-            daysLeftLabel={selectedMonthMeta.daysLeftLabel}
-            onEditBudgetPress={() => setBudgetModalVisible(true)}
+          {/* 2b. Category Switcher Pills */}
+          <FinanceCategoryTabs
+            activeTab={activeCategory}
+            onSelectTab={setActiveCategory}
+            counts={{
+              bills: bills.length,
+              transactions: monthSummary.eligibleTransactions.length,
+              subscriptions: subscriptions.length,
+            }}
           />
 
-          {/* 4. Weekly Distribution Velocity Chart Card */}
-          <WeeklyDistributionCard
-            weeklySpending={monthSummary.weeklySpending}
-            weeklyAverage={monthSummary.weeklyAverage}
-            cycleRangeLabel={selectedMonthMeta.cycleRangeLabel}
-          />
+          {activeCategory === 'overview' && (
+            <>
+              {/* 3. Monthly Spending Overview & Cash Flow Metrics Card */}
+              <SpendingOverviewCard
+                summary={monthSummary}
+                daysLeftLabel={selectedMonthMeta.daysLeftLabel}
+                onEditBudgetPress={() => setBudgetModalVisible(true)}
+              />
 
-          {/* 5. Upcoming Bills & Fixed Commitments */}
-          <UpcomingBillsSection
-            bills={bills}
-            onSelectBill={handleOpenEditBill}
-            onAddBillPress={handleOpenAddBill}
-          />
+              {/* 4. Weekly Distribution Velocity Chart Card */}
+              <WeeklyDistributionCard
+                weeklySpending={monthSummary.weeklySpending}
+                weeklyAverage={monthSummary.weeklyAverage}
+                cycleRangeLabel={selectedMonthMeta.cycleRangeLabel}
+              />
 
-          {/* 6. Active Subscriptions Horizontal Ribbon */}
-          <SubscriptionsRibbonSection
-            subscriptions={subscriptions}
-            onSelectSubscription={handleOpenEditSub}
-            onAddSubscriptionPress={handleOpenAddSub}
-          />
+              {/* 5. Upcoming Bills & Fixed Commitments */}
+              <UpcomingBillsSection
+                bills={bills}
+                onSelectBill={handleOpenEditBill}
+                onAddBillPress={handleOpenAddBill}
+              />
 
-          {/* 7. Recent Transactions Feed */}
-          <RecentTransactionsSection
-            recentTransactions={monthSummary.recentVisibleTransactions}
-            allMonthTransactions={monthSummary.eligibleTransactions}
-            onSelectTransaction={handleOpenEditTx}
-            onAddTransactionPress={handleOpenAddTx}
-          />
+              {/* 6. Active Subscriptions Horizontal Ribbon */}
+              <SubscriptionsRibbonSection
+                subscriptions={subscriptions}
+                onSelectSubscription={handleOpenEditSub}
+                onAddSubscriptionPress={handleOpenAddSub}
+              />
 
-          {/* 8. Reflective Mindful Spending AI Note */}
-          <MindfulSpendingNoteCard />
+              {/* 7. Recent Transactions Feed */}
+              <RecentTransactionsSection
+                recentTransactions={monthSummary.recentVisibleTransactions}
+                allMonthTransactions={monthSummary.eligibleTransactions}
+                onSelectTransaction={handleOpenEditTx}
+                onAddTransactionPress={handleOpenAddTx}
+              />
+
+              {/* 8. Reflective Mindful Spending AI Note */}
+              <MindfulSpendingNoteCard />
+            </>
+          )}
+
+          {activeCategory === 'bills' && (
+            <UpcomingBillsSection
+              bills={bills}
+              onSelectBill={handleOpenEditBill}
+              onAddBillPress={handleOpenAddBill}
+              isFocusedView
+            />
+          )}
+
+          {activeCategory === 'transactions' && (
+            <RecentTransactionsSection
+              recentTransactions={monthSummary.recentVisibleTransactions}
+              allMonthTransactions={monthSummary.eligibleTransactions}
+              onSelectTransaction={handleOpenEditTx}
+              onAddTransactionPress={handleOpenAddTx}
+              isFocusedView
+            />
+          )}
+
+          {activeCategory === 'subscriptions' && (
+            <SubscriptionsRibbonSection
+              subscriptions={subscriptions}
+              onSelectSubscription={handleOpenEditSub}
+              onAddSubscriptionPress={handleOpenAddSub}
+              isFocusedView
+            />
+          )}
+
+          {activeCategory === 'budgets' && (
+            <FinanceBudgetSection
+              summary={monthSummary}
+              daysLeftLabel={selectedMonthMeta.daysLeftLabel}
+              bills={bills}
+              subscriptions={subscriptions}
+              onEditBudgetPress={() => setBudgetModalVisible(true)}
+            />
+          )}
         </ScrollView>
 
         {/* Floating Copilot Trigger Pill */}
@@ -218,6 +278,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: Spacing.bottomDockOffset + 64,
+    paddingBottom: Spacing.bottomDockOffset + 76,
   },
 });

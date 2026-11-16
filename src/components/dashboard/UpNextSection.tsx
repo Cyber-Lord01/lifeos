@@ -141,14 +141,14 @@ export const UpNextSection: React.FC = () => {
 
 const styles = StyleSheet.create({
   section: {
-    marginBottom: Spacing.lg,
+    marginBottom: 42,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 2,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   sectionTitle: {
     fontFamily: Fonts.medium,
@@ -165,7 +165,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   cardsList: {
-    gap: 10,
+    gap: 18,
   },
   meetingCard: {
     flexDirection: 'row',
@@ -262,7 +262,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: 14,
+    padding: 16,
     shadowColor: '#20242C',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.03,

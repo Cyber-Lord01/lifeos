@@ -21,6 +21,7 @@ interface RecentTransactionsSectionProps {
   allMonthTransactions: Transaction[];
   onSelectTransaction: (tx: Transaction) => void;
   onAddTransactionPress: () => void;
+  isFocusedView?: boolean;
 }
 
 export const RecentTransactionsSection: React.FC<
@@ -30,12 +31,14 @@ export const RecentTransactionsSection: React.FC<
   allMonthTransactions,
   onSelectTransaction,
   onAddTransactionPress,
+  isFocusedView = false,
 }) => {
   const [showAll, setShowAll] = useState(false);
 
-  const displayedList = showAll
-    ? allMonthTransactions
-    : recentTransactions.slice(0, 6);
+  const displayedList =
+    isFocusedView || showAll
+      ? allMonthTransactions
+      : recentTransactions.slice(0, 6);
 
   const renderTxIcon = (tx: Transaction) => {
     const isCredit = tx.transactionType === 'credit';
@@ -93,34 +96,62 @@ export const RecentTransactionsSection: React.FC<
   };
 
   return (
-    <View style={styles.section}>
+    <View style={[styles.section, isFocusedView && styles.sectionFocused]}>
       {/* Section Header */}
       <View style={styles.headerRow}>
-        <Pressable
-          onPress={onAddTransactionPress}
-          accessibilityRole="button"
-          accessibilityLabel="Recent Transactions. Tap to add a transaction"
-        >
-          <Text style={styles.sectionTitle}>Recent Transactions</Text>
-        </Pressable>
+        <View style={styles.titleBlock}>
+          <View style={styles.titleRow}>
+            <Receipt size={16} color={Colors.primary} strokeWidth={2.2} />
+            <Text style={styles.sectionTitle}>
+              {isFocusedView ? 'Transactions' : 'Recent Transactions'}
+            </Text>
+          </View>
+          {isFocusedView && (
+            <Text style={styles.sectionSubtitle}>
+              {allMonthTransactions.length === 0
+                ? 'No entries in this period'
+                : `${allMonthTransactions.length} ${
+                    allMonthTransactions.length === 1 ? 'entry' : 'entries'
+                  } in period`}
+            </Text>
+          )}
+        </View>
 
-        <Pressable
-          onPress={() => setShowAll((prev) => !prev)}
-          style={({ pressed }) => [
-            styles.viewAllButton,
-            pressed && styles.pressed,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={
-            showAll ? 'Show recent transactions' : 'View all transactions'
-          }
-          hitSlop={8}
-        >
-          <Text style={styles.viewAllText}>
-            {showAll ? 'Show less' : 'View all'}
-          </Text>
-          <ChevronRight size={14} color={Colors.primary} strokeWidth={2.2} />
-        </Pressable>
+        <View style={styles.rightHeaderActions}>
+          {!isFocusedView && allMonthTransactions.length > 0 && (
+            <Pressable
+              onPress={() => setShowAll((prev) => !prev)}
+              style={({ pressed }) => [
+                styles.viewAllButton,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={
+                showAll ? 'Show recent transactions' : 'View all transactions'
+              }
+              hitSlop={8}
+            >
+              <Text style={styles.viewAllText}>
+                {showAll ? 'Show less' : 'View all'}
+              </Text>
+              <ChevronRight size={14} color={Colors.primary} strokeWidth={2.2} />
+            </Pressable>
+          )}
+
+          <Pressable
+            onPress={onAddTransactionPress}
+            style={({ pressed }) => [
+              styles.addTxPill,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Add new transaction"
+            hitSlop={8}
+          >
+            <Plus size={14} color="#FFFFFF" strokeWidth={2.5} />
+            <Text style={styles.addTxPillText}>Add</Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* Grouped Transactions Feed or Empty State */}
@@ -210,19 +241,38 @@ export const RecentTransactionsSection: React.FC<
 const styles = StyleSheet.create({
   section: {
     paddingHorizontal: 20,
-    marginTop: 22,
+    marginTop: 42,
     gap: 12,
+  },
+  sectionFocused: {
+    marginTop: 6,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
+  },
+  titleBlock: {
+    flex: 1,
+    gap: 2,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   sectionTitle: {
     fontFamily: FontFamily.semiBold,
     fontSize: 16,
     lineHeight: 22,
     color: Colors.onSurface,
+  },
+  sectionSubtitle: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+    lineHeight: 16,
+    color: Colors.onSurfaceVariant,
   },
   rightHeaderActions: {
     flexDirection: 'row',
@@ -232,27 +282,34 @@ const styles = StyleSheet.create({
   addTxPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    minHeight: 34,
     borderRadius: BorderRadius.full,
-    backgroundColor: Colors.secondaryContainer,
+    backgroundColor: Colors.primary,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.18,
+    shadowRadius: 6,
+    elevation: 2,
   },
   addTxPillText: {
     fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    lineHeight: 14,
-    color: Colors.primary,
+    fontSize: 12,
+    lineHeight: 16,
+    color: '#FFFFFF',
   },
   viewAllButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
+    paddingVertical: 4,
   },
   viewAllText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 10,
-    lineHeight: 14,
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12,
+    lineHeight: 16,
     color: Colors.primary,
   },
   groupCard: {
@@ -276,7 +333,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 24,
   },
   rowPressed: {
     backgroundColor: 'rgba(241, 243, 254, 0.5)',
@@ -299,7 +357,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceContainer, // #EBEDF9
   },
   iconCircleSage: {
-    backgroundColor: Colors.secondaryContainer, // #D5E7DC
+    backgroundColor: Colors.secondaryContainer,
   },
   textCol: {
     flex: 1,
@@ -319,13 +377,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: 4,
-    backgroundColor: Colors.secondaryContainer, // #D5E7DC
+    backgroundColor: Colors.secondaryContainer,
   },
   salaryBadgeText: {
     fontFamily: FontFamily.semiBold,
     fontSize: 10,
     lineHeight: 13,
-    color: Colors.onSecondaryContainer, // #58685F
+    color: Colors.onSecondaryContainer,
   },
   txSubtitle: {
     fontFamily: FontFamily.regular,
