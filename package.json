@@ -1,13 +1,13 @@
 {
   "name": "lifeos",
   "main": "expo-router/entry",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "pretest": "tsc src/utils/*.ts src/services/*.ts src/data/*.ts --outDir build-tests/src --module commonjs --target es2020 --skipLibCheck --esModuleInterop",
+    "pretest": "tsc src/utils/*.ts src/services/*.ts src/data/*.ts src/constants/*.ts src/context/*.tsx src/app/\\(auth\\)/*.tsx src/app/\\(onboarding\\)/*.tsx --rootDir src --outDir build-tests/src --module commonjs --target es2020 --skipLibCheck --esModuleInterop --jsx react-jsx",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {
@@ -16,12 +16,13 @@
     "@react-native-async-storage/async-storage": "^3.1.1",
     "expo": "^57.0.7",
     "expo-blur": "~57.0.2",
-    "expo-constants": "~57.0.6",
+    "expo-constants": "~57.0.10",
     "expo-font": "~57.0.1",
     "expo-image": "~57.0.1",
     "expo-linear-gradient": "~57.0.1",
     "expo-linking": "~57.0.3",
     "expo-router": "latest",
+    "expo-secure-store": "~57.0.1",
     "expo-splash-screen": "~57.0.4",
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.1",

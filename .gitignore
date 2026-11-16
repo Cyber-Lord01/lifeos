@@ -47,7 +47,7 @@ example
 /android
 
 # dev tools & user temp folders
-tools/
+/tools/
 .agents/
 .idea/
 New/
