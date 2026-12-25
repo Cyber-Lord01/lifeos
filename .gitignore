@@ -49,7 +49,9 @@ example
 
 # dev tools & user temp folders
 /tools/
-.agents/
+.agents/*
+!.agents/rules/
+!.agents/skills/
 .idea/
 New/
 scratch/

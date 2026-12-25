@@ -1,0 +1,46 @@
+{
+  "designSystemFoundation": {
+    "tokens": "src/constants/designTokens.ts",
+    "legacyBridge": "src/constants/theme.ts",
+    "onboardingBridge": "src/constants/onboardingTheme.ts",
+    "themeContext": "src/context/ThemeContext.tsx",
+    "webInputStyles": "src/utils/webInputStyles.ts",
+    "uiPrimitivesDir": "src/components/ui/",
+    "persistenceKeys": {
+      "themePreference": "@lifeos/theme_preference_v1",
+      "sidebarCollapsed": "@lifeos/sidebar_collapsed_v1"
+    }
+  },
+  "adaptiveShell": {
+    "rootLayout": "src/app/_layout.tsx",
+    "tabLayout": "src/app/(tabs)/_layout.tsx",
+    "shellOwner": "src/components/navigation/ApplicationShell.tsx",
+    "desktopSidebar": "src/components/navigation/DesktopSidebar.tsx",
+    "mobileDock": "src/components/navigation/FloatingBottomDock.tsx",
+    "sharedConfig": "src/components/navigation/navConfig.ts",
+    "responsiveRules": {
+      "desktopBreakpointPx": 900,
+      "sidebarExpandedWidthPx": 248,
+      "sidebarCollapsedWidthPx": 72,
+      "desktopMaxContentWidthPx": 1200,
+      "desktopMaxFormWidthPx": 520,
+      "mobileDockHeightPx": 64
+    },
+    "routeMapping": {
+      "index": "home",
+      "tasks": "tasks",
+      "calendar": "calendar",
+      "finance": "finance",
+      "profile": "profile"
+    }
+  },
+  "criticalInvariants": [
+    "Keep a single Expo Router <Tabs> instance in ApplicationShell switching tabBarPosition ('left' | 'bottom') without remounting active tab screens.",
+    "Preserve Stage 5.2B fail-closed ConfigurationErrorScreen (testID='api-config-error-screen') and RootNavigationGuard 4-state auth/onboarding flow in src/app/_layout.tsx.",
+    "Do not call applyWebThemeAttribute globally in src/app/_layout.tsx until active tab screens are migrated (verified by tests/webInputStyles.test.js).",
+    "Preserve exact testID='lifeos-input-group' counts: 2 in login.tsx, 4 in register.tsx, 1 in TasksSearchBar.tsx, 1 in CopilotInputDock.tsx, 1 in CalendarEventModal.tsx.",
+    "Preserve Stage 5.2E task filtering in src/app/(tabs)/tasks.tsx (scheduleBucket !== 'someday', ritualTime === 'afternoon' || ritualTime === 'anytime').",
+    "Keep ThemeContext isolated from LifeOSContext.tsx; never break AI action explicit confirmation, privacy redaction, or permission controls.",
+    "Keep all UI/theme code compatible with Node test runner mocks (guard useColorScheme, useWindowDimensions, Platform.select, Pressable, AccessibilityInfo, StyleSheet.absoluteFill)."
+  ]
+}

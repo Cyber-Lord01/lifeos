@@ -1,0 +1,56 @@
+{
+  "currentPhase": "Ready for Phase 4 — Visual Polish Upgrade & Home Dashboard / Tasks Migration",
+  "phases": [
+    {
+      "id": "Phase 1B",
+      "name": "Unified Design-System Foundation",
+      "status": "complete"
+    },
+    {
+      "id": "Phase 2B",
+      "name": "Adaptive Shell & Navigation",
+      "status": "complete"
+    },
+    {
+      "id": "Phase 3",
+      "name": "Onboarding (5 Slides) & Authentication (Login/Register)",
+      "status": "complete"
+    },
+    {
+      "id": "Phase 4",
+      "name": "Visual Polish Upgrade + Home Dashboard & Tasks Migration",
+      "status": "next",
+      "goals": [
+        "Upgrade shared visual primitives with expo-linear-gradient depth, top-edge glass specular highlights, SVG RadialGradient ambient halos, and desktop Web hover states",
+        "Migrate Home Dashboard (index.tsx + src/components/dashboard/*) to Obsidian Dark / Light parity with a hero Daily Focus card, 2-column desktop Bento grid, glowing SVG progress ring, and removal of duplicate notification bell chrome",
+        "Migrate Tasks & Routines (tasks.tsx + src/components/tasks/*) with Emerald/Teal accents while preserving Stage 5.2E filters and FAB coordination",
+        "Update ScreenContainer background and StatusBar synchronization once active tab canvases adopt dark mode"
+      ]
+    },
+    {
+      "id": "Phase 5",
+      "name": "Calendar & Schedule Migration",
+      "status": "pending",
+      "goals": [
+        "Migrate calendar.tsx + src/components/calendar/* with Blue/Cyan accents, glowing current-time indicator, focus block elevation, and responsive desktop layout"
+      ]
+    },
+    {
+      "id": "Phase 6",
+      "name": "Finance, Bills & Subscriptions Migration",
+      "status": "pending",
+      "goals": [
+        "Migrate finance.tsx + src/components/finance/* with Teal/Blue analytical hierarchy, tabular numerals, gradient SVG sparklines/bars, and multi-column desktop summaries"
+      ]
+    },
+    {
+      "id": "Phase 7",
+      "name": "AI Copilot & Profile/Settings Migration",
+      "status": "pending",
+      "goals": [
+        "Migrate copilot.tsx + src/components/copilot/* with Violet/Cyan intelligence surfaces while strictly preserving explicit confirmation, permission, and privacy workflows",
+        "Migrate profile.tsx + src/components/profile/* and connect Profile's theme selector to ThemeContext.setPreference()"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "project": "LifeOS",
+  "description": "AI-powered Personal Life Management System (React Native, Expo Router, TypeScript + Python, FastAPI, SQLAlchemy)",
+  "designDirection": {
+    "name": "Adaptive Intelligence — Balanced Futuristic",
+    "primaryTheme": "Obsidian Dark (#080B12 canvas, #121A29 primary surface, #182235 elevated surface)",
+    "lightTheme": "Soft Neutral Light (#F7F9FC canvas, #FFFFFF primary surface)",
+    "themeModes": ["dark", "light", "system"],
+    "typography": "DM Sans exclusively (DMSans_400Regular/500Medium/600SemiBold/700Bold) with tabular-nums for financial/metric values; zero Inter references",
+    "accents": {
+      "primary": "Electric Cyan (#36D9F5 dark / #0891B2 light)",
+      "tasks": "Emerald / Teal",
+      "calendar": "Blue / Cyan",
+      "finance": "Teal / Blue",
+      "copilot": "Violet / Cyan"
+    }
+  },
+  "completedMilestones": [
+    "Stage 5.2B: Fail-closed release API configuration guard (ConfigurationErrorScreen)",
+    "Stage 5.2C-5.2E: Copilot activity experience, recommendation/approval cards, and task composer",
+    "Assignment 02 Phase 1B: Unified Design-System Foundation (designTokens.ts, ThemeContext.tsx, webInputStyles.ts, src/components/ui/*, DM Sans exclusive)",
+    "Assignment 02 Phase 2B: Adaptive Application Shell (ApplicationShell.tsx, DesktopSidebar.tsx, FloatingBottomDock.tsx, navConfig.ts, responsive ScreenContainer, coordinated FloatingCopilotPill & Tasks FAB)",
+    "Assignment 02 Phase 3: Onboarding & Authentication Migration (onboardingTheme.ts bridge, 5-step onboarding slides, LoginScreen & RegisterScreen)"
+  ],
+  "verifiedBaseline": {
+    "branch": "main",
+    "typecheck": "npx tsc --noEmit (0 errors)",
+    "frontendTests": "npm test -> 330/330 passing (0 failed, 0 skipped)"
+  },
+  "auditClassifications": {
+    "notPresentDoNotInvent": [
+      "Forgot Password Flow Screen",
+      "Email/OTP Verification Screen",
+      "Separate Notifications Inbox Screen",
+      "Dedicated Habits Screen (habits exist as rituals inside Tasks & Routines)"
+    ],
+    "notCaptured": [
+      "Dedicated Notes / Markdown Knowledge Vault",
+      "Global Command Palette (Cmd + K)",
+      "Pomodoro Visual Timer Overlay",
+      "Calendar Conflict Resolution Wizard",
+      "Financial Savings Goal Tracker"
+    ]
+  }
+}
