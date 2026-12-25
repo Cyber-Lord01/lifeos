@@ -1,75 +1,102 @@
 import React from 'react';
-import { View, Text, Pressable, StyleSheet, Platform } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
-import { Home, CheckCircle2, Calendar, Wallet, User } from 'lucide-react-native';
-import { Colors, Typography, Spacing } from '../../constants/theme';
-import { Tabs } from 'expo-router';
+import { useTheme } from '../../context/ThemeContext';
+import {
+  BottomTabBarProps,
+  MOBILE_DOCK_HEIGHT,
+  emitTabLongPress,
+  emitTabPressAndNavigate,
+  getMobileDockBottom,
+  getTabMetadata,
+  routeNameToNavKey,
+} from './navConfig';
 
-export type BottomTabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
+export type { BottomTabBarProps };
 
-interface TabItemConfig {
-  name: string;
-  label: string;
-  icon: React.ComponentType<{ size: number; color: string; strokeWidth?: number }>;
-}
-
-const TABS: TabItemConfig[] = [
-  { name: 'index', label: 'Home', icon: Home },
-  { name: 'tasks', label: 'Tasks', icon: CheckCircle2 },
-  { name: 'calendar', label: 'Calendar', icon: Calendar },
-  { name: 'finance', label: 'Finance', icon: Wallet },
-  { name: 'profile', label: 'Profile', icon: User },
-];
-
+/**
+ * Refined floating translucent mobile bottom dock aligned with Adaptive Intelligence tokens.
+ * Consumes ThemeContext for Dark/Light surfaces, BlurView tinting, module accents, and DM Sans.
+ */
 export const FloatingBottomDock: React.FC<BottomTabBarProps> = ({
   state,
+  descriptors,
   navigation,
 }) => {
   const insets = useSafeAreaInsets();
-  const bottomOffset = Math.max(insets.bottom, 12);
+  const {
+    isDark,
+    colors,
+    fonts,
+    radii,
+    elevation,
+    layout,
+    getModuleAccent,
+  } = useTheme();
+
+  const bottomOffset = getMobileDockBottom(insets.bottom);
+  const dockRadius = radii.xxl;
+  const fallbackSurfaceBackground =
+    typeof Platform?.select === 'function'
+      ? Platform.select({
+          ios: isDark ? 'rgba(13, 18, 32, 0.78)' : 'rgba(255, 255, 255, 0.82)',
+          android: isDark ? 'rgba(13, 18, 32, 0.92)' : 'rgba(255, 255, 255, 0.94)',
+          default: colors.surfaceFloating,
+        }) ?? colors.surfaceFloating
+      : colors.surfaceFloating;
 
   return (
     <View
+      testID="mobile-bottom-dock"
+      accessibilityRole="tablist"
       style={[styles.dockContainer, { bottom: bottomOffset }]}
       pointerEvents="box-none"
     >
-      <View style={styles.dockShadowWrap}>
+      <View
+        style={[
+          elevation.floating,
+          styles.dockShadowWrap,
+          {
+            borderRadius: dockRadius,
+            borderColor: colors.borderSubtle,
+            backgroundColor: 'transparent',
+          },
+        ]}
+      >
         <BlurView
           intensity={Platform.OS === 'ios' ? 75 : 85}
-          tint="light"
-          style={styles.blurSurface}
+          tint={isDark ? 'dark' : 'light'}
+          style={[
+            styles.blurSurface,
+            {
+              borderRadius: dockRadius,
+              backgroundColor: fallbackSurfaceBackground,
+            },
+          ]}
         >
           <View style={styles.dockInner}>
             {state.routes.map((route, index) => {
               const isFocused = state.index === index;
-              const tabConfig = TABS.find((t) => t.name === route.name) || {
-                name: route.name,
-                label: route.name,
-                icon: Home,
-              };
+              const tabConfig = getTabMetadata(route.name);
+              const descriptorTitle = descriptors?.[route.key]?.options?.title;
+              const label =
+                typeof descriptorTitle === 'string' && descriptorTitle.length > 0
+                  ? descriptorTitle
+                  : tabConfig.label;
 
+              const navKey = routeNameToNavKey(route.name);
+              const accent = getModuleAccent(navKey);
               const IconComponent = tabConfig.icon;
-              const activeColor = Colors.primary;
-              const inactiveColor = Colors.outline;
+              const activeColor = accent.primary;
+              const inactiveColor = colors.textMuted;
 
               const onPress = () => {
-                const event = navigation.emit({
-                  type: 'tabPress',
-                  target: route.key,
-                  canPreventDefault: true,
-                });
-
-                if (!isFocused && !event.defaultPrevented) {
-                  navigation.navigate(route.name);
-                }
+                emitTabPressAndNavigate(navigation, route, isFocused);
               };
 
               const onLongPress = () => {
-                navigation.emit({
-                  type: 'tabLongPress',
-                  target: route.key,
-                });
+                emitTabLongPress(navigation, route);
               };
 
               return (
@@ -79,17 +106,18 @@ export const FloatingBottomDock: React.FC<BottomTabBarProps> = ({
                   onLongPress={onLongPress}
                   style={({ pressed }) => [
                     styles.tabButton,
+                    { minHeight: Math.max(52, layout.mobile.minTouchTarget) },
                     pressed && styles.tabButtonPressed,
                   ]}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: isFocused }}
-                  accessibilityLabel={`${tabConfig.label}, tab ${index + 1} of ${state.routes.length}${isFocused ? ', active' : ''}`}
+                  accessibilityLabel={`${label}, tab ${index + 1} of ${state.routes.length}${isFocused ? ', active' : ''}`}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <View
                     style={[
                       styles.iconWrapper,
-                      isFocused && styles.iconWrapperActive,
+                      isFocused && { backgroundColor: accent.tint },
                     ]}
                   >
                     <IconComponent
@@ -102,18 +130,21 @@ export const FloatingBottomDock: React.FC<BottomTabBarProps> = ({
                   <Text
                     style={[
                       styles.tabLabel,
-                      isFocused ? styles.activeTabLabel : styles.inactiveTabLabel,
+                      {
+                        fontFamily: isFocused ? fonts.semiBold : fonts.medium,
+                        color: isFocused ? activeColor : inactiveColor,
+                        fontWeight: isFocused ? '600' : '500',
+                      },
                     ]}
                     numberOfLines={1}
                   >
-                    {tabConfig.label}
+                    {label}
                   </Text>
 
-                  {/* Stitch Active Indicator: Refined pill bar */}
                   <View
                     style={[
                       styles.activeIndicator,
-                      { backgroundColor: isFocused ? Colors.primary : 'transparent' },
+                      { backgroundColor: isFocused ? activeColor : 'transparent' },
                     ]}
                   />
                 </Pressable>
@@ -138,33 +169,17 @@ const styles = StyleSheet.create({
   dockShadowWrap: {
     width: '92%',
     maxWidth: 420,
-    borderRadius: 32,
     borderWidth: 1,
-    borderColor: Platform.select({
-      ios: 'rgba(255, 255, 255, 0.75)',
-      default: 'rgba(225, 230, 238, 0.85)',
-    }),
-    shadowColor: '#1A212B',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.12,
-    shadowRadius: 24,
-    elevation: 12,
   },
   blurSurface: {
     width: '100%',
-    borderRadius: 32,
     overflow: 'hidden',
-    backgroundColor: Platform.select({
-      ios: 'rgba(255, 255, 255, 0.78)',
-      android: 'rgba(255, 255, 255, 0.90)',
-      default: 'rgba(255, 255, 255, 0.84)',
-    }),
   },
   dockInner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    height: 64,
+    height: MOBILE_DOCK_HEIGHT,
     paddingHorizontal: 8,
   },
   tabButton: {
@@ -172,7 +187,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flex: 1,
     minWidth: 54,
-    minHeight: 52,
     paddingVertical: 2,
   },
   tabButtonPressed: {
@@ -186,23 +200,10 @@ const styles = StyleSheet.create({
     height: 26,
     borderRadius: 13,
   },
-  iconWrapperActive: {
-    backgroundColor: 'rgba(72, 97, 90, 0.09)',
-  },
   tabLabel: {
     fontSize: 10,
     marginTop: 2,
     letterSpacing: 0.2,
-  },
-  activeTabLabel: {
-    fontFamily: Typography.labelSm.fontFamily,
-    color: Colors.primary,
-    fontWeight: '600',
-  },
-  inactiveTabLabel: {
-    fontFamily: Typography.labelSm.fontFamily,
-    color: Colors.outline,
-    fontWeight: '400',
   },
   activeIndicator: {
     width: 14,

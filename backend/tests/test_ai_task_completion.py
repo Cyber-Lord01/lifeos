@@ -241,11 +241,11 @@ class TestStage50M4PermissionsAndRegistration(_M4TestBase):
             ["list_tasks", "get_task"],
         )
 
-        # 3. Write-only (`allow_tasks_context=False`, `allow_tasks_write=True`) -> ONLY propose_create_task
+        # 3. Write-only (`allow_tasks_context=False`, `allow_tasks_write=True`) -> ONLY prepare_task_composer advertised
         perms_write_only = UserPrivacyPermissions(allow_tasks_context=False, allow_tasks_write=True)
         self.assertEqual(
             [d.name for d in DEFAULT_TOOL_REGISTRY.list_permitted_definitions(perms_write_only)],
-            ["propose_create_task"],
+            ["prepare_task_composer"],
         )
 
         # Executor and handler must fail closed in write-only mode too
@@ -270,11 +270,11 @@ class TestStage50M4PermissionsAndRegistration(_M4TestBase):
                 ProposeCompleteTaskArgs(task_id=task.id),
             )
 
-        # 4. Both True -> all 4 task tools exposed (list_tasks, get_task, propose_create_task, propose_complete_task)
+        # 4. Both True -> advertised task tools (list_tasks, get_task, prepare_task_composer, propose_complete_task)
         perms_both = UserPrivacyPermissions(allow_tasks_context=True, allow_tasks_write=True)
         self.assertEqual(
             [d.name for d in DEFAULT_TOOL_REGISTRY.list_permitted_definitions(perms_both)],
-            ["list_tasks", "get_task", "propose_create_task", "propose_complete_task"],
+            ["list_tasks", "get_task", "prepare_task_composer", "propose_complete_task"],
         )
 
         # 5. Ephemeral mode -> empty list and fail-closed handler
@@ -758,8 +758,8 @@ class TestStage50M4ProposalAndExecutionLifecycle(_M4TestBase):
                     tool_calls=[
                         AIToolCall(
                             id="call_dup_2",
-                            name="propose_create_task",
-                            arguments={"title": "Follow-up task"},
+                            name="propose_complete_task",
+                            arguments={"task_id": task.id},
                         )
                     ],
                     finish_reason="tool_calls",

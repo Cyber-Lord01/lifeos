@@ -2,6 +2,7 @@ import React from 'react';
 import { View, ScrollView, StyleSheet, StyleProp, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Spacing } from '../../constants/theme';
+import { useTheme } from '../../context/ThemeContext';
 
 interface ScreenContainerProps {
   children: React.ReactNode;
@@ -19,11 +20,21 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
   hasBottomDock = true,
 }) => {
   const insets = useSafeAreaInsets();
+  const { isDesktop, layout } = useTheme();
 
   const containerPaddingTop = Math.max(insets.top, 16);
-  const containerPaddingBottom = hasBottomDock
-    ? Spacing.bottomDockOffset + insets.bottom + 16
-    : insets.bottom + 16;
+  const containerPaddingBottom =
+    hasBottomDock && !isDesktop
+      ? Spacing.bottomDockOffset + insets.bottom + 16
+      : Math.max(insets.bottom, 24);
+
+  const desktopContentConstraint: ViewStyle | undefined = isDesktop
+    ? {
+        maxWidth: layout.desktop.maxContentWidth,
+        width: '100%',
+        alignSelf: 'center',
+      }
+    : undefined;
 
   if (scrollable) {
     return (
@@ -37,6 +48,8 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
               paddingBottom: containerPaddingBottom,
             },
             contentContainerStyle,
+            desktopContentConstraint,
+            isDesktop ? { paddingBottom: containerPaddingBottom } : undefined,
           ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -48,18 +61,19 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
   }
 
   return (
-    <View
-      style={[
-        styles.root,
-        styles.fixedContent,
-        {
-          paddingTop: containerPaddingTop,
-          paddingBottom: containerPaddingBottom,
-        },
-        style,
-      ]}
-    >
-      {children}
+    <View style={[styles.root, style]}>
+      <View
+        style={[
+          styles.fixedContent,
+          {
+            paddingTop: containerPaddingTop,
+            paddingBottom: containerPaddingBottom,
+          },
+          desktopContentConstraint,
+        ]}
+      >
+        {children}
+      </View>
     </View>
   );
 };
@@ -73,6 +87,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
   },
   fixedContent: {
+    flex: 1,
     paddingHorizontal: Spacing.lg,
   },
 });

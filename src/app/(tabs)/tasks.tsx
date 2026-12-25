@@ -14,11 +14,14 @@ import { MindfulInspirationBanner } from '../../components/tasks/MindfulInspirat
 import { TaskEditorModal } from '../../components/tasks/TaskEditorModal';
 import { Colors, Fonts, Spacing, BorderRadius } from '../../constants/theme';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { useTheme } from '../../context/ThemeContext';
+import { getFloatingControlBottom } from '../../components/navigation/navConfig';
 import { Task, LifeDomain, TaskPriority } from '../../types';
 
 export default function TasksScreen() {
   const insets = useSafeAreaInsets();
-  const fabBottom = 64 + Math.max(insets.bottom, 12) + 14;
+  const { isDesktop } = useTheme();
+  const fabBottom = getFloatingControlBottom(insets.bottom, isDesktop);
 
   const {
     tasks,
@@ -80,6 +83,7 @@ export default function TasksScreen() {
       tasks.filter(
         (t) =>
           t.scheduleBucket !== 'upcoming' &&
+          t.scheduleBucket !== 'someday' &&
           t.ritualTime === 'morning' &&
           (hasSearchOrSubFilter ? true : t.showOnTodayView || !t.completed) &&
           matchesSearchAndFilters(t)
@@ -92,7 +96,8 @@ export default function TasksScreen() {
       tasks.filter(
         (t) =>
           t.scheduleBucket !== 'upcoming' &&
-          t.ritualTime === 'afternoon' &&
+          t.scheduleBucket !== 'someday' &&
+          (t.ritualTime === 'afternoon' || t.ritualTime === 'anytime') &&
           matchesSearchAndFilters(t)
       ),
     [tasks, searchQuery, selectedDomain, selectedPriority]
@@ -103,18 +108,19 @@ export default function TasksScreen() {
       tasks.filter(
         (t) =>
           t.scheduleBucket !== 'upcoming' &&
+          t.scheduleBucket !== 'someday' &&
           t.ritualTime === 'evening' &&
           matchesSearchAndFilters(t)
       ),
     [tasks, searchQuery, selectedDomain, selectedPriority]
   );
 
-  // Upcoming view tasks (scheduled upcoming tasks)
+  // Upcoming view tasks (scheduled upcoming or someday tasks)
   const upcomingViewTasks = useMemo(
     () =>
       tasks.filter(
         (t) =>
-          t.scheduleBucket === 'upcoming' &&
+          (t.scheduleBucket === 'upcoming' || t.scheduleBucket === 'someday') &&
           !t.completed &&
           matchesSearchAndFilters(t)
       ),

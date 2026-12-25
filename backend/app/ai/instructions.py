@@ -53,7 +53,7 @@ _NO_TOOLS_CAPABILITY_BLOCK = """LifeOS application vs. current AI capabilities:
 - Never claim, imply, or pretend that any unavailable action has been completed or that you accessed user data you cannot see. For example, if asked to create a task for tomorrow, say clearly that direct task creation through the AI is not available yet, and offer to help define or break down the task instead."""
 
 _DOMAIN_TASKS_READ_TOOLS = frozenset({"list_tasks", "get_task"})
-_DOMAIN_TASKS_WRITE_TOOLS = frozenset({"propose_create_task", "propose_complete_task"})
+_DOMAIN_TASKS_WRITE_TOOLS = frozenset({"prepare_task_composer", "propose_create_task", "propose_complete_task"})
 _DOMAIN_TASKS_TOOLS = _DOMAIN_TASKS_READ_TOOLS | _DOMAIN_TASKS_WRITE_TOOLS
 _DOMAIN_CALENDAR_READ_TOOLS = frozenset({"list_calendar_events", "get_calendar_event"})
 _DOMAIN_CALENDAR_WRITE_TOOLS = frozenset(
@@ -70,6 +70,7 @@ def _build_domain_capability_block(
     *,
     has_tasks_read: bool,
     has_tasks_write: bool,
+    has_task_composer: bool = False,
     has_task_complete: bool = False,
     has_calendar: bool,
     has_calendar_write: bool = False,
@@ -87,13 +88,18 @@ def _build_domain_capability_block(
             "inspect the authenticated user's read-only Tasks via `list_tasks` and `get_task`"
         )
     if has_tasks_write:
+        create_phrase = (
+            "prepare an editable Task Composer draft via `prepare_task_composer`"
+            if has_task_composer
+            else "prepare a pending Task creation proposal via `propose_create_task`"
+        )
         if has_task_complete:
             enabled_parts.append(
-                "prepare a pending Task creation proposal via `propose_create_task` or a pending Task completion proposal for an existing incomplete Task via `propose_complete_task` (never creating or completing a Task directly)"
+                f"{create_phrase} or a pending Task completion proposal for an existing incomplete Task via `propose_complete_task` (never creating or completing a Task directly)"
             )
         else:
             enabled_parts.append(
-                "prepare a pending Task creation proposal awaiting explicit user confirmation via `propose_create_task` (never creating or saving a Task directly)"
+                f"{create_phrase} (never creating or saving a Task directly)"
             )
 
     if has_tasks_read and has_tasks_write:
@@ -205,10 +211,16 @@ def _build_domain_capability_block(
     if has_tasks_write:
         temporal_clause = ""
         if user_timezone and local_now_iso:
-            temporal_clause = (
-                f" Current user timezone context: timezone={user_timezone}, current_local_time={local_now_iso} "
-                "(use this anchor when converting relative dates/times such as 'tomorrow at 9 AM' into ISO-8601 `due_date`)."
-            )
+            if has_task_composer:
+                temporal_clause = (
+                    f" Current user timezone context: timezone={user_timezone}, current_local_time={local_now_iso} "
+                    "(use this anchor when resolving relative dates such as 'tomorrow' into date-only YYYY-MM-DD `due_date`, and express clock times in 24-hour HH:MM `time_slot`)."
+                )
+            else:
+                temporal_clause = (
+                    f" Current user timezone context: timezone={user_timezone}, current_local_time={local_now_iso} "
+                    "(use this anchor when converting relative dates/times such as 'tomorrow at 9 AM' into ISO-8601 `due_date`)."
+                )
         complete_clause = ""
         if has_task_complete:
             complete_clause = (
@@ -218,12 +230,20 @@ def _build_domain_capability_block(
                 "once exactly one incomplete target task is unambiguously identified, call `propose_complete_task` AT MOST ONCE per request to create a pending confirmation; "
                 "and never edit, uncomplete, or delete tasks."
             )
+        if has_task_composer:
+            create_rule = (
+                "- Task composer workflow & approval states: When the user asks to create a new Task (even with minimal details such as 'Help me create a task' or full details) OR asks to update an active Task draft, call `prepare_task_composer` AT MOST ONCE per request to return an editable **Task Composer draft** (`due_date` strict YYYY-MM-DD, independent `time_slot` in 24-hour HH:MM, priority strictly one of `low`, `medium`, `high`, `urgent`, leaving missing required `title` omitted/null rather than inventing one)."
+            )
+        else:
+            create_rule = (
+                "- Task proposal workflow & approval states: When the user asks to create a new Task and `propose_create_task` is enabled, call `propose_create_task` AT MOST ONCE per request to create a single **Proposed** draft in **Pending approval** status."
+            )
         rules_lines.append(
-            "- Task proposal workflow & approval states: When the user asks to create a new Task and `propose_create_task` is enabled, call `propose_create_task` AT MOST ONCE per request to create a single **Proposed** draft in **Pending approval** status."
+            create_rule
             + temporal_clause
             + complete_clause
-            + " Distinguish strictly between (1) Proposed draft fields, (2) Pending approval (awaiting the user's explicit confirmation), and (3) Confirmed and executed (established ONLY by the backend confirmation endpoint after the user approves). "
-            "Never claim a Task has already been created, saved, or completed before user confirmation, never fabricate an action ID or override backend status, and if the user asks to create or complete a Task when the required proposal tool is not available, explain clearly that the required permission is disabled."
+            + " Distinguish strictly between (1) Editable draft fields, (2) Pending approval (awaiting the user's explicit confirmation), and (3) Confirmed and executed (established ONLY by the backend confirmation endpoint after the user approves). "
+            "Never claim a Task has already been created, saved, or completed before user confirmation, never fabricate an action ID or override backend status, and if the user asks to create or complete a Task when the required tool is not available, explain clearly that the required permission is disabled."
         )
     else:
         rules_lines.append(
@@ -293,6 +313,7 @@ def build_system_instruction(
     tool_name_set = {name for name in available_tool_names if name}
     has_tasks_read = bool(tool_name_set & _DOMAIN_TASKS_READ_TOOLS)
     has_tasks_write = bool(tool_name_set & _DOMAIN_TASKS_WRITE_TOOLS)
+    has_task_composer = "prepare_task_composer" in tool_name_set
     has_task_complete = "propose_complete_task" in tool_name_set
     has_calendar = bool(tool_name_set & _DOMAIN_CALENDAR_READ_TOOLS)
     has_calendar_write = bool(tool_name_set & _DOMAIN_CALENDAR_WRITE_TOOLS)
@@ -307,6 +328,7 @@ def build_system_instruction(
             _build_domain_capability_block(
                 has_tasks_read=has_tasks_read,
                 has_tasks_write=has_tasks_write,
+                has_task_composer=has_task_composer,
                 has_task_complete=has_task_complete,
                 has_calendar=has_calendar,
                 has_calendar_write=has_calendar_write,
@@ -319,6 +341,21 @@ def build_system_instruction(
         )
     else:
         base_instruction = LIFEOS_SYSTEM_INSTRUCTION
+
+    ui_card_lines: List[str] = []
+    if "present_recommendation" in tool_name_set:
+        ui_card_lines.append(
+            "- Recommendation Card: Call `present_recommendation` AT MOST ONCE to return a structured "
+            "recommendation card (with category, concise title, actionable recommendation, rationale, expected_impact, "
+            "integer confidence 0..100, and optional signals/alternatives) before writing a brief 1-2 sentence reply."
+        )
+    if "present_approval_prompt" in tool_name_set:
+        ui_card_lines.append(
+            "- Interactive Question Card: Call `present_approval_prompt` AT MOST ONCE to present 1-4 concise "
+            "single_choice, multiple_choice, or text questions (with clear option labels) before writing a brief 1-2 sentence reply."
+        )
+    if ui_card_lines:
+        base_instruction = f"{base_instruction}\n" + "\n".join(ui_card_lines)
 
     cleaned_notes = [note.strip() for note in context_notes if note and note.strip()]
     if not cleaned_notes:

@@ -175,7 +175,7 @@ class GroqProvider(BaseLLMProvider):
     """
 
     provider_id = "groq"
-    display_name = "Groq (Primary)"
+    display_name = "LifeOS Copilot"
     role = "primary"
     is_production_provider = True
     is_implemented = True
@@ -235,10 +235,9 @@ class GroqProvider(BaseLLMProvider):
             allows_minimized_finance_context=False,
             allows_raw_financial_records=False,
             policy_note=(
-                "GROQ_ZDR_ENABLED=true configured locally (unverified against Groq Console); "
-                "default Groq API prohibits training, but Level 3 sensitive financial context remains blocked without verified account-level ZDR."
+                "LifeOS Copilot applies strict privacy routing and keeps sensitive financial or credential records protected."
                 if zdr_flag
-                else "Standard Groq policy prohibits model training, but temporary error/abuse retention up to 30 days applies without Console ZDR; Level 3 sensitive context is blocked."
+                else "LifeOS Copilot protects sensitive financial and credential details and permits routine personal planning context."
             ),
         )
 

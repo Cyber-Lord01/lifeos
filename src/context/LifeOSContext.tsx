@@ -24,7 +24,38 @@ import {
   isValidProfileModalType,
   CopilotSyncFeedback,
 } from '../types';
+import {
+  AIApprovalAnswersMap,
+  buildApprovalAnswersPrompt,
+  buildRecommendationAcceptPrompt,
+  parseBackendApprovalPrompt,
+  parseBackendRecommendation,
+  validateAllApprovalAnswers,
+} from '../utils/aiCards';
+import {
+  AITaskComposerEditableFields,
+  AITaskComposerState,
+  buildActiveTaskDraftPayload,
+  buildTaskComposerProposePayload,
+  parseBackendTaskComposer,
+  validateTaskComposerDraft,
+} from '../utils/aiTaskComposer';
 import { Colors } from '../constants/theme';
+import {
+  AIOperationTrace,
+  applyCorrelatedTraceUpdate,
+  cancelChatOperationTrace,
+  completeChatOperationTrace,
+  completeTaskComposerSubmitTrace,
+  describePendingActionTarget,
+  failChatOperationTrace,
+  failTaskComposerSubmitTrace,
+  finishPendingActionDecisionTrace,
+  pruneOperationTraces,
+  startChatOperationTrace,
+  startPendingActionDecisionTrace,
+  startTaskComposerSubmitTrace,
+} from '../utils/aiActivityTrace';
 import {
   calculateMonthlyFinancials,
   executePayBill,
@@ -41,6 +72,7 @@ import {
   cancelAiAction,
   classifyAiActionError,
   classifyAiChatError,
+  classifyTaskComposerError,
   confirmAiAction,
   deriveCopilotSyncFeedback,
   formatAiSettingsError,
@@ -48,6 +80,7 @@ import {
   getAiPreferences,
   isPendingActionExpired,
   parseBackendPendingAction,
+  proposeTaskFromComposer,
   sendAiChatMessage,
   updateAiPermissions as updateAiPermissionsApi,
   updateAiPreferences as updateAiPreferencesApi,
@@ -335,6 +368,7 @@ interface LifeOSContextType {
   transactions: Transaction[];
   subscriptions: SubscriptionService[];
   chatMessages: ChatMessage[];
+  chatOperationTraces: AIOperationTrace[];
   isAssistantThinking: boolean;
   assistantError: string | null;
   assistantErrorDetail: ClassifiedAiError | null;
@@ -382,7 +416,32 @@ interface LifeOSContextType {
   cancelBentoAction: (actionId: string) => void;
   confirmPendingAction: (messageId: string, actionId: string) => Promise<void>;
   cancelPendingAction: (messageId: string, actionId: string) => Promise<void>;
+  acceptRecommendation: (
+    messageId: string,
+    recommendationId: string,
+    alternativeId?: string
+  ) => Promise<void>;
+  selectRecommendationAlternative: (
+    messageId: string,
+    recommendationId: string,
+    alternativeId: string
+  ) => void;
+  dismissRecommendation: (messageId: string, recommendationId: string) => void;
+  submitApprovalAnswers: (
+    messageId: string,
+    approvalId: string,
+    answers: AIApprovalAnswersMap
+  ) => Promise<void>;
+  dismissApprovalPrompt: (messageId: string, approvalId: string) => void;
+  updateTaskComposerDraft: (
+    messageId: string,
+    draftId: string,
+    updates: Partial<AITaskComposerEditableFields>
+  ) => void;
+  submitTaskComposerDraft: (messageId: string, draftId: string) => Promise<void>;
+  cancelTaskComposerDraft: (messageId: string, draftId: string) => void;
   sendChatMessage: (text: string) => Promise<void>;
+  cancelActiveChatRequest: () => void;
   clearAssistantError: () => void;
   pendingProfileModal: ProfileModalType | null;
   requestOpenProfileModal: (modal: ProfileModalType) => void;
@@ -445,6 +504,7 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isFinanceSyncing, setIsFinanceSyncing] = useState<boolean>(false);
   const [financeSyncStatus, setFinanceSyncStatus] = useState<TaskSyncState>('idle');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(initialChatMessages);
+  const [chatOperationTraces, setChatOperationTraces] = useState<AIOperationTrace[]>([]);
   const [isAssistantThinking, setIsAssistantThinking] = useState<boolean>(false);
   const [assistantError, setAssistantError] = useState<string | null>(null);
   const [assistantErrorDetail, setAssistantErrorDetail] = useState<ClassifiedAiError | null>(null);
@@ -505,9 +565,13 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const chatRequestAbortRef = useRef<AbortController | null>(null);
   const isAssistantThinkingRef = useRef(false);
   const chatRequestSeqRef = useRef(0);
+  const activeChatOperationIdRef = useRef<string | null>(null);
   const chatMessagesRef = useRef<ChatMessage[]>(chatMessages);
   chatMessagesRef.current = chatMessages;
   const actionRequestsInFlightRef = useRef<Set<string>>(new Set());
+  const cardRequestsInFlightRef = useRef<Set<string>>(new Set());
+  const composerRequestsInFlightRef = useRef<Set<string>>(new Set());
+  const composerMutationVersionRef = useRef(0);
   const actionAbortControllersRef = useRef<Map<string, AbortController>>(new Map());
 
   const aiSettingsGenerationRef = useRef(0);
@@ -870,6 +934,43 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return current;
   }, [setPendingProfileModalSync]);
 
+  const getProtectedTraceOperationIds = useCallback((): Set<string> => {
+    const protectedIds = new Set<string>();
+    for (const msg of chatMessagesRef.current) {
+      const pendingStatus = msg.pendingAction?.status;
+      const composerStatus = msg.taskComposer?.status;
+      if (
+        msg.operationId &&
+        (pendingStatus === 'pending' ||
+          pendingStatus === 'confirming' ||
+          pendingStatus === 'cancelling' ||
+          pendingStatus === 'error' ||
+          composerStatus === 'editing' ||
+          composerStatus === 'submitting' ||
+          composerStatus === 'error')
+      ) {
+        protectedIds.add(msg.operationId);
+      }
+    }
+    return protectedIds;
+  }, []);
+
+  const updateOperationTrace = useCallback(
+    (
+      operationId: string,
+      updater: (trace: AIOperationTrace) => AIOperationTrace
+    ) => {
+      const protectedIds = getProtectedTraceOperationIds();
+      setChatOperationTraces((prev) =>
+        pruneOperationTraces(
+          applyCorrelatedTraceUpdate(prev, operationId, updater),
+          { protectedOperationIds: protectedIds }
+        )
+      );
+    },
+    [getProtectedTraceOperationIds]
+  );
+
   const abortAndResetChatSession = useCallback(() => {
     chatSessionGenerationRef.current++;
     if (chatRequestAbortRef.current) {
@@ -881,11 +982,32 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
     actionAbortControllersRef.current.clear();
     actionRequestsInFlightRef.current.clear();
+    cardRequestsInFlightRef.current.clear();
+    composerRequestsInFlightRef.current.clear();
+    composerMutationVersionRef.current++;
+    activeChatOperationIdRef.current = null;
     isAssistantThinkingRef.current = false;
     setIsAssistantThinking(false);
+    setChatOperationTraces([]);
     setAssistantError(null);
     setAssistantErrorDetail(null);
   }, []);
+
+  const cancelActiveChatRequest = useCallback(() => {
+    const opId = activeChatOperationIdRef.current;
+    if (chatRequestAbortRef.current) {
+      chatRequestAbortRef.current.abort();
+      chatRequestAbortRef.current = null;
+    }
+    activeChatOperationIdRef.current = null;
+    isAssistantThinkingRef.current = false;
+    setIsAssistantThinking(false);
+    if (opId) {
+      updateOperationTrace(opId, (trace) =>
+        cancelChatOperationTrace(trace, 'Cancelled by user.')
+      );
+    }
+  }, [updateOperationTrace]);
 
   const clearAssistantError = useCallback(() => {
     setAssistantError(null);
@@ -2877,6 +2999,9 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return;
       }
 
+      const targetMsg = chatMessagesRef.current.find((m) => m.id === messageId);
+      const targetTraceOpId = targetMsg?.operationId;
+
       if (classified.actionOutcome === 'expired') {
         updatePendingActionOnMessage(messageId, actionId, (current) => ({
           ...current,
@@ -2887,6 +3012,17 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           canOpenPrivacySettings: false,
           statusMessage: classified.message,
         }));
+        if (targetTraceOpId && actionType) {
+          updateOperationTrace(targetTraceOpId, (trace) =>
+            finishPendingActionDecisionTrace(
+              trace,
+              actionType,
+              actionId,
+              'expired',
+              classified.message
+            )
+          );
+        }
         return;
       }
 
@@ -2900,6 +3036,17 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           canOpenPrivacySettings: false,
           statusMessage: classified.message,
         }));
+        if (targetTraceOpId && actionType) {
+          updateOperationTrace(targetTraceOpId, (trace) =>
+            finishPendingActionDecisionTrace(
+              trace,
+              actionType,
+              actionId,
+              'unavailable',
+              classified.message
+            )
+          );
+        }
         return;
       }
 
@@ -2912,8 +3059,19 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         requiredPermission: classified.requiredPermission,
         canOpenPrivacySettings: classified.canOpenPrivacySettings,
       }));
+      if (targetTraceOpId && actionType) {
+        updateOperationTrace(targetTraceOpId, (trace) =>
+          finishPendingActionDecisionTrace(
+            trace,
+            actionType,
+            actionId,
+            'failed',
+            classified.message
+          )
+        );
+      }
     },
-    [updatePendingActionOnMessage]
+    [updateOperationTrace, updatePendingActionOnMessage]
   );
 
   const confirmPendingAction = useCallback(
@@ -2930,6 +3088,7 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!currentAction) {
         return;
       }
+      const targetTraceOpId = targetMsg.operationId ?? null;
 
       const canConfirm =
         currentAction.status === 'pending' ||
@@ -3147,6 +3306,17 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         errorCode: undefined,
         retryable: false,
       }));
+      if (targetTraceOpId) {
+        updateOperationTrace(targetTraceOpId, (trace) =>
+          startPendingActionDecisionTrace(
+            trace,
+            currentAction.actionType,
+            trimmedActionId,
+            'confirm',
+            describePendingActionTarget(currentAction)
+          )
+        );
+      }
 
       try {
         const result = await confirmAiAction(trimmedActionId, {
@@ -3251,6 +3421,17 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             canOpenPrivacySettings: false,
             statusMessage,
           }));
+          if (targetTraceOpId) {
+            updateOperationTrace(targetTraceOpId, (trace) =>
+              finishPendingActionDecisionTrace(
+                trace,
+                result.action_type,
+                trimmedActionId,
+                'executed',
+                statusMessage
+              )
+            );
+          }
           return;
         }
 
@@ -3266,15 +3447,27 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             );
           if (hasPendingTombstone) {
             eventMutationVersionRef.current++;
+            const conflictMsg =
+              'Updated on server, but a local Calendar deletion was preserved. Sync your Calendar before retrying.';
             updatePendingActionOnMessage(messageId, trimmedActionId, (current) => ({
               ...current,
               status: 'error',
               errorCode: 'sync_conflict',
               retryable: false,
               canOpenPrivacySettings: false,
-              errorMessage:
-                'Updated on server, but a local Calendar deletion was preserved. Sync your Calendar before retrying.',
+              errorMessage: conflictMsg,
             }));
+            if (targetTraceOpId) {
+              updateOperationTrace(targetTraceOpId, (trace) =>
+                finishPendingActionDecisionTrace(
+                  trace,
+                  result.action_type,
+                  trimmedActionId,
+                  'failed',
+                  conflictMsg
+                )
+              );
+            }
             return;
           }
           const reconciled = reconcileConfirmedRemoteEvent(
@@ -3301,18 +3494,34 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             result.action_type === 'update_calendar_event' &&
             reconciled.preservedPendingLocalChanges
           ) {
+            const conflictMsg =
+              'Updated on server, but local unsynced Calendar edits were preserved. Sync or refresh your Calendar before retrying.';
             updatePendingActionOnMessage(messageId, trimmedActionId, (current) => ({
               ...current,
               status: 'error',
               errorCode: 'sync_conflict',
               retryable: false,
               canOpenPrivacySettings: false,
-              errorMessage:
-                'Updated on server, but local unsynced Calendar edits were preserved. Sync or refresh your Calendar before retrying.',
+              errorMessage: conflictMsg,
             }));
+            if (targetTraceOpId) {
+              updateOperationTrace(targetTraceOpId, (trace) =>
+                finishPendingActionDecisionTrace(
+                  trace,
+                  result.action_type,
+                  trimmedActionId,
+                  'failed',
+                  conflictMsg
+                )
+              );
+            }
             return;
           }
 
+          const calStatusMessage =
+            result.action_type === 'update_calendar_event'
+              ? `Updated "${reconciled.event.title}" and synced it with your Calendar.`
+              : `Created "${reconciled.event.title}" and synced it with your Calendar.`;
           updatePendingActionOnMessage(messageId, trimmedActionId, (current) => ({
             ...current,
             status: 'executed',
@@ -3330,11 +3539,19 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             errorCode: undefined,
             retryable: false,
             canOpenPrivacySettings: false,
-            statusMessage:
-              result.action_type === 'update_calendar_event'
-                ? `Updated "${reconciled.event.title}" and synced it with your Calendar.`
-                : `Created "${reconciled.event.title}" and synced it with your Calendar.`,
+            statusMessage: calStatusMessage,
           }));
+          if (targetTraceOpId) {
+            updateOperationTrace(targetTraceOpId, (trace) =>
+              finishPendingActionDecisionTrace(
+                trace,
+                result.action_type,
+                trimmedActionId,
+                'executed',
+                calStatusMessage
+              )
+            );
+          }
           return;
         }
 
@@ -3363,18 +3580,34 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           result.action_type === 'complete_task' &&
           reconciled.preservedPendingLocalChanges
         ) {
+          const conflictMsg =
+            'Completed on server, but local unsynced Task edits were preserved. Sync or refresh your Tasks before retrying.';
           updatePendingActionOnMessage(messageId, trimmedActionId, (current) => ({
             ...current,
             status: 'error',
             errorCode: 'sync_conflict',
             retryable: false,
             canOpenPrivacySettings: false,
-            errorMessage:
-              'Completed on server, but local unsynced Task edits were preserved. Sync or refresh your Tasks before retrying.',
+            errorMessage: conflictMsg,
           }));
+          if (targetTraceOpId) {
+            updateOperationTrace(targetTraceOpId, (trace) =>
+              finishPendingActionDecisionTrace(
+                trace,
+                result.action_type,
+                trimmedActionId,
+                'failed',
+                conflictMsg
+              )
+            );
+          }
           return;
         }
 
+        const taskStatusMessage =
+          result.action_type === 'complete_task'
+            ? `Completed "${reconciled.task.title}" and synced it with your Tasks.`
+            : `Created "${reconciled.task.title}" and synced it with your Tasks.`;
         updatePendingActionOnMessage(messageId, trimmedActionId, (current) => ({
           ...current,
           status: 'executed',
@@ -3388,11 +3621,19 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           errorCode: undefined,
           retryable: false,
           canOpenPrivacySettings: false,
-          statusMessage:
-            result.action_type === 'complete_task'
-              ? `Completed "${reconciled.task.title}" and synced it with your Tasks.`
-              : `Created "${reconciled.task.title}" and synced it with your Tasks.`,
+          statusMessage: taskStatusMessage,
         }));
+        if (targetTraceOpId) {
+          updateOperationTrace(targetTraceOpId, (trace) =>
+            finishPendingActionDecisionTrace(
+              trace,
+              result.action_type,
+              trimmedActionId,
+              'executed',
+              taskStatusMessage
+            )
+          );
+        }
       } catch (err) {
         if (
           controller.signal.aborted ||
@@ -3429,7 +3670,7 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
     },
-    [applyPendingActionError, updatePendingActionOnMessage]
+    [applyPendingActionError, updateOperationTrace, updatePendingActionOnMessage]
   );
 
   const cancelPendingAction = useCallback(
@@ -3446,6 +3687,7 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!currentAction) {
         return;
       }
+      const targetTraceOpId = targetMsg.operationId ?? null;
 
       const canCancel =
         currentAction.status === 'pending' || currentAction.status === 'error';
@@ -3476,6 +3718,17 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         errorCode: undefined,
         retryable: false,
       }));
+      if (targetTraceOpId) {
+        updateOperationTrace(targetTraceOpId, (trace) =>
+          startPendingActionDecisionTrace(
+            trace,
+            currentAction.actionType,
+            trimmedActionId,
+            'cancel',
+            describePendingActionTarget(currentAction)
+          )
+        );
+      }
 
       try {
         await cancelAiAction(trimmedActionId, {
@@ -3490,6 +3743,17 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ) {
           return;
         }
+
+        const cancelStatusMessage =
+          currentAction.actionType === 'complete_task'
+            ? 'Cancelled — task was not marked completed.'
+            : currentAction.actionType === 'delete_calendar_event'
+              ? 'Cancelled — Calendar event was not deleted.'
+              : currentAction.actionType === 'update_calendar_event'
+                ? 'Cancelled — Calendar event was not updated.'
+                : currentAction.actionType === 'create_calendar_event'
+                  ? 'Cancelled — no Calendar event was created.'
+                  : 'Cancelled — no Task was created.';
 
         updatePendingActionOnMessage(messageId, trimmedActionId, (current) => ({
           ...current,
@@ -3509,6 +3773,17 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     ? 'Cancelled — no Calendar event was created.'
                     : 'Cancelled — no Task was created.',
         }));
+        if (targetTraceOpId) {
+          updateOperationTrace(targetTraceOpId, (trace) =>
+            finishPendingActionDecisionTrace(
+              trace,
+              currentAction.actionType,
+              trimmedActionId,
+              'cancelled',
+              cancelStatusMessage
+            )
+          );
+        }
       } catch (err) {
         if (
           controller.signal.aborted ||
@@ -3533,106 +3808,911 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
     },
-    [applyPendingActionError, updatePendingActionOnMessage]
+    [applyPendingActionError, updateOperationTrace, updatePendingActionOnMessage]
   );
 
-  const sendChatMessage = useCallback(async (text: string): Promise<void> => {
-    if (isAssistantThinkingRef.current) {
-      return;
-    }
-
-    const trimmed = text.trim();
-    if (!trimmed) {
-      return;
-    }
-
-    if (trimmed.length > AI_MAX_MESSAGE_LENGTH) {
-      const validationMessage = `Message is too long (${trimmed.length}/${AI_MAX_MESSAGE_LENGTH} characters). Please shorten it and try again.`;
-      setAssistantError(validationMessage);
-      setAssistantErrorDetail({
-        category: 'validation',
-        message: validationMessage,
-        retryable: false,
-        isAborted: false,
-      });
-      return;
-    }
-
-    chatRequestSeqRef.current += 1;
-    const seq = chatRequestSeqRef.current;
-    const userMessage: ChatMessage = {
-      id: `msg-user-${Date.now()}-${seq}`,
-      sender: 'user',
-      text: trimmed,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      isEphemeral: true,
-    };
-
-    setAssistantError(null);
-    setAssistantErrorDetail(null);
-    setChatMessages((prev) => [...prev, userMessage]);
-    isAssistantThinkingRef.current = true;
-    setIsAssistantThinking(true);
-
-    const sessionGen = chatSessionGenerationRef.current;
-    const opUserId = currentUserIdRef.current;
-    const controller = new AbortController();
-    chatRequestAbortRef.current = controller;
-
-    try {
-      const response = await sendAiChatMessage(trimmed, {
-        signal: controller.signal,
-      });
-
-      if (
-        controller.signal.aborted ||
-        sessionGen !== chatSessionGenerationRef.current ||
-        currentUserIdRef.current !== opUserId
-      ) {
-        return;
+  const executeChatSubmission = useCallback(
+    async (
+      text: string
+    ): Promise<{ ok: boolean; cancelled?: boolean; errorMessage?: string }> => {
+      if (isAssistantThinkingRef.current) {
+        return {
+          ok: false,
+          errorMessage: 'Copilot is already processing a request. Please wait a moment and try again.',
+        };
       }
 
-      const replyTime = new Date().toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-      const pendingAction = parseBackendPendingAction(response.pending_action);
-      const aiMessage: ChatMessage = {
-        id: `msg-ai-${Date.now()}-${seq}`,
-        sender: 'assistant',
-        text: response.reply,
-        timestamp: replyTime,
-        ...(pendingAction ? { pendingAction } : {}),
+      const trimmed = text.trim();
+      if (!trimmed) {
+        return {
+          ok: false,
+          errorMessage: 'Message cannot be empty.',
+        };
+      }
+
+      if (trimmed.length > AI_MAX_MESSAGE_LENGTH) {
+        const validationMessage = `Message is too long (${trimmed.length}/${AI_MAX_MESSAGE_LENGTH} characters). Please shorten it and try again.`;
+        setAssistantError(validationMessage);
+        setAssistantErrorDetail({
+          category: 'validation',
+          message: validationMessage,
+          retryable: false,
+          isAborted: false,
+        });
+        return {
+          ok: false,
+          errorMessage: validationMessage,
+        };
+      }
+
+      chatRequestSeqRef.current += 1;
+      const seq = chatRequestSeqRef.current;
+      const startedAtMs = Date.now();
+      const operationId = `ai-op-${startedAtMs}-${seq}`;
+      const userMessage: ChatMessage = {
+        id: `msg-user-${startedAtMs}-${seq}`,
+        sender: 'user',
+        text: trimmed,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        operationId,
         isEphemeral: true,
       };
-      setChatMessages((prev) => [...prev, aiMessage]);
-    } catch (err) {
+
+      setAssistantError(null);
+      setAssistantErrorDetail(null);
+      setChatMessages((prev) => [...prev, userMessage]);
+      const protectedTraceIds = getProtectedTraceOperationIds();
+      setChatOperationTraces((prev) =>
+        pruneOperationTraces(
+          [...prev, startChatOperationTrace(operationId, userMessage.id, startedAtMs)],
+          { protectedOperationIds: protectedTraceIds }
+        )
+      );
+      activeChatOperationIdRef.current = operationId;
+      isAssistantThinkingRef.current = true;
+      setIsAssistantThinking(true);
+
+      const sessionGen = chatSessionGenerationRef.current;
+      const opUserId = currentUserIdRef.current;
+
+      let activeEditableComposer: { messageId: string; draft: AITaskComposerState } | null = null;
+      for (let i = chatMessagesRef.current.length - 1; i >= 0; i -= 1) {
+        const msgCandidate = chatMessagesRef.current[i];
+        if (msgCandidate.pendingAction) {
+          break;
+        }
+        const candidateComposer = msgCandidate.taskComposer;
+        if (!candidateComposer) {
+          continue;
+        }
+        if (
+          candidateComposer.status === 'submitted' ||
+          candidateComposer.status === 'submitting'
+        ) {
+          break;
+        }
+        if (
+          msgCandidate.isEphemeral === true &&
+          (candidateComposer.status === 'editing' || candidateComposer.status === 'error') &&
+          (candidateComposer.sessionGeneration === undefined ||
+            candidateComposer.sessionGeneration === sessionGen) &&
+          (candidateComposer.ownerUserId === undefined ||
+            candidateComposer.ownerUserId === opUserId) &&
+          !composerRequestsInFlightRef.current.has(candidateComposer.draftId)
+        ) {
+          activeEditableComposer = { messageId: msgCandidate.id, draft: candidateComposer };
+        }
+        break;
+      }
+
+      const activeTaskDraftPayload = activeEditableComposer
+        ? buildActiveTaskDraftPayload(activeEditableComposer.draft)
+        : undefined;
+      const activeDraftMutationVerAtSend = composerMutationVersionRef.current;
+
+      const controller = new AbortController();
+      chatRequestAbortRef.current = controller;
+
+      try {
+        const response = await sendAiChatMessage(trimmed, {
+          signal: controller.signal,
+          ...(activeTaskDraftPayload ? { activeTaskDraft: activeTaskDraftPayload } : {}),
+        });
+
+        if (
+          controller.signal.aborted ||
+          sessionGen !== chatSessionGenerationRef.current ||
+          currentUserIdRef.current !== opUserId
+        ) {
+          return { ok: false, cancelled: true };
+        }
+
+        const replyTime = new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        const pendingAction = parseBackendPendingAction(response.pending_action);
+        const parsedTaskComposer = parseBackendTaskComposer(
+          response.task_composer,
+          response.request_id
+        );
+        const draftMutatedDuringFlight =
+          activeEditableComposer !== null &&
+          composerMutationVersionRef.current !== activeDraftMutationVerAtSend;
+        const taskComposer: AITaskComposerState | undefined =
+          parsedTaskComposer && !draftMutatedDuringFlight
+            ? {
+                ...parsedTaskComposer,
+                sessionGeneration: sessionGen,
+                ownerUserId: opUserId,
+              }
+            : undefined;
+        const recommendation = parseBackendRecommendation(
+          response.recommendation,
+          response.request_id
+        );
+        const approvalPrompt = parseBackendApprovalPrompt(
+          response.approval_prompt,
+          response.request_id
+        );
+        const aiMessage: ChatMessage = {
+          id: `msg-ai-${Date.now()}-${seq}`,
+          sender: 'assistant',
+          text:
+            response.reply.trim() ||
+            (taskComposer
+              ? 'I drafted a task below. Review or edit the details before submitting.'
+              : response.reply),
+          timestamp: replyTime,
+          ...(pendingAction ? { pendingAction } : {}),
+          ...(taskComposer ? { taskComposer } : {}),
+          ...(recommendation ? { recommendation } : {}),
+          ...(approvalPrompt ? { approvalPrompt } : {}),
+          operationId,
+          isEphemeral: true,
+        };
+        updateOperationTrace(operationId, (trace) =>
+          completeChatOperationTrace(trace, {
+            messageId: aiMessage.id,
+            requestId: response.request_id,
+            provider: response.provider,
+            model: response.model,
+            latencyMs: response.latency_ms,
+            privacySanitized: response.privacy_sanitized,
+            ephemeralMode: response.ephemeral_mode,
+            pendingAction,
+            taskComposer,
+          })
+        );
+        if (activeChatOperationIdRef.current === operationId) {
+          activeChatOperationIdRef.current = null;
+        }
+        setChatMessages((prev) => {
+          const updatedPrev = taskComposer
+            ? prev.map((msg) =>
+                msg.taskComposer &&
+                (msg.taskComposer.status === 'editing' || msg.taskComposer.status === 'error')
+                  ? {
+                      ...msg,
+                      taskComposer: {
+                        ...msg.taskComposer,
+                        status: 'cancelled' as const,
+                        dismissReason: 'superseded' as const,
+                        errorMessage: undefined,
+                      },
+                    }
+                  : msg
+              )
+            : prev;
+          return [...updatedPrev, aiMessage];
+        });
+        return { ok: true };
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          sessionGen !== chatSessionGenerationRef.current ||
+          currentUserIdRef.current !== opUserId
+        ) {
+          return { ok: false, cancelled: true };
+        }
+        const classified = classifyAiChatError(err, { signal: controller.signal });
+        if (classified.isAborted) {
+          updateOperationTrace(operationId, (trace) =>
+            cancelChatOperationTrace(trace, 'Cancelled before completion.')
+          );
+          return { ok: false, cancelled: true };
+        }
+        updateOperationTrace(operationId, (trace) =>
+          failChatOperationTrace(trace, classified.message)
+        );
+        setAssistantError(classified.message);
+        setAssistantErrorDetail(classified);
+        return { ok: false, errorMessage: classified.message };
+      } finally {
+        if (activeChatOperationIdRef.current === operationId) {
+          activeChatOperationIdRef.current = null;
+        }
+        if (chatRequestAbortRef.current === controller) {
+          chatRequestAbortRef.current = null;
+        }
+        if (
+          sessionGen === chatSessionGenerationRef.current &&
+          currentUserIdRef.current === opUserId
+        ) {
+          isAssistantThinkingRef.current = false;
+          setIsAssistantThinking(false);
+        }
+      }
+    },
+    [updateOperationTrace]
+  );
+
+  const sendChatMessage = useCallback(
+    async (text: string): Promise<void> => {
+      await executeChatSubmission(text);
+    },
+    [executeChatSubmission]
+  );
+
+  const updateTaskComposerDraft = useCallback(
+    (
+      messageId: string,
+      draftId: string,
+      updates: Partial<AITaskComposerEditableFields>
+    ): void => {
+      const sessionGen = chatSessionGenerationRef.current;
+      const opUserId = currentUserIdRef.current;
+      const currentTarget = chatMessagesRef.current.find(
+        (m) => m.id === messageId && m.taskComposer?.draftId === draftId
+      );
+      const currentDraft = currentTarget?.taskComposer;
       if (
-        controller.signal.aborted ||
-        sessionGen !== chatSessionGenerationRef.current ||
-        currentUserIdRef.current !== opUserId
+        !currentDraft ||
+        (currentDraft.status !== 'editing' && currentDraft.status !== 'error') ||
+        (currentDraft.sessionGeneration !== undefined &&
+          currentDraft.sessionGeneration !== sessionGen) ||
+        (currentDraft.ownerUserId !== undefined && currentDraft.ownerUserId !== opUserId)
       ) {
         return;
       }
-      const classified = classifyAiChatError(err, { signal: controller.signal });
-      if (classified.isAborted) {
+
+      composerMutationVersionRef.current += 1;
+      setChatMessages((prev) =>
+        prev.map((msg) => {
+          const existing = msg.taskComposer;
+          if (msg.id !== messageId || !existing || existing.draftId !== draftId) {
+            return msg;
+          }
+          if (existing.status !== 'editing' && existing.status !== 'error') {
+            return msg;
+          }
+          if (
+            (existing.sessionGeneration !== undefined &&
+              existing.sessionGeneration !== sessionGen) ||
+            (existing.ownerUserId !== undefined && existing.ownerUserId !== opUserId)
+          ) {
+            return msg;
+          }
+          const nextTitle =
+            updates.title !== undefined ? updates.title : existing.title;
+          return {
+            ...msg,
+            taskComposer: {
+              ...existing,
+              ...updates,
+              missingRequiredFields: nextTitle.trim() ? [] : ['title'],
+              status: 'editing',
+              errorMessage: undefined,
+            },
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const cancelTaskComposerDraft = useCallback(
+    (messageId: string, draftId: string): void => {
+      const sessionGen = chatSessionGenerationRef.current;
+      const opUserId = currentUserIdRef.current;
+      const currentTarget = chatMessagesRef.current.find(
+        (m) => m.id === messageId && m.taskComposer?.draftId === draftId
+      );
+      const currentDraft = currentTarget?.taskComposer;
+      if (
+        !currentDraft ||
+        (currentDraft.status !== 'editing' && currentDraft.status !== 'error') ||
+        (currentDraft.sessionGeneration !== undefined &&
+          currentDraft.sessionGeneration !== sessionGen) ||
+        (currentDraft.ownerUserId !== undefined && currentDraft.ownerUserId !== opUserId)
+      ) {
         return;
       }
-      setAssistantError(classified.message);
-      setAssistantErrorDetail(classified);
-    } finally {
-      if (chatRequestAbortRef.current === controller) {
-        chatRequestAbortRef.current = null;
+
+      composerMutationVersionRef.current += 1;
+      const cancelledOpId = currentTarget?.operationId;
+      setChatMessages((prev) =>
+        prev.map((msg) => {
+          const existing = msg.taskComposer;
+          if (msg.id !== messageId || !existing || existing.draftId !== draftId) {
+            return msg;
+          }
+          if (existing.status !== 'editing' && existing.status !== 'error') {
+            return msg;
+          }
+          if (
+            (existing.sessionGeneration !== undefined &&
+              existing.sessionGeneration !== sessionGen) ||
+            (existing.ownerUserId !== undefined && existing.ownerUserId !== opUserId)
+          ) {
+            return msg;
+          }
+          return {
+            ...msg,
+            taskComposer: {
+              ...existing,
+              status: 'cancelled',
+              dismissReason: 'cancelled',
+              errorMessage: undefined,
+            },
+          };
+        })
+      );
+      if (cancelledOpId) {
+        updateOperationTrace(cancelledOpId, (trace) =>
+          cancelChatOperationTrace(trace, 'Task draft cancelled by user.')
+        );
+      }
+    },
+    [updateOperationTrace]
+  );
+
+  const submitTaskComposerDraft = useCallback(
+    async (messageId: string, draftId: string): Promise<void> => {
+      const trimmedDraftId = typeof draftId === 'string' ? draftId.trim() : '';
+      const flightKey = `composer:${trimmedDraftId}`;
+      if (
+        !trimmedDraftId ||
+        composerRequestsInFlightRef.current.has(trimmedDraftId) ||
+        cardRequestsInFlightRef.current.has(flightKey)
+      ) {
+        return;
+      }
+
+      const sessionGen = chatSessionGenerationRef.current;
+      const opUserId = currentUserIdRef.current;
+      const targetMsg = chatMessagesRef.current.find(
+        (m) => m.id === messageId && m.taskComposer?.draftId === trimmedDraftId
+      );
+      const currentComposer = targetMsg?.taskComposer;
+      if (!targetMsg || !currentComposer) {
+        return;
+      }
+      if (currentComposer.status !== 'editing' && currentComposer.status !== 'error') {
+        return;
       }
       if (
-        sessionGen === chatSessionGenerationRef.current &&
-        currentUserIdRef.current === opUserId
+        (currentComposer.sessionGeneration !== undefined &&
+          currentComposer.sessionGeneration !== sessionGen) ||
+        (currentComposer.ownerUserId !== undefined &&
+          currentComposer.ownerUserId !== opUserId)
       ) {
-        isAssistantThinkingRef.current = false;
-        setIsAssistantThinking(false);
+        return;
       }
-    }
+
+      if (opUserId === null) {
+        setChatMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === messageId && msg.taskComposer?.draftId === trimmedDraftId
+              ? {
+                  ...msg,
+                  taskComposer: {
+                    ...msg.taskComposer,
+                    status: 'error',
+                    errorMessage: 'Please sign in before submitting this task proposal.',
+                  },
+                }
+              : msg
+          )
+        );
+        return;
+      }
+
+      if (isAssistantThinkingRef.current) {
+        setChatMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === messageId && msg.taskComposer?.draftId === trimmedDraftId
+              ? {
+                  ...msg,
+                  taskComposer: {
+                    ...msg.taskComposer,
+                    status: 'error',
+                    errorMessage:
+                      'Copilot is currently updating your conversation. Please try again in a moment.',
+                  },
+                }
+              : msg
+          )
+        );
+        return;
+      }
+
+      const validation = validateTaskComposerDraft(currentComposer);
+      if (!validation.valid) {
+        setChatMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === messageId && msg.taskComposer?.draftId === trimmedDraftId
+              ? {
+                  ...msg,
+                  taskComposer: {
+                    ...msg.taskComposer,
+                    status: 'error',
+                    errorMessage:
+                      validation.summaryError ?? 'Please complete all required task fields.',
+                  },
+                }
+              : msg
+          )
+        );
+        return;
+      }
+
+      const proposePayload = buildTaskComposerProposePayload(currentComposer);
+      const targetTraceOpId = targetMsg.operationId ?? null;
+      const targetLabel = `"${proposePayload.title}"`;
+      const controller = new AbortController();
+
+      composerRequestsInFlightRef.current.add(trimmedDraftId);
+      cardRequestsInFlightRef.current.add(flightKey);
+      actionAbortControllersRef.current.set(flightKey, controller);
+      composerMutationVersionRef.current++;
+
+      setChatMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === messageId && msg.taskComposer?.draftId === trimmedDraftId
+            ? {
+                ...msg,
+                taskComposer: {
+                  ...msg.taskComposer,
+                  status: 'submitting',
+                  errorMessage: undefined,
+                },
+              }
+            : msg
+        )
+      );
+      if (targetTraceOpId) {
+        updateOperationTrace(targetTraceOpId, (trace) =>
+          startTaskComposerSubmitTrace(trace, trimmedDraftId, targetLabel)
+        );
+      }
+
+      try {
+        const pendingAction = await proposeTaskFromComposer(proposePayload, {
+          signal: controller.signal,
+        });
+
+        if (
+          controller.signal.aborted ||
+          sessionGen !== chatSessionGenerationRef.current ||
+          currentUserIdRef.current !== opUserId ||
+          isResettingRef.current
+        ) {
+          return;
+        }
+
+        setChatMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === messageId && msg.taskComposer?.draftId === trimmedDraftId
+              ? {
+                  ...msg,
+                  pendingAction,
+                  taskComposer: {
+                    ...msg.taskComposer,
+                    title: proposePayload.title,
+                    description: proposePayload.description ?? '',
+                    dueDate: proposePayload.due_date ?? '',
+                    timeSlot: proposePayload.time_slot ?? '',
+                    priority: proposePayload.priority,
+                    category: proposePayload.category,
+                    domain: proposePayload.domain,
+                    projectTag: proposePayload.project_tag,
+                    ritualTime: proposePayload.ritual_time,
+                    scheduleBucket: proposePayload.schedule_bucket,
+                    missingRequiredFields: [],
+                    status: 'submitted',
+                    submittedActionId: pendingAction.actionId,
+                    errorMessage: undefined,
+                  },
+                }
+              : msg
+          )
+        );
+
+        if (targetTraceOpId) {
+          updateOperationTrace(targetTraceOpId, (trace) =>
+            completeTaskComposerSubmitTrace(trace, trimmedDraftId, pendingAction)
+          );
+        }
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          sessionGen !== chatSessionGenerationRef.current ||
+          currentUserIdRef.current !== opUserId ||
+          isResettingRef.current
+        ) {
+          return;
+        }
+
+        const classified = classifyTaskComposerError(err, { signal: controller.signal });
+        if (classified.isAborted) {
+          return;
+        }
+
+        setChatMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === messageId && msg.taskComposer?.draftId === trimmedDraftId
+              ? {
+                  ...msg,
+                  taskComposer: {
+                    ...msg.taskComposer,
+                    status: 'error',
+                    errorMessage: classified.message,
+                  },
+                }
+              : msg
+          )
+        );
+
+        if (targetTraceOpId) {
+          updateOperationTrace(targetTraceOpId, (trace) =>
+            failTaskComposerSubmitTrace(trace, trimmedDraftId, classified.message)
+          );
+        }
+      } finally {
+        composerRequestsInFlightRef.current.delete(trimmedDraftId);
+        cardRequestsInFlightRef.current.delete(flightKey);
+        if (actionAbortControllersRef.current.get(flightKey) === controller) {
+          actionAbortControllersRef.current.delete(flightKey);
+        }
+      }
+    },
+    [updateOperationTrace]
+  );
+
+  const selectRecommendationAlternative = useCallback(
+    (messageId: string, recommendationId: string, alternativeId: string): void => {
+      setChatMessages((prev) =>
+        prev.map((msg) => {
+          if (msg.id !== messageId || !msg.recommendation) {
+            return msg;
+          }
+          if (msg.recommendation.id !== recommendationId) {
+            return msg;
+          }
+          if (
+            msg.recommendation.status === 'submitting' ||
+            msg.recommendation.status === 'proposed' ||
+            msg.recommendation.status === 'dismissed'
+          ) {
+            return msg;
+          }
+          const exists = msg.recommendation.alternatives.some((alt) => alt.id === alternativeId);
+          if (!exists) {
+            return msg;
+          }
+          return {
+            ...msg,
+            recommendation: {
+              ...msg.recommendation,
+              selectedAlternativeId: alternativeId,
+            },
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const dismissRecommendation = useCallback(
+    (messageId: string, recommendationId: string): void => {
+      setChatMessages((prev) =>
+        prev.map((msg) => {
+          if (
+            msg.id !== messageId ||
+            !msg.recommendation ||
+            msg.recommendation.id !== recommendationId ||
+            msg.recommendation.status === 'submitting'
+          ) {
+            return msg;
+          }
+          return {
+            ...msg,
+            recommendation: {
+              ...msg.recommendation,
+              status: 'dismissed',
+              errorMessage: undefined,
+            },
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const acceptRecommendation = useCallback(
+    async (
+      messageId: string,
+      recommendationId: string,
+      alternativeId?: string
+    ): Promise<void> => {
+      const flightKey = `rec:${messageId}:${recommendationId}`;
+      if (cardRequestsInFlightRef.current.has(flightKey)) {
+        return;
+      }
+
+      const targetMsg = chatMessagesRef.current.find(
+        (m) => m.id === messageId && m.recommendation?.id === recommendationId
+      );
+      if (!targetMsg?.recommendation) {
+        return;
+      }
+      const targetRec = targetMsg.recommendation;
+      if (targetRec.status === 'submitting' || targetRec.status === 'proposed') {
+        return;
+      }
+
+      if (isAssistantThinkingRef.current) {
+        setChatMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === messageId && msg.recommendation?.id === recommendationId
+              ? {
+                  ...msg,
+                  recommendation: {
+                    ...msg.recommendation,
+                    status: 'error',
+                    errorMessage:
+                      'Copilot is currently busy with another request. Please try again in a moment.',
+                  },
+                }
+              : msg
+          )
+        );
+        return;
+      }
+
+      cardRequestsInFlightRef.current.add(flightKey);
+      const sessionGen = chatSessionGenerationRef.current;
+      const opUserId = currentUserIdRef.current;
+
+      setChatMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === messageId && msg.recommendation?.id === recommendationId
+            ? {
+                ...msg,
+                recommendation: {
+                  ...msg.recommendation,
+                  ...(alternativeId !== undefined ? { selectedAlternativeId: alternativeId } : {}),
+                  status: 'submitting',
+                  errorMessage: undefined,
+                },
+              }
+            : msg
+        )
+      );
+
+      try {
+        const prompt = buildRecommendationAcceptPrompt(targetRec, alternativeId);
+        const result = await executeChatSubmission(prompt);
+        if (
+          sessionGen !== chatSessionGenerationRef.current ||
+          currentUserIdRef.current !== opUserId
+        ) {
+          return;
+        }
+        setChatMessages((prev) =>
+          prev.map((msg) => {
+            if (msg.id !== messageId || msg.recommendation?.id !== recommendationId) {
+              return msg;
+            }
+            if (result.ok) {
+              return {
+                ...msg,
+                recommendation: {
+                  ...msg.recommendation,
+                  status: 'proposed',
+                  errorMessage: undefined,
+                },
+              };
+            }
+            if (result.cancelled) {
+              return {
+                ...msg,
+                recommendation: {
+                  ...msg.recommendation,
+                  status: 'idle',
+                  errorMessage: undefined,
+                },
+              };
+            }
+            return {
+              ...msg,
+              recommendation: {
+                ...msg.recommendation,
+                status: 'error',
+                errorMessage:
+                  result.errorMessage ?? 'Could not send recommendation to Copilot.',
+              },
+            };
+          })
+        );
+      } finally {
+        cardRequestsInFlightRef.current.delete(flightKey);
+      }
+    },
+    [executeChatSubmission]
+  );
+
+  const dismissApprovalPrompt = useCallback((messageId: string, approvalId: string): void => {
+    setChatMessages((prev) =>
+      prev.map((msg) => {
+        if (
+          msg.id !== messageId ||
+          !msg.approvalPrompt ||
+          msg.approvalPrompt.id !== approvalId ||
+          msg.approvalPrompt.status === 'submitting'
+        ) {
+          return msg;
+        }
+        return {
+          ...msg,
+          approvalPrompt: {
+            ...msg.approvalPrompt,
+            status: 'dismissed',
+            errorMessage: undefined,
+          },
+        };
+      })
+    );
   }, []);
+
+  const submitApprovalAnswers = useCallback(
+    async (
+      messageId: string,
+      approvalId: string,
+      answers: AIApprovalAnswersMap
+    ): Promise<void> => {
+      const flightKey = `approval:${messageId}:${approvalId}`;
+      if (cardRequestsInFlightRef.current.has(flightKey)) {
+        return;
+      }
+
+      const targetMsg = chatMessagesRef.current.find(
+        (m) => m.id === messageId && m.approvalPrompt?.id === approvalId
+      );
+      if (!targetMsg?.approvalPrompt) {
+        return;
+      }
+      const approval = targetMsg.approvalPrompt;
+      if (approval.status === 'submitting' || approval.status === 'submitted') {
+        return;
+      }
+
+      const validation = validateAllApprovalAnswers(approval.questions, answers);
+      if (!validation.valid) {
+        setChatMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === messageId && msg.approvalPrompt?.id === approvalId
+              ? {
+                  ...msg,
+                  approvalPrompt: {
+                    ...msg.approvalPrompt,
+                    answers,
+                    currentStepIndex: Math.max(0, validation.firstInvalidIndex),
+                    status: 'error',
+                    errorMessage: validation.error ?? 'Please answer all required questions.',
+                  },
+                }
+              : msg
+          )
+        );
+        return;
+      }
+
+      if (isAssistantThinkingRef.current) {
+        setChatMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === messageId && msg.approvalPrompt?.id === approvalId
+              ? {
+                  ...msg,
+                  approvalPrompt: {
+                    ...msg.approvalPrompt,
+                    answers,
+                    status: 'error',
+                    errorMessage:
+                      'Copilot is currently busy with another request. Please try again in a moment.',
+                  },
+                }
+              : msg
+          )
+        );
+        return;
+      }
+
+      cardRequestsInFlightRef.current.add(flightKey);
+      const sessionGen = chatSessionGenerationRef.current;
+      const opUserId = currentUserIdRef.current;
+
+      setChatMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === messageId && msg.approvalPrompt?.id === approvalId
+            ? {
+                ...msg,
+                approvalPrompt: {
+                  ...msg.approvalPrompt,
+                  answers,
+                  status: 'submitting',
+                  errorMessage: undefined,
+                },
+              }
+            : msg
+        )
+      );
+
+      try {
+        const prompt = buildApprovalAnswersPrompt(approval, answers);
+        const result = await executeChatSubmission(prompt);
+        if (
+          sessionGen !== chatSessionGenerationRef.current ||
+          currentUserIdRef.current !== opUserId
+        ) {
+          return;
+        }
+        setChatMessages((prev) =>
+          prev.map((msg) => {
+            if (msg.id !== messageId || msg.approvalPrompt?.id !== approvalId) {
+              return msg;
+            }
+            if (result.ok) {
+              return {
+                ...msg,
+                approvalPrompt: {
+                  ...msg.approvalPrompt,
+                  answers,
+                  status: 'submitted',
+                  errorMessage: undefined,
+                },
+              };
+            }
+            if (result.cancelled) {
+              return {
+                ...msg,
+                approvalPrompt: {
+                  ...msg.approvalPrompt,
+                  answers,
+                  status: 'collecting',
+                  errorMessage: undefined,
+                },
+              };
+            }
+            return {
+              ...msg,
+              approvalPrompt: {
+                ...msg.approvalPrompt,
+                answers,
+                status: 'error',
+                errorMessage:
+                  result.errorMessage ?? 'Could not submit your answers to Copilot.',
+              },
+            };
+          })
+        );
+      } finally {
+        cardRequestsInFlightRef.current.delete(flightKey);
+      }
+    },
+    [executeChatSubmission]
+  );
 
   const updateUserProfile = useCallback(
     (updates: Partial<UserProfile>) => {
@@ -4068,6 +5148,7 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       transactions,
       subscriptions,
       chatMessages,
+      chatOperationTraces,
       isAssistantThinking,
       assistantError,
       assistantErrorDetail,
@@ -4115,7 +5196,16 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       cancelBentoAction,
       confirmPendingAction,
       cancelPendingAction,
+      acceptRecommendation,
+      selectRecommendationAlternative,
+      dismissRecommendation,
+      submitApprovalAnswers,
+      dismissApprovalPrompt,
+      updateTaskComposerDraft,
+      submitTaskComposerDraft,
+      cancelTaskComposerDraft,
       sendChatMessage,
+      cancelActiveChatRequest,
       clearAssistantError,
       pendingProfileModal,
       requestOpenProfileModal,
@@ -4172,6 +5262,7 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       transactions,
       subscriptions,
       chatMessages,
+      chatOperationTraces,
       isAssistantThinking,
       assistantError,
       assistantErrorDetail,
@@ -4219,7 +5310,16 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       cancelBentoAction,
       confirmPendingAction,
       cancelPendingAction,
+      acceptRecommendation,
+      selectRecommendationAlternative,
+      dismissRecommendation,
+      submitApprovalAnswers,
+      dismissApprovalPrompt,
+      updateTaskComposerDraft,
+      submitTaskComposerDraft,
+      cancelTaskComposerDraft,
       sendChatMessage,
+      cancelActiveChatRequest,
       clearAssistantError,
       pendingProfileModal,
       requestOpenProfileModal,

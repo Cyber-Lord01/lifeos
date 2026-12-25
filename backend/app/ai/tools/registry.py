@@ -20,6 +20,7 @@ PermissionDomain = Literal["tasks", "tasks_write", "calendar", "calendar_write"]
 APPROVED_TOOL_DOMAINS: Final[Dict[str, tuple[PermissionDomain, ContextSource]]] = {
     "list_tasks": ("tasks", ContextSource.TASKS),
     "get_task": ("tasks", ContextSource.TASKS),
+    "prepare_task_composer": ("tasks_write", ContextSource.TASKS_WRITE),
     "propose_create_task": ("tasks_write", ContextSource.TASKS_WRITE),
     "propose_complete_task": ("tasks_write", ContextSource.TASKS_WRITE),
     "list_calendar_events": ("calendar", ContextSource.CALENDAR),
@@ -28,6 +29,10 @@ APPROVED_TOOL_DOMAINS: Final[Dict[str, tuple[PermissionDomain, ContextSource]]] 
     "propose_update_calendar_event": ("calendar_write", ContextSource.CALENDAR_WRITE),
     "propose_delete_calendar_event": ("calendar_write", ContextSource.CALENDAR_WRITE),
 }
+
+# Registered for internal/confirmation compatibility, but never advertised to the LLM
+# during Copilot chat so ordinary task creation strictly follows the composer-first policy.
+_NON_ADVERTISED_CHAT_TOOLS: Final[frozenset[str]] = frozenset({"propose_create_task"})
 
 _APPROVED_TOOL_DESCRIPTIONS: Final[Dict[str, str]] = {
     "list_tasks": (
@@ -38,6 +43,12 @@ _APPROVED_TOOL_DESCRIPTIONS: Final[Dict[str, str]] = {
     "get_task": (
         "Read-only lookup of a single LifeOS task owned by the authenticated user "
         "by either numeric task_id or stable client_id/UUID."
+    ),
+    "prepare_task_composer": (
+        "Prepare a non-mutating, editable Copilot Task Composer draft for any new task-creation "
+        "request or conversational draft refinement. Validates extracted fields without creating "
+        "a Task row or AIActionConfirmation row; the user reviews/edits and submits the draft "
+        "separately for confirmation."
     ),
     "propose_create_task": (
         "Prepare and persist a single pending Task creation proposal for explicit user confirmation. "
@@ -206,7 +217,8 @@ class ToolRegistry:
         return [
             entry.definition.model_copy(deep=True)
             for entry in self._entries.values()
-            if self.is_entry_permitted(entry, permissions)
+            if entry.name not in _NON_ADVERTISED_CHAT_TOOLS
+            and self.is_entry_permitted(entry, permissions)
         ]
 
 

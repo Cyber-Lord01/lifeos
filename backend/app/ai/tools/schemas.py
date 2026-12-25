@@ -21,6 +21,11 @@ from app.schemas.ai_calendar import (
 )
 from app.schemas.ai_task import (
     PendingChecklistItemInput,
+    TASK_DOMAINS,
+    TASK_PRIORITIES,
+    TASK_RITUAL_TIMES,
+    TASK_SCHEDULE_BUCKETS,
+    TaskComposerFieldsBase,
     validate_propose_due_date_iso,
 )
 from app.services.exceptions import DomainValidationError
@@ -426,6 +431,36 @@ def _reject_control_chars(value: str, *, field_name: str) -> str:
     if _CONTROL_CHAR_RE.search(value):
         raise ValueError(f"{field_name} contains unsupported control characters.")
     return value
+
+
+_COMPOSER_FORBIDDEN_TASK_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        *_PROPOSAL_FORBIDDEN_TASK_KEYS,
+        "draft_id",
+        "action_id",
+        "status",
+    }
+)
+
+
+class PrepareTaskComposerArgs(_StrictToolArgsBase, TaskComposerFieldsBase):
+    """Strict model-supplied arguments for preparing an editable Copilot Task Composer draft."""
+
+    schedule_bucket: Optional[Literal["today", "upcoming", "someday"]] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_composer_server_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            for raw_key in data:
+                if (
+                    isinstance(raw_key, str)
+                    and _normalize_identity_key(raw_key) in _COMPOSER_FORBIDDEN_TASK_KEYS
+                ):
+                    raise ValueError(
+                        f"Task composer cannot supply server-controlled field '{raw_key}'."
+                    )
+        return data
 
 
 class ProposeCreateTaskArgs(_StrictToolArgsBase):
@@ -1047,6 +1082,65 @@ TOOL_ARGUMENT_SPECS: Final[Dict[str, ToolSchemaSpec]] = {
                     "minLength": 1,
                     "maxLength": 100,
                     "description": "Stable client identifier or UUID of the calendar event (provide either client_id or event_id).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    "prepare_task_composer": ToolSchemaSpec(
+        args_model=PrepareTaskComposerArgs,
+        parameters_schema={
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": ["string", "null"],
+                    "maxLength": 120,
+                    "description": "Concise task title extracted from the user request, or null/omitted when the user has not specified a task title yet.",
+                },
+                "description": {
+                    "type": ["string", "null"],
+                    "maxLength": 500,
+                    "description": "Optional notes or details for the task.",
+                },
+                "due_date": {
+                    "type": ["string", "null"],
+                    "maxLength": 10,
+                    "description": "Optional date-only calendar date in strict YYYY-MM-DD format.",
+                },
+                "time_slot": {
+                    "type": ["string", "null"],
+                    "maxLength": 20,
+                    "description": "Optional clock time normalized to 24-hour HH:MM (accepts '10:00 AM' or '14:30'). Independent of due_date.",
+                },
+                "priority": {
+                    "type": "string",
+                    "enum": list(TASK_PRIORITIES),
+                    "description": "Task priority level: 'low', 'medium', 'high', or 'urgent' (defaults to 'medium').",
+                },
+                "category": {
+                    "type": ["string", "null"],
+                    "maxLength": 50,
+                    "description": "Optional category tag (defaults to 'General').",
+                },
+                "domain": {
+                    "type": "string",
+                    "enum": list(TASK_DOMAINS),
+                    "description": "LifeOS domain: 'work', 'personal', 'health', 'finance', or 'growth' (defaults to 'work').",
+                },
+                "project_tag": {
+                    "type": ["string", "null"],
+                    "maxLength": 100,
+                    "description": "Optional project tag (defaults to 'General').",
+                },
+                "ritual_time": {
+                    "type": "string",
+                    "enum": list(TASK_RITUAL_TIMES),
+                    "description": "Daily ritual window (defaults to 'anytime').",
+                },
+                "schedule_bucket": {
+                    "type": ["string", "null"],
+                    "enum": list(TASK_SCHEDULE_BUCKETS),
+                    "description": "Planning bucket: 'today', 'upcoming', or 'someday'.",
                 },
             },
             "additionalProperties": False,

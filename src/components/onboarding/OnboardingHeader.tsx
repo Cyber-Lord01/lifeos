@@ -1,8 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Fonts } from '../../constants/theme';
-import { OnboardingSpacing, OnboardingColors } from '../../constants/onboardingTheme';
+import { OnboardingSpacing } from '../../constants/onboardingTheme';
+import { useTheme } from '../../context/ThemeContext';
 
 interface OnboardingHeaderProps {
   onSkip?: () => void;
@@ -14,16 +14,41 @@ export const OnboardingHeader: React.FC<OnboardingHeaderProps> = ({
   showSkip = true,
 }) => {
   const insets = useSafeAreaInsets();
+  const { colors, fonts, isDesktop } = useTheme();
 
   return (
-    <View style={[styles.container, { paddingTop: Math.max(insets.top, 12) }]}>
-      <View style={styles.contentRow}>
+    <View
+      style={[
+        styles.container,
+        {
+          paddingTop: Math.max(insets.top, 12),
+          backgroundColor: colors.surfaceFloating,
+          borderBottomColor: colors.borderSubtle,
+        },
+      ]}
+    >
+      <View
+        style={[
+          styles.contentRow,
+          isDesktop ? styles.contentRowDesktop : undefined,
+        ]}
+      >
         {/* Brand Symbol & Name */}
         <View style={styles.brandGroup}>
-          <View style={styles.brandDotGlow}>
-            <View style={styles.brandDot} />
+          <View style={[styles.brandDotGlow, { backgroundColor: colors.cyanTint }]}>
+            <View style={[styles.brandDot, { backgroundColor: colors.accentCyan }]} />
           </View>
-          <Text style={styles.brandText}>LIFEOS</Text>
+          <Text
+            style={[
+              styles.brandText,
+              {
+                fontFamily: fonts.bold,
+                color: colors.textPrimary,
+              },
+            ]}
+          >
+            LIFEOS
+          </Text>
         </View>
 
         {/* Skip Button */}
@@ -38,7 +63,17 @@ export const OnboardingHeader: React.FC<OnboardingHeaderProps> = ({
             accessibilityRole="button"
             accessibilityLabel="Skip onboarding"
           >
-            <Text style={styles.skipText}>Skip</Text>
+            <Text
+              style={[
+                styles.skipText,
+                {
+                  fontFamily: fonts.medium,
+                  color: colors.textSecondary,
+                },
+              ]}
+            >
+              Skip
+            </Text>
           </Pressable>
         ) : (
           <View style={styles.skipPlaceholder} />
@@ -51,17 +86,20 @@ export const OnboardingHeader: React.FC<OnboardingHeaderProps> = ({
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    backgroundColor: 'rgba(248, 250, 252, 0.94)',
     borderBottomWidth: 1,
-    borderBottomColor: OnboardingColors.borderSubtle,
     zIndex: 50,
   },
   contentRow: {
+    width: '100%',
     height: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: OnboardingSpacing.gutter,
+  },
+  contentRowDesktop: {
+    maxWidth: 680,
+    alignSelf: 'center',
   },
   brandGroup: {
     flexDirection: 'row',
@@ -69,10 +107,9 @@ const styles = StyleSheet.create({
     gap: OnboardingSpacing.sm,
   },
   brandDotGlow: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: 'rgba(59, 130, 246, 0.22)',
+    width: 16,
+    height: 16,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -80,13 +117,10 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: OnboardingColors.primaryBlue,
   },
   brandText: {
-    fontFamily: Fonts.bold,
     fontSize: 13,
     letterSpacing: 1.5,
-    color: OnboardingColors.primaryText,
   },
   skipButton: {
     minWidth: 44,
@@ -100,11 +134,9 @@ const styles = StyleSheet.create({
     height: 44,
   },
   skipText: {
-    fontFamily: Fonts.medium,
     fontSize: 14,
-    color: OnboardingColors.secondaryText,
   },
   buttonPressed: {
-    opacity: 0.6,
+    opacity: 0.65,
   },
 });

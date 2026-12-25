@@ -8,10 +8,23 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 import jwt
 
-from app.core.config import settings
+from app.core.config import STRICT_ENVIRONMENTS, settings
 
 # Argon2id password hasher (RFC 9106 recommended profile)
 _pwd_hasher = PasswordHasher()
+
+
+def _require_signing_secret() -> str:
+    """
+    Return the active JWT signing secret, failing closed in strict environments
+    if SECRET_KEY is unset, weak, or uses a development placeholder.
+    """
+    secret = settings.SECRET_KEY
+    if settings.ENVIRONMENT in STRICT_ENVIRONMENTS or settings.is_strict_env:
+        settings._validate_production_secret(secret)
+    if not secret:
+        raise RuntimeError("CRITICAL: SECRET_KEY is required for JWT signing and verification.")
+    return secret
 
 
 def hash_password(password: str) -> str:
@@ -60,7 +73,7 @@ def create_access_token(
         "exp": expire,
         "iat": datetime.now(timezone.utc),
     }
-    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    return jwt.encode(to_encode, _require_signing_secret(), algorithm=settings.ALGORITHM)
 
 
 def create_refresh_token(
@@ -86,7 +99,7 @@ def create_refresh_token(
         "iat": datetime.now(timezone.utc),
     }
     token_str = jwt.encode(
-        to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM
+        to_encode, _require_signing_secret(), algorithm=settings.ALGORITHM
     )
     return token_str, expire
 
@@ -98,6 +111,6 @@ def decode_token(token: str) -> dict:
     """
     return jwt.decode(
         token,
-        settings.SECRET_KEY,
+        _require_signing_secret(),
         algorithms=[settings.ALGORITHM],
     )

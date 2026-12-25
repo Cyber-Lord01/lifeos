@@ -2,13 +2,16 @@
  * LifeOS Core Domain Types
  */
 
-export type LifeDomain = 'work' | 'health' | 'finance' | 'personal';
+import type { AIApprovalPromptState, AIRecommendationState } from '../utils/aiCards';
+import type { AITaskComposerState } from '../utils/aiTaskComposer';
 
-export type TaskPriority = 'high' | 'medium' | 'low';
+export type LifeDomain = 'work' | 'health' | 'finance' | 'personal' | 'growth';
 
-export type RitualTime = 'morning' | 'afternoon' | 'evening';
+export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 
-export type TaskScheduleBucket = 'today' | 'upcoming';
+export type RitualTime = 'morning' | 'afternoon' | 'evening' | 'anytime';
+
+export type TaskScheduleBucket = 'today' | 'upcoming' | 'someday';
 
 export type CalendarEventCategory =
   | 'work'
@@ -401,6 +404,14 @@ export interface ChatMessage {
   bentoAction?: BentoAction;
   /** Session-only structured AI write confirmation proposal (Stage 5.0-M3). */
   pendingAction?: CopilotPendingActionState;
+  /** Structured AI recommendation card payload (Stage 5.2D). */
+  recommendation?: AIRecommendationState;
+  /** Structured AI multi-step approval/input prompt payload (Stage 5.2D). */
+  approvalPrompt?: AIApprovalPromptState;
+  /** Session-only editable AI Task Composer draft payload (Stage 5.2E). */
+  taskComposer?: AITaskComposerState;
+  /** Correlated session-only operation trace ID (Stage 5.2C). */
+  operationId?: string;
   /** Session-only live AI messages must never be written to or restored from storage. */
   isEphemeral?: boolean;
 }

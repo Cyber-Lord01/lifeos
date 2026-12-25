@@ -24,15 +24,17 @@ interface TaskEditorModalProps {
 }
 
 const PRIORITIES: { key: TaskPriority; label: string }[] = [
+  { key: 'urgent', label: 'Urgent' },
   { key: 'high', label: 'High' },
   { key: 'medium', label: 'Medium' },
-  { key: 'low', label: 'Normal' },
+  { key: 'low', label: 'Low' },
 ];
 
 const RITUAL_TIMES: { key: RitualTime; label: string }[] = [
   { key: 'morning', label: 'Morning' },
   { key: 'afternoon', label: 'Afternoon' },
   { key: 'evening', label: 'Evening' },
+  { key: 'anytime', label: 'Anytime' },
 ];
 
 const DOMAINS: { key: LifeDomain; label: string; defaultTag: string }[] = [
@@ -40,6 +42,7 @@ const DOMAINS: { key: LifeDomain; label: string; defaultTag: string }[] = [
   { key: 'personal', label: 'Personal', defaultTag: 'Life Admin' },
   { key: 'finance', label: 'Finance', defaultTag: 'Finance' },
   { key: 'health', label: 'Health', defaultTag: 'Fitness' },
+  { key: 'growth', label: 'Growth', defaultTag: 'Growth' },
 ];
 
 export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
@@ -98,7 +101,7 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
           editingTask.isRoutine
             ? `Due ${timeSlot.trim() || '6:45 PM'}`
             : `Today, ${timeSlot.trim() || '4:00 PM'}`,
-        isPriority: priority === 'high' || editingTask.isPriority,
+        isPriority: priority === 'high' || priority === 'urgent' || editingTask.isPriority,
       });
     } else {
       onSaveNew({
@@ -113,7 +116,7 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
           ritualTime === 'evening'
             ? `Due ${timeSlot.trim() || '6:45 PM'}`
             : `Today, ${timeSlot.trim() || '4:00 PM'}`,
-        isPriority: priority === 'high',
+        isPriority: priority === 'high' || priority === 'urgent',
         isRoutine: ritualTime === 'evening',
       });
     }

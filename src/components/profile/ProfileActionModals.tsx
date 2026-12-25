@@ -184,6 +184,11 @@ const ALL_DOMAINS: { key: LifeDomain; label: string; subtitle: string }[] = [
     label: 'Personal',
     subtitle: 'Life admin, family milestones & evening wind-down',
   },
+  {
+    key: 'growth',
+    label: 'Growth',
+    subtitle: 'Learning, reading, skill building & reflection',
+  },
 ];
 
 export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
@@ -871,15 +876,15 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
             <View style={styles.honestyCallout}>
               <Shield size={16} color={Colors.primary} />
               <Text style={styles.honestyCalloutText}>
-                How LifeOS AI Processes Data: LifeOS AI Companion uses our
-                configured external AI provider, currently Groq, to respond to
-                your prompts. Server-verified backend permissions control which
+                How LifeOS AI Processes Data: LifeOS AI Companion uses LifeOS
+                Copilot (an external hosted AI service) to respond to your
+                prompts. Server-verified backend permissions control which
                 personal domains AI tools can read when answering you. Enabled
-                information may be processed by Groq during a request. You can
-                revoke any permission below at any time to stop future AI
-                access—disabling a permission stops future access on LifeOS,
-                though it does not delete information already processed by an
-                external provider.
+                information may be processed by LifeOS Copilot during a
+                request. You can revoke any permission below at any time to
+                stop future AI access—disabling a permission stops future
+                access on LifeOS, though it does not delete information already
+                processed by an external service.
               </Text>
             </View>
 

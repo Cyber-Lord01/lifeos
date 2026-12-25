@@ -18,6 +18,7 @@ from app.ai.tools.handlers import (
     handle_get_task,
     handle_list_calendar_events,
     handle_list_tasks,
+    handle_prepare_task_composer,
     handle_propose_complete_task,
     handle_propose_create_calendar_event,
     handle_propose_create_task,
@@ -28,6 +29,7 @@ from app.ai.tools.registry import DEFAULT_TOOL_REGISTRY, ToolRegistry
 from app.ai.tools.schemas import MAX_TOOL_OUTPUT_BYTES
 from app.ai.types import (
     AIPendingAction,
+    AITaskComposerDraft,
     AIToolCall,
     AIToolDefinition,
     AIToolResult,
@@ -47,6 +49,7 @@ logger = logging.getLogger("lifeos.ai.tools")
 _SEALED_HANDLERS: Final[Dict[str, Callable[..., Dict[str, Any]]]] = {
     "list_tasks": handle_list_tasks,
     "get_task": handle_get_task,
+    "prepare_task_composer": handle_prepare_task_composer,
     "propose_create_task": handle_propose_create_task,
     "propose_complete_task": handle_propose_complete_task,
     "list_calendar_events": handle_list_calendar_events,
@@ -190,8 +193,24 @@ class ToolExecutor:
 
         # 8. Execute domain-service handler strictly scoped to auth_user_id
         pending_action: Optional[AIPendingAction] = None
+        task_composer: Optional[AITaskComposerDraft] = None
         try:
-            if tool_call.name in (
+            if tool_call.name == "prepare_task_composer":
+                payload = handler(
+                    db,
+                    auth_user_id,
+                    validated_args,
+                    effective_timezone=effective_timezone,
+                    reference_utc=reference_utc,
+                    runtime_permissions=runtime_permissions,
+                    runtime_restrictions=runtime_restrictions,
+                    ephemeral_mode=ephemeral_mode,
+                    commit=False,
+                    max_output_bytes=self._max_output_bytes,
+                )
+                task_composer = AITaskComposerDraft.model_validate(payload["task_composer"])
+                tool_content = payload["tool_content"]
+            elif tool_call.name in (
                 "propose_create_task",
                 "propose_complete_task",
                 "propose_create_calendar_event",
@@ -470,6 +489,8 @@ class ToolExecutor:
         )
         if pending_action is not None:
             object.__setattr__(result, "_pending_action", pending_action)
+        if task_composer is not None:
+            object.__setattr__(result, "_task_composer", task_composer)
 
         # Defense-in-depth output size verification after final canonical serialization
         if len(result.serialized_content().encode("utf-8")) > self._max_output_bytes:

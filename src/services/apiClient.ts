@@ -2,6 +2,8 @@ import {
   getApiBaseUrl,
   getApiBaseUrlCandidates,
   isEphemeralTunnelUrl,
+  isNativeReleaseMode,
+  validateReleaseApiUrl,
   DEFAULT_REQUEST_TIMEOUT_MS,
   API_ENDPOINTS,
 } from '../constants/api';
@@ -101,7 +103,11 @@ export class ApiClient {
    * Override base URL (useful for testing or dynamic environment switching)
    */
   public setBaseUrl(url: string | null): void {
-    this.customBaseUrl = url ? url.replace(/\/+$/, '') : null;
+    if (url !== null && isNativeReleaseMode()) {
+      this.customBaseUrl = validateReleaseApiUrl(url);
+    } else {
+      this.customBaseUrl = url ? url.replace(/\/+$/, '') : null;
+    }
     this.resolvedBaseUrl = null;
     this.lastCandidatesKey = null;
   }
@@ -114,8 +120,16 @@ export class ApiClient {
     this.lastCandidatesKey = null;
   }
 
+  private isAbsoluteUrlEndpoint(endpoint: string): boolean {
+    return /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(endpoint.trim());
+  }
+
   private getOrderedCandidateBaseUrls(): string[] {
+    const nativeRelease = isNativeReleaseMode();
     if (this.customBaseUrl) {
+      if (nativeRelease) {
+        return [validateReleaseApiUrl(this.customBaseUrl)];
+      }
       return [this.customBaseUrl];
     }
 
@@ -127,6 +141,13 @@ export class ApiClient {
     }
 
     if (this.resolvedBaseUrl && candidates.includes(this.resolvedBaseUrl)) {
+      if (nativeRelease) {
+        const validatedCachedUrl = validateReleaseApiUrl(this.resolvedBaseUrl);
+        return [
+          validatedCachedUrl,
+          ...candidates.filter((candidate) => candidate !== validatedCachedUrl),
+        ];
+      }
       return [
         this.resolvedBaseUrl,
         ...candidates.filter((candidate) => candidate !== this.resolvedBaseUrl),
@@ -325,11 +346,20 @@ export class ApiClient {
     params?: Record<string, string | number | boolean | undefined | null>,
     baseUrlOverride?: string
   ): string {
-    const baseUrl = (baseUrlOverride ?? this.getBaseUrl()).replace(/\/+$/, '');
-    let fullUrl =
-      endpoint.startsWith('http://') || endpoint.startsWith('https://')
-        ? endpoint
-        : `${baseUrl}/${endpoint.replace(/^\/+/, '')}`;
+    const trimmedEndpoint = endpoint.trim();
+    const isAbsolute = this.isAbsoluteUrlEndpoint(trimmedEndpoint);
+    const nativeRelease = isNativeReleaseMode();
+
+    if (isAbsolute && nativeRelease) {
+      validateReleaseApiUrl(trimmedEndpoint, { allowQueryAndFragment: true });
+    }
+
+    const baseUrl = isAbsolute
+      ? ''
+      : (baseUrlOverride ?? this.getBaseUrl()).replace(/\/+$/, '');
+    let fullUrl = isAbsolute
+      ? trimmedEndpoint
+      : `${baseUrl}/${trimmedEndpoint.replace(/^\/+/, '')}`;
 
     if (params) {
       const searchParams = new URLSearchParams();
@@ -354,6 +384,10 @@ export class ApiClient {
       if (queryString) {
         fullUrl += (fullUrl.includes('?') ? '&' : '?') + queryString;
       }
+    }
+
+    if (nativeRelease) {
+      validateReleaseApiUrl(fullUrl, { allowQueryAndFragment: true });
     }
 
     return fullUrl;
@@ -432,23 +466,44 @@ export class ApiClient {
     totalTimeoutMs: number,
     externalSignal?: AbortSignal
   ): Promise<{ response?: Response; error?: ApiError; wasCallerAbort?: boolean }> {
+    if (externalSignal?.aborted) {
+      return {
+        wasCallerAbort: true,
+        error: new ApiError({
+          message: 'Request was aborted',
+          isTimeout: false,
+          isNetworkError: false,
+        }),
+      };
+    }
+
     const controller = new AbortController();
-    let timeoutId: any = null;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
     let timedOut = false;
+
+    const clearAttemptTimeout = () => {
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+    };
 
     if (attemptTimeoutMs > 0) {
       timeoutId = setTimeout(() => {
+        timeoutId = null;
         timedOut = true;
         controller.abort();
       }, attemptTimeoutMs);
     }
 
     const onExternalAbort = () => {
+      clearAttemptTimeout();
       controller.abort();
     };
 
     if (externalSignal) {
       if (externalSignal.aborted) {
+        clearAttemptTimeout();
         controller.abort();
       } else {
         externalSignal.addEventListener('abort', onExternalAbort);
@@ -462,6 +517,16 @@ export class ApiClient {
         body: requestBody,
         signal: controller.signal,
       });
+      if (externalSignal?.aborted && !timedOut) {
+        return {
+          wasCallerAbort: true,
+          error: new ApiError({
+            message: 'Request was aborted',
+            isTimeout: false,
+            isNetworkError: false,
+          }),
+        };
+      }
       return { response };
     } catch (err: any) {
       if (externalSignal?.aborted && !timedOut) {
@@ -491,9 +556,7 @@ export class ApiClient {
         }),
       };
     } finally {
-      if (timeoutId) {
-        clearTimeout(timeoutId);
-      }
+      clearAttemptTimeout();
       if (externalSignal) {
         externalSignal.removeEventListener('abort', onExternalAbort);
       }
@@ -595,8 +658,19 @@ export class ApiClient {
   ): Promise<T> {
     const method: HttpMethod = options.method || 'GET';
     const totalTimeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
-    const isAbsoluteEndpoint =
-      endpoint.startsWith('http://') || endpoint.startsWith('https://');
+    const isAbsoluteEndpoint = this.isAbsoluteUrlEndpoint(endpoint);
+    if (isNativeReleaseMode()) {
+      if (!this.customBaseUrl) {
+        // Ensure release requests fail closed while global release configuration is invalid.
+        getApiBaseUrlCandidates();
+      } else {
+        validateReleaseApiUrl(this.customBaseUrl);
+      }
+      if (isAbsoluteEndpoint) {
+        validateReleaseApiUrl(endpoint, { allowQueryAndFragment: true });
+      }
+    }
+
     const candidateBaseUrls: Array<string | null> = isAbsoluteEndpoint
       ? [null]
       : this.getOrderedCandidateBaseUrls();

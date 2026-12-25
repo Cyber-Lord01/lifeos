@@ -1,38 +1,40 @@
-import React, { useState, useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  StyleSheet,
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
-  Alert,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path, Circle } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import {
-  User,
-  Mail,
-  Lock,
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
   Eye,
   EyeOff,
-  AlertCircle,
-  ArrowRight,
-  ArrowLeft,
-  Check,
+  Lock,
+  Mail,
+  User,
 } from 'lucide-react-native';
-import { Fonts } from '../../constants/theme';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { useTheme } from '../../context/ThemeContext';
 import { ApiError } from '../../services/apiClient';
+import { applyWebThemeAttribute } from '../../utils/webInputStyles';
 
 export default function RegisterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { register, isLoading: isGlobalLoading } = useLifeOS();
+  const { mode, colors, fonts, radii, space, layout, shadows, isDesktop } = useTheme();
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -53,8 +55,15 @@ export default function RegisterScreen() {
     'fullName' | 'email' | 'password' | 'confirmPassword' | null
   >(null);
 
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      applyWebThemeAttribute(mode);
+      return () => applyWebThemeAttribute(null);
+    }
+    return undefined;
+  }, [mode]);
+
   const isPasswordMinLength = password.length >= 8;
-  const isConfirmMatching = confirmPassword.length > 0 && password === confirmPassword;
   const isConfirmMismatched = confirmPassword.length > 0 && password !== confirmPassword;
 
   const validate = useCallback((): boolean => {
@@ -157,30 +166,63 @@ export default function RegisterScreen() {
   };
 
   const isBusy = isSubmitting || isGlobalLoading;
+  const maxFormWidth = isDesktop ? layout.desktop.maxFormWidth : 440;
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: colors.backgroundPrimary,
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+        },
+      ]}
+    >
       {/* Background Ambient Radial Glow Accents */}
-      <View style={styles.ambientGlowTop} pointerEvents="none" />
-      <View style={styles.ambientGlowBottom} pointerEvents="none" />
+      <View
+        style={[styles.ambientGlowTop, { backgroundColor: colors.cyanTint }]}
+        pointerEvents="none"
+      />
+      <View
+        style={[styles.ambientGlowBottom, { backgroundColor: colors.violetTint }]}
+        pointerEvents="none"
+      />
 
       {/* Top Header Bar */}
-      <View style={styles.topHeader}>
-        <Pressable
-          onPress={() => router.back()}
-          disabled={isBusy}
-          style={styles.backButton}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
+      <View
+        style={[
+          styles.topHeaderBar,
+          {
+            backgroundColor: colors.surfaceFloating,
+            borderBottomColor: colors.borderSubtle,
+          },
+        ]}
+      >
+        <View
+          style={[
+            styles.topHeaderInner,
+            isDesktop ? { maxWidth: layout.desktop.maxFormWidth } : undefined,
+          ]}
         >
-          <ArrowLeft size={20} color="#64748B" strokeWidth={2.2} />
-        </Pressable>
+          <Pressable
+            onPress={() => router.back()}
+            disabled={isBusy}
+            style={styles.backButton}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <ArrowLeft size={20} color={colors.textSecondary} strokeWidth={2.2} />
+          </Pressable>
 
-        <Text style={styles.topHeaderTitle}>Create Account</Text>
+          <Text style={[styles.topHeaderTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
+            Create Account
+          </Text>
 
-        <View style={styles.avatarPlaceholder}>
-          <User size={16} color="#64748B" />
+          <View style={[styles.avatarPlaceholder, { backgroundColor: colors.surfaceSecondary, borderColor: colors.borderSubtle }]}>
+            <User size={16} color={colors.textSecondary} />
+          </View>
         </View>
       </View>
 
@@ -189,71 +231,115 @@ export default function RegisterScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { maxWidth: maxFormWidth },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {/* Brand Symbol & Aura Header */}
           <View style={styles.brandContainer}>
             <View style={styles.diamondNodeWrapper}>
-              <View style={styles.diamondGlow} />
-              <View style={styles.diamondNodeBox}>
+              <View style={[styles.diamondGlow, { backgroundColor: colors.cyanTint }]} />
+              <View
+                style={[
+                  shadows.intelligenceGlow,
+                  styles.diamondNodeBox,
+                  {
+                    borderRadius: radii.card,
+                    backgroundColor: colors.surfaceSecondary,
+                    borderColor: colors.borderActive,
+                  },
+                ]}
+              >
                 <Svg width={32} height={32} viewBox="0 0 32 32" fill="none">
                   <Circle
                     cx={16}
                     cy={16}
                     r={13}
-                    stroke="#38BDF8"
+                    stroke={colors.accentCyan}
                     strokeWidth={1.8}
                     strokeDasharray="4 2"
-                    opacity={0.45}
+                    opacity={0.5}
                   />
                   <Path
                     d="M16 6L24 16L16 26L8 16L16 6Z"
-                    fill="#38BDF8"
-                    fillOpacity={0.16}
-                    stroke="#3B82F6"
+                    fill={colors.cyanTint}
+                    stroke={colors.accentCyan}
                     strokeWidth={1.8}
                     strokeLinejoin="round"
                   />
-                  <Circle cx={16} cy={16} r={3} fill="#3B82F6" />
+                  <Circle cx={16} cy={16} r={3} fill={colors.accentCyan} />
                 </Svg>
               </View>
             </View>
 
-            <Text style={styles.headline}>Create Your Account.</Text>
-            <Text style={styles.subhead}>
+            <Text style={[styles.headline, { fontFamily: fonts.bold, color: colors.textPrimary }]}>
+              Create Your Account.
+            </Text>
+            <Text style={[styles.subhead, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
               Start building a more organised, productive, and intentional life.
             </Text>
           </View>
 
           {/* Registration Module Card */}
-          <View style={styles.registerCard}>
+          <View
+            testID="register-form-card"
+            style={[
+              shadows.elevated,
+              styles.registerCard,
+              {
+                backgroundColor: colors.surfacePrimary,
+                borderRadius: radii.dialog,
+                borderColor: colors.borderSubtle,
+                padding: isDesktop ? space.space6 + 4 : space.space5,
+              },
+            ]}
+          >
             <View style={styles.formGroup}>
               {/* Full Name Field */}
               <View style={styles.fieldWrapper}>
                 <View style={styles.fieldHeaderRow}>
-                  <Text style={styles.fieldLabel}>Full Name</Text>
-                  {fullNameError && <Text style={styles.inlineErrorText}>{fullNameError}</Text>}
+                  <Text style={[styles.fieldLabel, { fontFamily: fonts.medium, color: colors.textPrimary }]}>
+                    Full Name
+                  </Text>
+                  {fullNameError && (
+                    <Text style={[styles.inlineErrorText, { fontFamily: fonts.regular, color: colors.danger }]}>
+                      {fullNameError}
+                    </Text>
+                  )}
                 </View>
 
                 <View
                   testID="lifeos-input-group"
                   style={[
                     styles.inputContainer,
-                    focusedInput === 'fullName' && styles.inputContainerFocused,
-                    Boolean(fullNameError) && styles.inputContainerError,
+                    {
+                      borderRadius: radii.control,
+                      borderColor: colors.borderSubtle,
+                      backgroundColor: colors.surfaceSecondary,
+                    },
+                    focusedInput === 'fullName' && {
+                      borderColor: colors.accentCyan,
+                      shadowColor: colors.accentCyan,
+                      shadowOffset: { width: 0, height: 0 },
+                      shadowOpacity: 0.18,
+                      shadowRadius: 6,
+                      elevation: 1,
+                    },
+                    Boolean(fullNameError) && { borderColor: colors.danger },
                   ]}
                 >
                   <User
                     size={19}
-                    color={focusedInput === 'fullName' ? '#3B82F6' : '#64748B'}
+                    color={focusedInput === 'fullName' ? colors.accentCyan : colors.textMuted}
                     style={styles.leadingIcon}
                   />
                   <TextInput
-                    style={styles.textInput}
+                    style={[styles.textInput, { fontFamily: fonts.regular, color: colors.textPrimary }]}
                     placeholder="Enter your full name"
-                    placeholderTextColor="#94A3B8"
+                    placeholderTextColor={colors.textMuted}
                     value={fullName}
                     onChangeText={(val) => {
                       setFullName(val);
@@ -273,27 +359,45 @@ export default function RegisterScreen() {
               {/* Email Address Field */}
               <View style={styles.fieldWrapper}>
                 <View style={styles.fieldHeaderRow}>
-                  <Text style={styles.fieldLabel}>Email Address</Text>
-                  {emailError && <Text style={styles.inlineErrorText}>{emailError}</Text>}
+                  <Text style={[styles.fieldLabel, { fontFamily: fonts.medium, color: colors.textPrimary }]}>
+                    Email Address
+                  </Text>
+                  {emailError && (
+                    <Text style={[styles.inlineErrorText, { fontFamily: fonts.regular, color: colors.danger }]}>
+                      {emailError}
+                    </Text>
+                  )}
                 </View>
 
                 <View
                   testID="lifeos-input-group"
                   style={[
                     styles.inputContainer,
-                    focusedInput === 'email' && styles.inputContainerFocused,
-                    Boolean(emailError) && styles.inputContainerError,
+                    {
+                      borderRadius: radii.control,
+                      borderColor: colors.borderSubtle,
+                      backgroundColor: colors.surfaceSecondary,
+                    },
+                    focusedInput === 'email' && {
+                      borderColor: colors.accentCyan,
+                      shadowColor: colors.accentCyan,
+                      shadowOffset: { width: 0, height: 0 },
+                      shadowOpacity: 0.18,
+                      shadowRadius: 6,
+                      elevation: 1,
+                    },
+                    Boolean(emailError) && { borderColor: colors.danger },
                   ]}
                 >
                   <Mail
                     size={19}
-                    color={focusedInput === 'email' ? '#3B82F6' : '#64748B'}
+                    color={focusedInput === 'email' ? colors.accentCyan : colors.textMuted}
                     style={styles.leadingIcon}
                   />
                   <TextInput
-                    style={styles.textInput}
+                    style={[styles.textInput, { fontFamily: fonts.regular, color: colors.textPrimary }]}
                     placeholder="Enter your email address"
-                    placeholderTextColor="#94A3B8"
+                    placeholderTextColor={colors.textMuted}
                     value={email}
                     onChangeText={(val) => {
                       setEmail(val);
@@ -314,27 +418,45 @@ export default function RegisterScreen() {
               {/* Password Field */}
               <View style={styles.fieldWrapper}>
                 <View style={styles.fieldHeaderRow}>
-                  <Text style={styles.fieldLabel}>Password</Text>
-                  {passwordError && <Text style={styles.inlineErrorText}>{passwordError}</Text>}
+                  <Text style={[styles.fieldLabel, { fontFamily: fonts.medium, color: colors.textPrimary }]}>
+                    Password
+                  </Text>
+                  {passwordError && (
+                    <Text style={[styles.inlineErrorText, { fontFamily: fonts.regular, color: colors.danger }]}>
+                      {passwordError}
+                    </Text>
+                  )}
                 </View>
 
                 <View
                   testID="lifeos-input-group"
                   style={[
                     styles.inputContainer,
-                    focusedInput === 'password' && styles.inputContainerFocused,
-                    Boolean(passwordError) && styles.inputContainerError,
+                    {
+                      borderRadius: radii.control,
+                      borderColor: colors.borderSubtle,
+                      backgroundColor: colors.surfaceSecondary,
+                    },
+                    focusedInput === 'password' && {
+                      borderColor: colors.accentCyan,
+                      shadowColor: colors.accentCyan,
+                      shadowOffset: { width: 0, height: 0 },
+                      shadowOpacity: 0.18,
+                      shadowRadius: 6,
+                      elevation: 1,
+                    },
+                    Boolean(passwordError) && { borderColor: colors.danger },
                   ]}
                 >
                   <Lock
                     size={19}
-                    color={focusedInput === 'password' ? '#3B82F6' : '#64748B'}
+                    color={focusedInput === 'password' ? colors.accentCyan : colors.textMuted}
                     style={styles.leadingIcon}
                   />
                   <TextInput
-                    style={styles.textInput}
+                    style={[styles.textInput, { fontFamily: fonts.regular, color: colors.textPrimary }]}
                     placeholder="Create a password"
-                    placeholderTextColor="#94A3B8"
+                    placeholderTextColor={colors.textMuted}
                     value={password}
                     onChangeText={(val) => {
                       setPassword(val);
@@ -357,9 +479,9 @@ export default function RegisterScreen() {
                     accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? (
-                      <EyeOff size={19} color="#64748B" />
+                      <EyeOff size={19} color={colors.textSecondary} />
                     ) : (
-                      <Eye size={19} color="#64748B" />
+                      <Eye size={19} color={colors.textSecondary} />
                     )}
                   </Pressable>
                 </View>
@@ -369,15 +491,25 @@ export default function RegisterScreen() {
                   <View
                     style={[
                       styles.ruleDotCircle,
-                      isPasswordMinLength && styles.ruleDotCircleActive,
+                      isPasswordMinLength
+                        ? { backgroundColor: colors.success, borderColor: colors.success }
+                        : {
+                            backgroundColor: colors.surfaceSecondary,
+                            borderColor: colors.borderSubtle,
+                          },
                     ]}
                   >
-                    {isPasswordMinLength && <Check size={11} color="#FFFFFF" strokeWidth={3} />}
+                    {isPasswordMinLength && (
+                      <Check size={11} color={colors.onAccentCyan} strokeWidth={3} />
+                    )}
                   </View>
                   <Text
                     style={[
                       styles.ruleText,
-                      isPasswordMinLength && styles.ruleTextActive,
+                      {
+                        fontFamily: isPasswordMinLength ? fonts.medium : fonts.regular,
+                        color: isPasswordMinLength ? colors.success : colors.textMuted,
+                      },
                     ]}
                   >
                     Password must contain at least 8 characters.
@@ -388,9 +520,13 @@ export default function RegisterScreen() {
               {/* Confirm Password Field */}
               <View style={styles.fieldWrapper}>
                 <View style={styles.fieldHeaderRow}>
-                  <Text style={styles.fieldLabel}>Confirm Password</Text>
+                  <Text style={[styles.fieldLabel, { fontFamily: fonts.medium, color: colors.textPrimary }]}>
+                    Confirm Password
+                  </Text>
                   {confirmPasswordError && (
-                    <Text style={styles.inlineErrorText}>{confirmPasswordError}</Text>
+                    <Text style={[styles.inlineErrorText, { fontFamily: fonts.regular, color: colors.danger }]}>
+                      {confirmPasswordError}
+                    </Text>
                   )}
                 </View>
 
@@ -398,20 +534,33 @@ export default function RegisterScreen() {
                   testID="lifeos-input-group"
                   style={[
                     styles.inputContainer,
-                    focusedInput === 'confirmPassword' && styles.inputContainerFocused,
-                    (Boolean(confirmPasswordError) || isConfirmMismatched) &&
-                      styles.inputContainerError,
+                    {
+                      borderRadius: radii.control,
+                      borderColor: colors.borderSubtle,
+                      backgroundColor: colors.surfaceSecondary,
+                    },
+                    focusedInput === 'confirmPassword' && {
+                      borderColor: colors.accentCyan,
+                      shadowColor: colors.accentCyan,
+                      shadowOffset: { width: 0, height: 0 },
+                      shadowOpacity: 0.18,
+                      shadowRadius: 6,
+                      elevation: 1,
+                    },
+                    (Boolean(confirmPasswordError) || isConfirmMismatched) && {
+                      borderColor: colors.danger,
+                    },
                   ]}
                 >
                   <Lock
                     size={19}
-                    color={focusedInput === 'confirmPassword' ? '#3B82F6' : '#64748B'}
+                    color={focusedInput === 'confirmPassword' ? colors.accentCyan : colors.textMuted}
                     style={styles.leadingIcon}
                   />
                   <TextInput
-                    style={styles.textInput}
+                    style={[styles.textInput, { fontFamily: fonts.regular, color: colors.textPrimary }]}
                     placeholder="Confirm your password"
-                    placeholderTextColor="#94A3B8"
+                    placeholderTextColor={colors.textMuted}
                     value={confirmPassword}
                     onChangeText={(val) => {
                       setConfirmPassword(val);
@@ -434,15 +583,17 @@ export default function RegisterScreen() {
                     accessibilityLabel={showConfirmPassword ? 'Hide password' : 'Show password'}
                   >
                     {showConfirmPassword ? (
-                      <EyeOff size={19} color="#64748B" />
+                      <EyeOff size={19} color={colors.textSecondary} />
                     ) : (
-                      <Eye size={19} color="#64748B" />
+                      <Eye size={19} color={colors.textSecondary} />
                     )}
                   </Pressable>
                 </View>
 
                 {isConfirmMismatched && !confirmPasswordError && (
-                  <Text style={styles.inlineErrorText}>Passwords do not match.</Text>
+                  <Text style={[styles.inlineErrorText, { fontFamily: fonts.regular, color: colors.danger, textAlign: 'left' }]}>
+                    Passwords do not match.
+                  </Text>
                 )}
               </View>
 
@@ -462,62 +613,118 @@ export default function RegisterScreen() {
                   <View
                     style={[
                       styles.customCheckbox,
-                      agreeTerms && styles.customCheckboxChecked,
-                      Boolean(termsError) && styles.customCheckboxError,
+                      agreeTerms
+                        ? {
+                            backgroundColor: colors.accentCyan,
+                            borderColor: colors.accentCyan,
+                          }
+                        : {
+                            backgroundColor: colors.surfaceSecondary,
+                            borderColor: termsError ? colors.danger : colors.borderSubtle,
+                          },
                     ]}
                   >
-                    {agreeTerms && <Check size={13} color="#FFFFFF" strokeWidth={2.8} />}
+                    {agreeTerms && (
+                      <Check size={13} color={colors.onAccentCyan} strokeWidth={2.8} />
+                    )}
                   </View>
                 </Pressable>
 
                 <View style={styles.termsTextCol}>
-                  <Text style={styles.termsText}>
+                  <Text style={[styles.termsText, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
                     I agree to the{' '}
-                    <Text onPress={handleTermsInfo} style={styles.termsLink}>
+                    <Text
+                      onPress={handleTermsInfo}
+                      style={{ fontFamily: fonts.semiBold, color: colors.accentCyan }}
+                    >
                       Terms of Service
                     </Text>{' '}
                     and{' '}
-                    <Text onPress={handleTermsInfo} style={styles.termsLink}>
+                    <Text
+                      onPress={handleTermsInfo}
+                      style={{ fontFamily: fonts.semiBold, color: colors.accentCyan }}
+                    >
                       Privacy Policy
                     </Text>
                     .
                   </Text>
-                  {termsError && <Text style={styles.inlineErrorText}>{termsError}</Text>}
+                  {termsError && (
+                    <Text
+                      style={[
+                        styles.inlineErrorText,
+                        { fontFamily: fonts.regular, color: colors.danger, textAlign: 'left' },
+                      ]}
+                    >
+                      {termsError}
+                    </Text>
+                  )}
                 </View>
               </View>
 
               {/* Error Notice Banner */}
               {errorMessage && (
-                <View style={styles.errorNoticeBanner}>
-                  <AlertCircle size={16} color="#E11D48" />
-                  <Text style={styles.errorNoticeText}>{errorMessage}</Text>
+                <View
+                  style={[
+                    styles.errorNoticeBanner,
+                    {
+                      borderRadius: radii.control,
+                      backgroundColor: colors.dangerTint,
+                      borderColor: colors.danger,
+                    },
+                  ]}
+                >
+                  <AlertCircle size={16} color={colors.danger} />
+                  <Text
+                    style={[
+                      styles.errorNoticeText,
+                      { fontFamily: fonts.regular, color: colors.danger },
+                    ]}
+                  >
+                    {errorMessage}
+                  </Text>
                 </View>
               )}
 
-              {/* Primary Action Button with Glow */}
+              {/* Primary Action Button */}
               <Pressable
                 onPress={handleSubmit}
                 disabled={isBusy}
                 style={({ pressed }) => [
+                  shadows.intelligenceGlow,
                   styles.submitButton,
+                  {
+                    borderRadius: radii.lg,
+                    backgroundColor: colors.accentCyan,
+                  },
                   isBusy && styles.submitButtonDisabled,
                   pressed && !isBusy && styles.buttonPressed,
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel="Create account"
               >
-                {/* Specular Highlight */}
-                <View style={styles.specularHighlight} />
-
                 {isBusy ? (
                   <View style={styles.buttonContentRow}>
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                    <Text style={styles.submitButtonText}>Creating Account...</Text>
+                    <ActivityIndicator size="small" color={colors.onAccentCyan} />
+                    <Text
+                      style={[
+                        styles.submitButtonText,
+                        { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+                      ]}
+                    >
+                      Creating Account...
+                    </Text>
                   </View>
                 ) : (
                   <View style={styles.buttonContentRow}>
-                    <Text style={styles.submitButtonText}>Create Account</Text>
-                    <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.4} />
+                    <Text
+                      style={[
+                        styles.submitButtonText,
+                        { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+                      ]}
+                    >
+                      Create Account
+                    </Text>
+                    <ArrowRight size={18} color={colors.onAccentCyan} strokeWidth={2.4} />
                   </View>
                 )}
               </Pressable>
@@ -526,7 +733,9 @@ export default function RegisterScreen() {
 
           {/* Bottom Navigation / Sign In Link */}
           <View style={styles.bottomRoutingContainer}>
-            <Text style={styles.haveAccountText}>Already have an account?</Text>
+            <Text style={[styles.haveAccountText, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
+              Already have an account?
+            </Text>
             <Pressable
               onPress={() => {
                 if (!isBusy) {
@@ -538,7 +747,9 @@ export default function RegisterScreen() {
               accessibilityRole="button"
               accessibilityLabel="Sign in"
             >
-              <Text style={styles.signInLink}>Sign In</Text>
+              <Text style={[styles.signInLink, { fontFamily: fonts.bold, color: colors.accentCyan }]}>
+                Sign In
+              </Text>
             </Pressable>
           </View>
         </ScrollView>
@@ -550,7 +761,6 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
     position: 'relative',
   },
   ambientGlowTop: {
@@ -560,7 +770,7 @@ const styles = StyleSheet.create({
     width: 280,
     height: 280,
     borderRadius: 140,
-    backgroundColor: 'rgba(59, 130, 246, 0.08)',
+    opacity: 0.7,
   },
   ambientGlowBottom: {
     position: 'absolute',
@@ -569,18 +779,21 @@ const styles = StyleSheet.create({
     width: 240,
     height: 240,
     borderRadius: 120,
-    backgroundColor: 'rgba(56, 189, 248, 0.06)',
+    opacity: 0.65,
   },
-  topHeader: {
+  topHeaderBar: {
+    width: '100%',
+    borderBottomWidth: 1,
+    zIndex: 10,
+  },
+  topHeaderInner: {
+    width: '100%',
     height: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(226, 232, 240, 0.8)',
-    backgroundColor: 'rgba(248, 250, 252, 0.85)',
-    zIndex: 10,
+    alignSelf: 'center',
   },
   backButton: {
     width: 44,
@@ -589,15 +802,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   topHeaderTitle: {
-    fontFamily: Fonts.semiBold,
     fontSize: 15,
-    color: '#0F172A',
   },
   avatarPlaceholder: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#E2E8F0',
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -610,7 +821,6 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 28,
     alignItems: 'center',
-    maxWidth: 440,
     alignSelf: 'center',
     width: '100%',
   },
@@ -631,52 +841,30 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: 'rgba(56, 189, 248, 0.2)',
   },
   diamondNodeBox: {
     width: 56,
     height: 56,
-    borderRadius: 16,
-    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 3,
   },
   headline: {
-    fontFamily: Fonts.bold,
     fontSize: 26,
     lineHeight: 33,
-    color: '#0F172A',
     letterSpacing: -0.4,
     marginBottom: 6,
     textAlign: 'center',
   },
   subhead: {
-    fontFamily: Fonts.regular,
     fontSize: 14,
     lineHeight: 21,
-    color: '#64748B',
     textAlign: 'center',
-    maxWidth: 290,
+    maxWidth: 300,
   },
   registerCard: {
     width: '100%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 20,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.04,
-    shadowRadius: 18,
-    elevation: 2,
   },
   formGroup: {
     gap: 15,
@@ -688,38 +876,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   fieldLabel: {
-    fontFamily: Fonts.medium,
     fontSize: 13,
-    color: '#0F172A',
   },
   inlineErrorText: {
-    fontFamily: Fonts.regular,
     fontSize: 12,
-    color: '#E11D48',
+    textAlign: 'right',
+    flexShrink: 1,
   },
   inputContainer: {
     height: 48,
-    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#8492A6',
-    backgroundColor: '#FFFFFF',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
-  },
-  inputContainerFocused: {
-    borderColor: '#3B82F6',
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  inputContainerError: {
-    borderColor: '#E11D48',
   },
   leadingIcon: {
     marginRight: 10,
@@ -729,9 +901,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
     height: '100%',
     paddingVertical: 0,
-    fontFamily: Fonts.regular,
     fontSize: 14,
-    color: '#0F172A',
   },
   eyeButton: {
     width: 44,
@@ -750,24 +920,12 @@ const styles = StyleSheet.create({
     width: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: '#F1F5F9',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ruleDotCircleActive: {
-    backgroundColor: '#3B82F6',
-    borderColor: '#3B82F6',
-  },
   ruleText: {
-    fontFamily: Fonts.regular,
     fontSize: 12,
-    color: '#64748B',
-  },
-  ruleTextActive: {
-    color: '#2563EB',
-    fontFamily: Fonts.medium,
   },
   termsRow: {
     flexDirection: 'row',
@@ -784,71 +942,36 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 5,
     borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  customCheckboxChecked: {
-    backgroundColor: '#3B82F6',
-    borderColor: '#3B82F6',
-  },
-  customCheckboxError: {
-    borderColor: '#E11D48',
   },
   termsTextCol: {
     flex: 1,
     gap: 3,
   },
   termsText: {
-    fontFamily: Fonts.regular,
     fontSize: 12,
     lineHeight: 18,
-    color: '#64748B',
-  },
-  termsLink: {
-    fontFamily: Fonts.semiBold,
-    color: '#3B82F6',
   },
   errorNoticeBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     padding: 12,
-    borderRadius: 10,
-    backgroundColor: '#FFF1F2',
     borderWidth: 1,
-    borderColor: '#FFE4E6',
   },
   errorNoticeText: {
     flex: 1,
-    fontFamily: Fonts.regular,
     fontSize: 12,
     lineHeight: 17,
-    color: '#9F1239',
   },
   submitButton: {
     position: 'relative',
     height: 48,
-    borderRadius: 24,
-    backgroundColor: '#3B82F6',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 3,
     overflow: 'hidden',
     marginTop: 6,
-  },
-  specularHighlight: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.35)',
   },
   submitButtonDisabled: {
     opacity: 0.7,
@@ -859,12 +982,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   submitButtonText: {
-    fontFamily: Fonts.semiBold,
     fontSize: 15,
-    color: '#FFFFFF',
   },
   buttonPressed: {
-    opacity: 0.85,
+    opacity: 0.88,
     transform: [{ scale: 0.99 }],
   },
   bottomRoutingContainer: {
@@ -875,13 +996,9 @@ const styles = StyleSheet.create({
     marginTop: 20,
   },
   haveAccountText: {
-    fontFamily: Fonts.regular,
     fontSize: 14,
-    color: '#64748B',
   },
   signInLink: {
-    fontFamily: Fonts.bold,
     fontSize: 14,
-    color: '#3B82F6',
   },
 });

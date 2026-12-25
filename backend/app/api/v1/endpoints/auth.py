@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_active_user
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.rate_limit import rate_limit_dependency
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -29,6 +30,7 @@ router = APIRouter()
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new user account",
+    dependencies=[Depends(rate_limit_dependency("auth_register", "RATE_LIMIT_AUTH_REGISTER"))],
 )
 def register(user_in: UserCreate, db: Session = Depends(get_db)):
     """
@@ -106,6 +108,7 @@ def _authenticate_and_issue_tokens(
     "/login",
     response_model=Token,
     summary="Authenticate user and return access & refresh tokens",
+    dependencies=[Depends(rate_limit_dependency("auth_login", "RATE_LIMIT_AUTH_LOGIN"))],
 )
 def login(credentials: UserLogin, db: Session = Depends(get_db)):
     """
@@ -123,6 +126,7 @@ def login(credentials: UserLogin, db: Session = Depends(get_db)):
     "/token",
     response_model=Token,
     summary="OAuth2 password flow token login for Swagger UI",
+    dependencies=[Depends(rate_limit_dependency("auth_token", "RATE_LIMIT_AUTH_TOKEN"))],
 )
 def login_for_access_token(
     form_data: OAuth2PasswordRequestForm = Depends(),
@@ -143,6 +147,7 @@ def login_for_access_token(
     "/refresh",
     response_model=Token,
     summary="Rotate refresh token and issue fresh access token",
+    dependencies=[Depends(rate_limit_dependency("auth_refresh", "RATE_LIMIT_AUTH_REFRESH"))],
 )
 def refresh_token(token_in: RefreshTokenRequest, db: Session = Depends(get_db)):
     """

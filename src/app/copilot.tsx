@@ -24,8 +24,10 @@ import { CopilotTopBar } from '../components/copilot/CopilotTopBar';
 import { CopilotHeroSection } from '../components/copilot/CopilotHeroSection';
 import { CopilotMessageItem } from '../components/copilot/CopilotMessageItem';
 import { CopilotActivityIndicator } from '../components/copilot/CopilotActivityIndicator';
+import { AIThinkingTrace } from '../components/copilot/AIThinkingTrace';
 import { ProactiveInsightBanner } from '../components/copilot/ProactiveInsightBanner';
 import { CopilotInputDock } from '../components/copilot/CopilotInputDock';
+import { AIOperationTrace } from '../utils/aiActivityTrace';
 
 export const NEAR_BOTTOM_THRESHOLD_PX = 80;
 
@@ -39,6 +41,7 @@ export default function CopilotModal() {
     aiPreferences,
     bills,
     chatMessages,
+    chatOperationTraces,
     isAssistantThinking,
     assistantError,
     assistantErrorDetail,
@@ -50,6 +53,14 @@ export default function CopilotModal() {
     cancelBentoAction,
     confirmPendingAction,
     cancelPendingAction,
+    acceptRecommendation,
+    selectRecommendationAlternative,
+    dismissRecommendation,
+    submitApprovalAnswers,
+    dismissApprovalPrompt,
+    updateTaskComposerDraft,
+    submitTaskComposerDraft,
+    cancelTaskComposerDraft,
     payBill,
     isAuthenticated,
     isLoading,
@@ -82,6 +93,67 @@ export default function CopilotModal() {
       }),
     [isAssistantThinking, streamingMessage, relevantPendingAction]
   );
+
+  const latestUserMessageId = useMemo(() => {
+    for (let i = chatMessages.length - 1; i >= 0; i--) {
+      if (chatMessages[i]?.sender === 'user') {
+        return chatMessages[i].id;
+      }
+    }
+    return null;
+  }, [chatMessages]);
+
+  const activityOperationKey = useMemo(() => {
+    if (
+      relevantPendingAction?.status === 'confirming' ||
+      relevantPendingAction?.status === 'cancelling'
+    ) {
+      return `action:${relevantPendingAction.actionId}:${relevantPendingAction.status}`;
+    }
+    if (activityPresentation.stage === 'idle') {
+      return 'idle';
+    }
+    return `turn:${latestUserMessageId ?? 'none'}`;
+  }, [
+    activityPresentation.stage,
+    latestUserMessageId,
+    relevantPendingAction?.actionId,
+    relevantPendingAction?.status,
+  ]);
+
+  const {
+    traceByMessageId,
+    traceByOperationId,
+    unattachedTracesByUserMessageId,
+    activeOperationTrace,
+  } = useMemo(() => {
+    const safeTraces = Array.isArray(chatOperationTraces) ? chatOperationTraces : [];
+    const byMsg = new Map<string, AIOperationTrace>();
+    const byOp = new Map<string, AIOperationTrace>();
+    const byAfterUser = new Map<string, AIOperationTrace[]>();
+    let latestActive: AIOperationTrace | null = null;
+
+    for (const trace of safeTraces) {
+      byOp.set(trace.operationId, trace);
+      if (trace.messageId) {
+        byMsg.set(trace.messageId, trace);
+      } else if (trace.afterUserMessageId) {
+        const list = byAfterUser.get(trace.afterUserMessageId) ?? [];
+        list.push(trace);
+        byAfterUser.set(trace.afterUserMessageId, list);
+      }
+      if (trace.status === 'active') {
+        latestActive = trace;
+      }
+    }
+
+    return {
+      traceByMessageId: byMsg,
+      traceByOperationId: byOp,
+      unattachedTracesByUserMessageId: byAfterUser,
+      activeOperationTrace: latestActive,
+    };
+  }, [chatOperationTraces]);
 
   const isNearBottomRef = useRef<boolean>(true);
   const pendingForceScrollRef = useRef<boolean>(false);
@@ -382,26 +454,62 @@ export default function CopilotModal() {
               </View>
             )}
 
-            {chatMessages.map((msg) => (
-              <CopilotMessageItem
-                key={msg.id}
-                message={msg}
-                isStreaming={msg.id === streamingMessageId}
-                onStreamComplete={handleStreamComplete}
-                onApplyBentoAction={applyBentoAction}
-                onCancelBentoAction={cancelBentoAction}
-                onConfirmPendingAction={confirmPendingAction}
-                onCancelPendingAction={cancelPendingAction}
-              />
-            ))}
+            {chatMessages.map((msg) => {
+              const attachedTrace =
+                msg.sender === 'assistant'
+                  ? traceByMessageId.get(msg.id) ??
+                    (msg.operationId ? traceByOperationId.get(msg.operationId) : undefined) ??
+                    null
+                  : null;
+              const unattachedTraces =
+                msg.sender === 'user'
+                  ? unattachedTracesByUserMessageId.get(msg.id) ?? []
+                  : [];
 
-            {/* Animated, operation-aware activity indicator (Thinking..., action states, etc.) */}
+              return (
+                <React.Fragment key={msg.id}>
+                  <CopilotMessageItem
+                    message={msg}
+                    activityTrace={attachedTrace}
+                    isStreaming={msg.id === streamingMessageId}
+                    isAssistantBusy={isAssistantThinking}
+                    onStreamComplete={handleStreamComplete}
+                    onApplyBentoAction={applyBentoAction}
+                    onCancelBentoAction={cancelBentoAction}
+                    onConfirmPendingAction={confirmPendingAction}
+                    onCancelPendingAction={cancelPendingAction}
+                    onAcceptRecommendation={acceptRecommendation}
+                    onSelectRecommendationAlternative={selectRecommendationAlternative}
+                    onDismissRecommendation={dismissRecommendation}
+                    onSubmitApprovalAnswers={submitApprovalAnswers}
+                    onDismissApprovalPrompt={dismissApprovalPrompt}
+                    onUpdateTaskComposer={updateTaskComposerDraft}
+                    onSubmitTaskComposer={submitTaskComposerDraft}
+                    onCancelTaskComposer={cancelTaskComposerDraft}
+                  />
+                  {unattachedTraces.map((trace) => (
+                    <AIThinkingTrace
+                      key={trace.operationId}
+                      trace={trace}
+                      testID={`ai-thinking-trace-${trace.operationId}`}
+                    />
+                  ))}
+                </React.Fragment>
+              );
+            })}
+
+            {/* Animated 3x3 pixel-grid activity indicator (Thinking..., action states, etc.) */}
             {activityPresentation.stage !== 'idle' && (
               <CopilotActivityIndicator
                 activity={
                   activityPresentation.label
                     ? activityPresentation
                     : { ...activityPresentation, label: 'Thinking...' }
+                }
+                operationKey={activityOperationKey}
+                startedAtMs={
+                  activeOperationTrace?.startedAtMs ??
+                  (streamingMessage ? traceByMessageId.get(streamingMessage.id)?.startedAtMs : undefined)
                 }
               />
             )}

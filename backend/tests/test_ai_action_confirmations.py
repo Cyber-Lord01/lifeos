@@ -189,15 +189,16 @@ class TestAIActionConfirmations(unittest.TestCase):
             self.assertFalse(resolved_b.allow_tasks_context)
             self.assertEqual(
                 [d.name for d in DEFAULT_TOOL_REGISTRY.list_permitted_definitions(resolved_b)],
-                ["propose_create_task"],
+                ["prepare_task_composer"],
             )
 
-        # Stage 5.0-M7 registry includes propose_delete_calendar_event alongside existing tools.
+        # Stage 5.2E registry includes prepare_task_composer alongside existing tools.
         self.assertEqual(
             DEFAULT_TOOL_REGISTRY.list_names(),
             [
                 "list_tasks",
                 "get_task",
+                "prepare_task_composer",
                 "propose_create_task",
                 "propose_complete_task",
                 "list_calendar_events",

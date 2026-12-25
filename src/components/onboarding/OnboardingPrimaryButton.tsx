@@ -1,7 +1,7 @@
 import React from 'react';
-import { Text, StyleSheet, Pressable } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import { ArrowRight } from 'lucide-react-native';
-import { Fonts } from '../../constants/theme';
+import { useTheme } from '../../context/ThemeContext';
 
 interface OnboardingPrimaryButtonProps {
   label: string;
@@ -16,20 +16,42 @@ export const OnboardingPrimaryButton: React.FC<OnboardingPrimaryButtonProps> = (
   showIcon = true,
   disabled = false,
 }) => {
+  const { colors, fonts, radii, shadows } = useTheme();
+
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [
         styles.button,
-        pressed && styles.buttonPressed,
-        disabled && styles.buttonDisabled,
+        !disabled && shadows.intelligenceGlow,
+        {
+          borderRadius: radii.lg,
+          backgroundColor: disabled ? colors.surfaceTertiary : colors.accentCyan,
+        },
+        pressed && !disabled && styles.buttonPressed,
       ]}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <Text style={styles.buttonText}>{label}</Text>
-      {showIcon && <ArrowRight size={20} color="#FFFFFF" strokeWidth={2.4} />}
+      <Text
+        style={[
+          styles.buttonText,
+          {
+            fontFamily: fonts.semiBold,
+            color: disabled ? colors.textMuted : colors.onAccentCyan,
+          },
+        ]}
+      >
+        {label}
+      </Text>
+      {showIcon && (
+        <ArrowRight
+          size={20}
+          color={disabled ? colors.textMuted : colors.onAccentCyan}
+          strokeWidth={2.4}
+        />
+      )}
     </Pressable>
   );
 };
@@ -38,32 +60,17 @@ const styles = StyleSheet.create({
   button: {
     width: '100%',
     height: 50,
-    borderRadius: 25,
-    backgroundColor: '#3B82F6',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 14,
-    elevation: 4,
   },
   buttonText: {
-    fontFamily: Fonts.semiBold,
     fontSize: 16,
-    color: '#FFFFFF',
     letterSpacing: 0.2,
   },
   buttonPressed: {
-    backgroundColor: '#2563EB',
-    transform: [{ scale: 0.98 }],
-    opacity: 0.95,
-  },
-  buttonDisabled: {
-    backgroundColor: '#94A3B8',
-    shadowOpacity: 0,
-    elevation: 0,
+    transform: [{ scale: 0.985 }],
+    opacity: 0.9,
   },
 });

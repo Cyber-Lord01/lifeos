@@ -1,20 +1,26 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
-import { Fonts } from '../../constants/theme';
-import { OnboardingSpacing, OnboardingColors, OnboardingRadius } from '../../constants/onboardingTheme';
+import { ModuleAccentKey } from '../../constants/designTokens';
+import { OnboardingSpacing } from '../../constants/onboardingTheme';
+import { useTheme } from '../../context/ThemeContext';
 
 interface OnboardingSubNavProps {
   onBack: () => void;
   badgeLabel: string;
   stepIndicator?: string;
+  moduleAccent?: ModuleAccentKey;
 }
 
 export const OnboardingSubNav: React.FC<OnboardingSubNavProps> = ({
   onBack,
   badgeLabel,
   stepIndicator,
+  moduleAccent = 'home',
 }) => {
+  const { colors, fonts, typography, radii, getModuleAccent } = useTheme();
+  const accent = getModuleAccent(moduleAccent);
+
   return (
     <View style={styles.container}>
       {/* Back Button with comfortable 44px touch area */}
@@ -28,20 +34,60 @@ export const OnboardingSubNav: React.FC<OnboardingSubNavProps> = ({
         accessibilityRole="button"
         accessibilityLabel="Go back to previous screen"
       >
-        <ChevronLeft size={20} color={OnboardingColors.secondaryText} strokeWidth={2.4} />
-        <Text style={styles.backLabel}>Back</Text>
+        <ChevronLeft size={20} color={colors.textSecondary} strokeWidth={2.4} />
+        <Text
+          style={[
+            styles.backLabel,
+            {
+              fontFamily: fonts.medium,
+              color: colors.textSecondary,
+            },
+          ]}
+        >
+          Back
+        </Text>
       </Pressable>
 
-      {/* Center Sub-Badge with relaxed padding */}
-      <View style={styles.centerBadge}>
-        <View style={styles.pulseDot} />
-        <Text style={styles.badgeText}>{badgeLabel}</Text>
+      {/* Center Sub-Badge with module semantic accent */}
+      <View
+        style={[
+          styles.centerBadge,
+          {
+            borderRadius: radii.pill,
+            backgroundColor: accent.tint,
+            borderColor: accent.border,
+          },
+        ]}
+      >
+        <View style={[styles.pulseDot, { backgroundColor: accent.primary }]} />
+        <Text
+          style={[
+            styles.badgeText,
+            {
+              fontFamily: fonts.semiBold,
+              color: accent.primary,
+            },
+          ]}
+        >
+          {badgeLabel}
+        </Text>
       </View>
 
       {/* Right Step Counter Slot */}
       <View style={styles.rightSlot}>
         {stepIndicator ? (
-          <Text style={styles.stepText}>{stepIndicator}</Text>
+          <Text
+            style={[
+              styles.stepText,
+              typography.tabular,
+              {
+                fontFamily: fonts.medium,
+                color: colors.textMuted,
+              },
+            ]}
+          >
+            {stepIndicator}
+          </Text>
         ) : null}
       </View>
     </View>
@@ -66,9 +112,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
   },
   backLabel: {
-    fontFamily: Fonts.medium,
     fontSize: 14,
-    color: OnboardingColors.secondaryText,
   },
   centerBadge: {
     flexDirection: 'row',
@@ -76,23 +120,17 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: OnboardingRadius.full,
-    backgroundColor: OnboardingColors.secondarySurface,
     borderWidth: 1,
-    borderColor: 'rgba(191, 219, 254, 0.75)',
   },
   pulseDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: OnboardingColors.primaryBlue,
   },
   badgeText: {
-    fontFamily: Fonts.semiBold,
     fontSize: 11,
     letterSpacing: 0.8,
     textTransform: 'uppercase',
-    color: OnboardingColors.primaryBlueDark,
   },
   rightSlot: {
     minWidth: 44,
@@ -101,11 +139,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stepText: {
-    fontFamily: Fonts.medium,
     fontSize: 12,
-    color: OnboardingColors.mutedText,
   },
   buttonPressed: {
-    opacity: 0.6,
+    opacity: 0.65,
   },
 });

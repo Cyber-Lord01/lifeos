@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { useTheme } from '../../context/ThemeContext';
 
 interface OnboardingProgressIndicatorProps {
   currentStep: number; // 1 to 5
@@ -10,6 +11,9 @@ export const OnboardingProgressIndicator: React.FC<OnboardingProgressIndicatorPr
   currentStep,
   totalSteps = 5,
 }) => {
+  const { colors, isDark } = useTheme();
+  const inactiveColor = isDark ? colors.surfaceTertiary : colors.borderSubtle;
+
   return (
     <View
       style={styles.container}
@@ -20,14 +24,21 @@ export const OnboardingProgressIndicator: React.FC<OnboardingProgressIndicatorPr
       {Array.from({ length: totalSteps }, (_, i) => {
         const stepNum = i + 1;
         const isActive = stepNum === currentStep;
-        const isFinalActive = isActive && stepNum === 5;
+        const isFinalActive = isActive && stepNum === totalSteps;
 
         return (
           <View
             key={`dot-${stepNum}`}
             style={[
               styles.dot,
-              isActive && styles.activeDot,
+              { backgroundColor: isActive ? colors.accentCyan : inactiveColor },
+              isActive && {
+                shadowColor: colors.accentCyan,
+                shadowOffset: { width: 0, height: 0 },
+                shadowOpacity: 0.55,
+                shadowRadius: 6,
+                elevation: 3,
+              },
               isFinalActive && styles.finalActivePill,
             ]}
           />
@@ -49,15 +60,6 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#BFDBFE',
-  },
-  activeDot: {
-    backgroundColor: '#3B82F6',
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.6,
-    shadowRadius: 6,
-    elevation: 3,
   },
   finalActivePill: {
     width: 22,

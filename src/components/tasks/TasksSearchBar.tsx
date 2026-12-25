@@ -21,13 +21,15 @@ const DOMAIN_OPTIONS: { key: LifeDomain | 'all'; label: string }[] = [
   { key: 'personal', label: 'Personal' },
   { key: 'finance', label: 'Finance' },
   { key: 'health', label: 'Health' },
+  { key: 'growth', label: 'Growth' },
 ];
 
 const PRIORITY_OPTIONS: { key: TaskPriority | 'all'; label: string }[] = [
   { key: 'all', label: 'All Priorities' },
+  { key: 'urgent', label: 'Urgent' },
   { key: 'high', label: 'High' },
   { key: 'medium', label: 'Medium' },
-  { key: 'low', label: 'Normal' },
+  { key: 'low', label: 'Low' },
 ];
 
 export const TasksSearchBar: React.FC<TasksSearchBarProps> = ({

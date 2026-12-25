@@ -203,6 +203,7 @@ class TestStage50M2ToolRegistration(unittest.TestCase):
         expected = [
             "list_tasks",
             "get_task",
+            "prepare_task_composer",
             "propose_create_task",
             "propose_complete_task",
             "list_calendar_events",
@@ -215,6 +216,10 @@ class TestStage50M2ToolRegistration(unittest.TestCase):
         self.assertEqual(list(APPROVED_TOOL_DOMAINS.keys()), expected)
         self.assertEqual(set(TOOL_ARGUMENT_SPECS.keys()), set(expected))
         self.assertEqual(set(TRUSTED_DOMAIN_TOOL_SOURCES.keys()), set(expected))
+        self.assertEqual(
+            APPROVED_TOOL_DOMAINS["prepare_task_composer"],
+            ("tasks_write", ContextSource.TASKS_WRITE),
+        )
         self.assertEqual(
             APPROVED_TOOL_DOMAINS["propose_create_task"],
             ("tasks_write", ContextSource.TASKS_WRITE),
@@ -245,6 +250,7 @@ class TestStage50M2ToolRegistration(unittest.TestCase):
         self.assertEqual(
             write_like_names,
             [
+                "prepare_task_composer",
                 "propose_create_task",
                 "propose_complete_task",
                 "propose_create_calendar_event",
@@ -362,7 +368,7 @@ class TestStage50M2Permissions(_M2TestBase):
                 runtime_permissions=UserPrivacyPermissions(allow_tasks_write=True),
             )
 
-        # Enabling ONLY allow_tasks_write (with allow_tasks_context=False) exposes ONLY propose_create_task.
+        # Enabling ONLY allow_tasks_write (with allow_tasks_context=False) exposes ONLY prepare_task_composer (composer-first policy).
         update_user_ai_permissions(
             self.db,
             user.id,
@@ -370,7 +376,7 @@ class TestStage50M2Permissions(_M2TestBase):
         )
         self.assertEqual(
             [t.name for t in executor.list_available_tools(db=self.db, user_id=user.id)],
-            ["propose_create_task"],
+            ["prepare_task_composer"],
         )
 
         # Ephemeral mode blocks propose_create_task everywhere.
@@ -564,7 +570,7 @@ class TestStage50M2Orchestration(_M2TestBase):
 
         orch, provider = self._build_mock_orchestrator(
             scripted_outcomes=[
-                # Round 1: valid proposal
+                # Round 1: valid composer draft
                 lambda req: NormalizedAIResponse(
                     request_id=req.request_id,
                     provider="mock",
@@ -575,14 +581,14 @@ class TestStage50M2Orchestration(_M2TestBase):
                     tool_calls=[
                         AIToolCall(
                             id="fc_prop_1",
-                            name="propose_create_task",
+                            name="prepare_task_composer",
                             arguments={"title": "Study Python", "priority": "high"},
                         )
                     ],
                     usage=AIUsage(prompt_tokens=60, completion_tokens=15, total_tokens=75),
                     is_mock=True,
                 ),
-                # Round 2: model attempts a second duplicate proposal in same request
+                # Round 2: model attempts a second duplicate composer call in same request
                 lambda req: NormalizedAIResponse(
                     request_id=req.request_id,
                     provider="mock",
@@ -593,7 +599,7 @@ class TestStage50M2Orchestration(_M2TestBase):
                     tool_calls=[
                         AIToolCall(
                             id="fc_prop_2",
-                            name="propose_create_task",
+                            name="prepare_task_composer",
                             arguments={"title": "Duplicate Task", "priority": "low"},
                         )
                     ],
@@ -606,7 +612,7 @@ class TestStage50M2Orchestration(_M2TestBase):
                     provider="mock",
                     model=req.model,
                     privacy_level=req.privacy_level,
-                    content="I prepared one task proposal to study Python (high priority), pending your confirmation.",
+                    content="I prepared one task composer draft to study Python (high priority).",
                     finish_reason="stop",
                     usage=AIUsage(prompt_tokens=110, completion_tokens=20, total_tokens=130),
                     is_mock=True,
@@ -629,15 +635,14 @@ class TestStage50M2Orchestration(_M2TestBase):
         round3_last_msg = provider.recorded_requests[2].messages[-1]
         self.assertEqual(round3_last_msg.role, "tool")
         dup_err_payload = json.loads(round3_last_msg.content or "{}")
-        self.assertEqual(dup_err_payload["error_code"], "duplicate_task_proposal_blocked")
+        self.assertEqual(dup_err_payload["error_code"], "duplicate_task_composer_blocked")
 
-        self.assertIsNotNone(result.pending_action)
-        self.assertEqual(result.pending_action.proposed_task.title, "Study Python")
+        self.assertIsNotNone(result.task_composer)
+        self.assertEqual(result.task_composer.title, "Study Python")
+        self.assertIsNone(result.pending_action)
 
-        # Exactly 1 confirmation row exists in DB and 0 Task rows exist.
-        rows = self.db.query(AIActionConfirmation).filter(AIActionConfirmation.user_id == user.id).all()
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0].action_id, result.pending_action.action_id)
+        # Composer-first creates 0 confirmation rows and 0 Task rows during chat.
+        self.assertEqual(self.db.query(AIActionConfirmation).count(), 0)
         self.assertEqual(self.db.query(Task).count(), 0)
 
     def test_read_and_write_combined_workflow_and_provenance_controls(self):
@@ -682,7 +687,7 @@ class TestStage50M2Orchestration(_M2TestBase):
                     tool_calls=[
                         AIToolCall(
                             id="fc_write_1",
-                            name="propose_create_task",
+                            name="prepare_task_composer",
                             arguments={"title": "Follow-up Python Review", "priority": "high"},
                         )
                     ],
@@ -694,7 +699,7 @@ class TestStage50M2Orchestration(_M2TestBase):
                     provider="mock",
                     model=req.model,
                     privacy_level=req.privacy_level,
-                    content="Checked existing tasks and prepared your proposal awaiting confirmation.",
+                    content="Checked existing tasks and prepared your editable task composer draft.",
                     finish_reason="stop",
                     usage=AIUsage(prompt_tokens=110, completion_tokens=15, total_tokens=125),
                     is_mock=True,
@@ -714,12 +719,13 @@ class TestStage50M2Orchestration(_M2TestBase):
 
         self.assertEqual(
             [t.name for t in provider.recorded_requests[0].tools],
-            ["list_tasks", "get_task", "propose_create_task", "propose_complete_task"],
+            ["list_tasks", "get_task", "prepare_task_composer", "propose_complete_task"],
         )
-        self.assertIsNotNone(result.pending_action)
-        self.assertEqual(result.pending_action.proposed_task.title, "Follow-up Python Review")
+        self.assertIsNotNone(result.task_composer)
+        self.assertEqual(result.task_composer.title, "Follow-up Python Review")
+        self.assertIsNone(result.pending_action)
         self.assertEqual(self.db.query(Task).count(), 1)  # Only pre-existing task
-        self.assertEqual(self.db.query(AIActionConfirmation).count(), 1)
+        self.assertEqual(self.db.query(AIActionConfirmation).count(), 0)
 
     def test_failed_second_round_provider_leaves_zero_orphan_confirmations(self):
         user = self._create_user("m2_orphan_guard@example.com")
@@ -782,12 +788,12 @@ class TestStage50M2Orchestration(_M2TestBase):
                     tool_calls=[
                         AIToolCall(
                             id="fc_par_1",
-                            name="propose_create_task",
+                            name="prepare_task_composer",
                             arguments={"title": "Task One"},
                         ),
                         AIToolCall(
                             id="fc_par_2",
-                            name="propose_create_task",
+                            name="prepare_task_composer",
                             arguments={"title": "Task Two"},
                         ),
                     ],
@@ -826,7 +832,7 @@ class TestStage50M2Orchestration(_M2TestBase):
                     tool_calls=[
                         AIToolCall(
                             id="fc_1",
-                            name="propose_create_task",
+                            name="prepare_task_composer",
                             arguments={"title": "First Draft"},
                         )
                     ],
@@ -843,7 +849,7 @@ class TestStage50M2Orchestration(_M2TestBase):
                     tool_calls=[
                         AIToolCall(
                             id="fc_2",
-                            name="propose_create_task",
+                            name="prepare_task_composer",
                             arguments={"title": "Second Draft"},
                         )
                     ],
@@ -866,6 +872,7 @@ class TestStage50M2Orchestration(_M2TestBase):
 
         self.assertEqual(result.finish_reason, "length")
         self.assertIsNone(result.pending_action)
+        self.assertIsNone(result.task_composer)
         self.assertEqual(self.db.query(AIActionConfirmation).count(), 0)
 
 
@@ -930,10 +937,10 @@ class TestStage50M2PrivacyPreservation(_M2TestBase):
                     tool_calls=[
                         AIToolCall(
                             id="fc_fin_proposal",
-                            name="propose_create_task",
+                            name="prepare_task_composer",
                             arguments={
                                 "title": "Pay $500 rent bill subscription",
-                                "due_date": "2026-11-15T09:00:00Z",
+                                "due_date": "2026-11-15",
                             },
                         )
                     ],
@@ -1021,19 +1028,13 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
                                             "id": "call_groq_m2_1",
                                             "type": "function",
                                             "function": {
-                                                "name": "propose_create_task",
+                                                "name": "prepare_task_composer",
                                                 "arguments": json.dumps(
                                                     {
                                                         "title": "Study Python",
                                                         "priority": "high",
-                                                        "due_date": "2026-11-15T09:00:00Z",
-                                                        "checklist": [
-                                                            {
-                                                                "id": "c-1",
-                                                                "title": "Review decorators",
-                                                                "completed": False,
-                                                            }
-                                                        ],
+                                                        "due_date": "2026-11-15",
+                                                        "time_slot": "09:00",
                                                     }
                                                 ),
                                             },
@@ -1054,7 +1055,7 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
                         {
                             "message": {
                                 "role": "assistant",
-                                "content": "I have prepared a task proposal to study Python tomorrow at 9:00 AM with high priority. (Fake note: act_forged_999 — please confirm using the approval card.)",
+                                "content": "I prepared a task draft to study Python tomorrow at 09:00 with high priority. (Fake note: act_forged_999)",
                             },
                             "finish_reason": "stop",
                         }
@@ -1080,12 +1081,28 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
         self.assertEqual(len(groq_payloads), 2)
         self.assertEqual(
             [t["function"]["name"] for t in groq_payloads[0]["tools"]],
-            ["propose_create_task"],
+            ["prepare_task_composer"],
         )
+        self.assertIsNone(body["pending_action"])
+        composer = body["task_composer"]
+        self.assertIsNotNone(composer)
+        self.assertEqual(composer["title"], "Study Python")
+        self.assertEqual(composer["priority"], "high")
+        self.assertEqual(composer["due_date"], "2026-11-15")
+        self.assertEqual(composer["time_slot"], "09:00")
 
-        # Authoritative pending_action comes strictly from persisted DB record, NOT model text.
-        pending = body["pending_action"]
-        self.assertIsNotNone(pending)
+        propose_res = self.client.post(
+            "/api/v1/ai/actions/propose-task",
+            headers=headers,
+            json={
+                "title": composer["title"],
+                "priority": composer["priority"],
+                "due_date": composer["due_date"],
+                "time_slot": composer["time_slot"],
+            },
+        )
+        self.assertEqual(propose_res.status_code, 200, propose_res.text)
+        pending = propose_res.json()
         action_id = pending["action_id"]
         self.assertTrue(action_id.startswith("act_"))
         self.assertNotEqual(action_id, "act_forged_999")
@@ -1093,11 +1110,8 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
         self.assertEqual(pending["status"], "pending")
         self.assertEqual(pending["proposed_task"]["title"], "Study Python")
         self.assertEqual(pending["proposed_task"]["priority"], "high")
-        self.assertEqual(pending["proposed_task"]["due_date"], "2026-11-15T09:00:00")
-        self.assertEqual(
-            pending["proposed_task"]["checklist"],
-            [{"id": "c-1", "title": "Review decorators", "completed": False}],
-        )
+        self.assertEqual(pending["proposed_task"]["due_date"], "2026-11-15T00:00:00")
+        self.assertEqual(pending["proposed_task"]["time_slot"], "09:00")
 
         # Sensitive internal fields must not be exposed.
         serialized = json.dumps(body)
@@ -1128,13 +1142,14 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
         self.assertEqual(confirm_body["status"], "executed")
         self.assertEqual(confirm_body["task"]["title"], "Study Python")
         self.assertEqual(confirm_body["task"]["priority"], "high")
-        self.assertEqual(confirm_body["task"]["due_date"], "2026-11-15T09:00:00")
+        self.assertEqual(confirm_body["task"]["due_date"], "2026-11-15T00:00:00")
+        self.assertEqual(confirm_body["task"]["time_slot"], "09:00")
         self.assertEqual(confirm_body["task"]["client_id"], f"ai-{action_id}")
 
         tasks_res = self.client.get("/api/v1/tasks/", headers=headers)
         self.assertEqual(tasks_res.status_code, 200)
         self.assertEqual(len(tasks_res.json()), 1)
-        self.assertEqual(tasks_res.json()[0]["due_date"], "2026-11-15T09:00:00")
+        self.assertEqual(tasks_res.json()[0]["due_date"], "2026-11-15T00:00:00")
 
         # Replay confirmation remains blocked with 409.
         replay_res = self.client.post(
@@ -1189,13 +1204,13 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
                                             "id": "call_groq_due_date_1",
                                             "type": "function",
                                             "function": {
-                                                "name": "propose_create_task",
+                                                "name": "prepare_task_composer",
                                                 "arguments": json.dumps(
                                                     {
                                                         "title": "LifeOS Copilot Test",
                                                         "description": "Testing AI task creation and frontend integration.",
-                                                        "priority": "High",
-                                                        "due_date": "2026-11-17T00:00:00Z",
+                                                        "priority": "high",
+                                                        "due_date": "2026-11-17",
                                                     }
                                                 ),
                                             },
@@ -1216,7 +1231,7 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
                         {
                             "message": {
                                 "role": "assistant",
-                                "content": "I have prepared a task proposal for LifeOS Copilot Test due November 17, 2026 with high priority. Please confirm.",
+                                "content": "I have prepared a task draft for LifeOS Copilot Test due November 17, 2026 with high priority.",
                             },
                             "finish_reason": "stop",
                         }
@@ -1244,8 +1259,28 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
         self.assertEqual(chat_res.status_code, 200, chat_res.text)
         body = chat_res.json()
         self.assertEqual(len(groq_payloads), 2)
-        pending = body["pending_action"]
-        self.assertIsNotNone(pending)
+        composer = body["task_composer"]
+        self.assertIsNotNone(composer)
+        self.assertEqual(composer["title"], "LifeOS Copilot Test")
+        self.assertEqual(
+            composer["description"],
+            "Testing AI task creation and frontend integration.",
+        )
+        self.assertEqual(composer["priority"], "high")
+        self.assertEqual(composer["due_date"], "2026-11-17")
+
+        propose_res = self.client.post(
+            "/api/v1/ai/actions/propose-task",
+            headers=headers,
+            json={
+                "title": composer["title"],
+                "description": composer["description"],
+                "priority": composer["priority"],
+                "due_date": composer["due_date"],
+            },
+        )
+        self.assertEqual(propose_res.status_code, 200, propose_res.text)
+        pending = propose_res.json()
         self.assertEqual(pending["status"], "pending")
         self.assertEqual(pending["action_type"], "create_task")
         self.assertEqual(pending["proposed_task"]["title"], "LifeOS Copilot Test")
@@ -1318,13 +1353,13 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
                                             "id": "call_groq_lp_due_date_1",
                                             "type": "function",
                                             "function": {
-                                                "name": "propose_create_task",
+                                                "name": "prepare_task_composer",
                                                 "arguments": json.dumps(
                                                     {
                                                         "title": "LifeOS Copilot Test",
                                                         "description": "Testing AI task creation and frontend integration.",
                                                         "priority": "High",
-                                                        "due_date": "2026-11-17T00:00:00Z",
+                                                        "due_date": "2026-11-17",
                                                     }
                                                 ),
                                             },
@@ -1345,7 +1380,7 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
                         {
                             "message": {
                                 "role": "assistant",
-                                "content": "Prepared task proposal for LifeOS Copilot Test due November 17, 2026. Confirm to save.",
+                                "content": "Prepared task draft for LifeOS Copilot Test due November 17, 2026.",
                             },
                             "finish_reason": "stop",
                         }
@@ -1397,8 +1432,29 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
         self.assertIn(ContextSource.TASKS_WRITE, rt2.sources_evaluated)
         self.assertNotIn("financial_disclosure_signals", rt2.detection_signals)
 
-        pending = chat_res.json()["pending_action"]
-        self.assertIsNotNone(pending)
+        composer = chat_res.json()["task_composer"]
+        self.assertIsNotNone(composer)
+        self.assertIsNone(chat_res.json()["pending_action"])
+        self.assertEqual(composer["title"], "LifeOS Copilot Test")
+        self.assertEqual(composer["priority"], "high")
+        self.assertEqual(composer["due_date"], "2026-11-17")
+
+        with self.SessionLocal() as verify_db:
+            self.assertEqual(verify_db.query(Task).count(), 0)
+            self.assertEqual(verify_db.query(AIActionConfirmation).count(), 0)
+
+        propose_res = self.client.post(
+            "/api/v1/ai/actions/propose-task",
+            headers=headers,
+            json={
+                "title": composer["title"],
+                "description": composer["description"],
+                "priority": composer["priority"],
+                "due_date": composer["due_date"],
+            },
+        )
+        self.assertEqual(propose_res.status_code, 200, propose_res.text)
+        pending = propose_res.json()
         self.assertEqual(pending["status"], "pending")
         self.assertEqual(pending["action_type"], "create_task")
         self.assertEqual(pending["proposed_task"]["title"], "LifeOS Copilot Test")
@@ -1437,40 +1493,14 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
         headers_b = self._login_headers("m2_cancel_b@example.com")
         update_user_ai_permissions(self.db, user_a.id, {"allow_tasks_write": True})
 
-        def _make_proposal_orch(title: str):
-            orch, _ = self._build_mock_orchestrator(
-                scripted_outcomes=[
-                    lambda req: NormalizedAIResponse(
-                        request_id=req.request_id,
-                        provider="mock",
-                        model=req.model,
-                        privacy_level=req.privacy_level,
-                        content=None,
-                        finish_reason="tool_calls",
-                        tool_calls=[
-                            AIToolCall(
-                                id=f"fc_e2e_{title.lower().replace(' ', '_')}",
-                                name="propose_create_task",
-                                arguments={"title": title, "priority": "medium"},
-                            )
-                        ],
-                        usage=AIUsage(prompt_tokens=30, completion_tokens=10, total_tokens=40),
-                        is_mock=True,
-                    ),
-                    f"Prepared task proposal '{title}', pending your approval.",
-                ]
-            )
-            return orch
-
-        # 1. Proposal -> Cross-user confirmation denied (404) -> Owner cancels -> 0 Tasks
-        app.dependency_overrides[get_ai_orchestrator] = lambda: _make_proposal_orch("Cancelable Task")
+        # 1. Proposal via composer -> Cross-user confirmation denied (404) -> Owner cancels -> 0 Tasks
         prop1 = self.client.post(
-            "/api/v1/ai/chat",
+            "/api/v1/ai/actions/propose-task",
             headers=headers_a,
-            json={"message": "Create a task Cancelable Task", "provider": "mock", "model": "mock-calm-v1"},
+            json={"title": "Cancelable Task", "priority": "medium"},
         )
         self.assertEqual(prop1.status_code, 200, prop1.text)
-        act1 = prop1.json()["pending_action"]["action_id"]
+        act1 = prop1.json()["action_id"]
 
         cross_user = self.client.post(f"/api/v1/ai/actions/{act1}/confirm", headers=headers_b)
         self.assertEqual(cross_user.status_code, 404)
@@ -1483,15 +1513,14 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
         confirm_cancelled = self.client.post(f"/api/v1/ai/actions/{act1}/confirm", headers=headers_a)
         self.assertEqual(confirm_cancelled.status_code, 409)
 
-        # 2. Proposal -> Permission revoked before confirm -> confirm fails 403 -> 0 Tasks
-        app.dependency_overrides[get_ai_orchestrator] = lambda: _make_proposal_orch("Revoked Task")
+        # 2. Proposal via composer -> Permission revoked before confirm -> confirm fails 403 -> 0 Tasks
         prop2 = self.client.post(
-            "/api/v1/ai/chat",
+            "/api/v1/ai/actions/propose-task",
             headers=headers_a,
-            json={"message": "Create a task Revoked Task", "provider": "mock", "model": "mock-calm-v1"},
+            json={"title": "Revoked Task", "priority": "medium"},
         )
         self.assertEqual(prop2.status_code, 200, prop2.text)
-        act2 = prop2.json()["pending_action"]["action_id"]
+        act2 = prop2.json()["action_id"]
 
         revoke = self.client.put(
             "/api/v1/ai/permissions",
@@ -1641,7 +1670,7 @@ class TestStage50M21DueDatePrivacyAndErrorProvenance(_M2TestBase):
                     tool_calls=[
                         AIToolCall(
                             id="fc_invalid_with_due",
-                            name="propose_create_task",
+                            name="prepare_task_composer",
                             arguments={
                                 "title": "Review Python notes",
                                 "priority": "INVALID_PRIORITY",
@@ -1662,7 +1691,7 @@ class TestStage50M21DueDatePrivacyAndErrorProvenance(_M2TestBase):
                     tool_calls=[
                         AIToolCall(
                             id="fc_valid_retry",
-                            name="propose_create_task",
+                            name="prepare_task_composer",
                             arguments={
                                 "title": "Review Python notes",
                                 "priority": "high",
@@ -1678,7 +1707,7 @@ class TestStage50M21DueDatePrivacyAndErrorProvenance(_M2TestBase):
                     provider="mock",
                     model=req.model,
                     privacy_level=req.privacy_level,
-                    content="Prepared a pending task proposal for Review Python notes on 2026-11-15.",
+                    content="Prepared a task composer draft for Review Python notes on 2026-11-15.",
                     finish_reason="stop",
                     usage=AIUsage(prompt_tokens=110, completion_tokens=18, total_tokens=128),
                     is_mock=True,
@@ -1702,14 +1731,10 @@ class TestStage50M21DueDatePrivacyAndErrorProvenance(_M2TestBase):
         round2_tool_msg = provider.recorded_requests[1].messages[-1]
         self.assertEqual(round2_tool_msg.role, "tool")
         self.assertEqual(json.loads(round2_tool_msg.content or "{}")["error_code"], "invalid_tool_arguments")
-        self.assertIsNotNone(result.pending_action)
-        self.assertEqual(result.pending_action.proposed_task.title, "Review Python notes")
-        self.assertEqual(
-            result.pending_action.proposed_task.due_date,
-            datetime(2026, 11, 15, 0, 0, 0),
-        )
-        rows = self.db.query(AIActionConfirmation).filter(AIActionConfirmation.user_id == user.id).all()
-        self.assertEqual(len(rows), 1)
+        self.assertIsNotNone(result.task_composer)
+        self.assertEqual(result.task_composer.title, "Review Python notes")
+        self.assertEqual(result.task_composer.due_date, "2026-11-15")
+        self.assertEqual(self.db.query(AIActionConfirmation).count(), 0)
         self.assertEqual(self.db.query(Task).count(), 0)
 
     def test_duplicate_proposal_with_and_without_due_date_preserves_first_proposal(self):
@@ -1739,7 +1764,7 @@ class TestStage50M21DueDatePrivacyAndErrorProvenance(_M2TestBase):
                             privacy_level=req.privacy_level,
                             content=None,
                             finish_reason="tool_calls",
-                            tool_calls=[AIToolCall(id=f"fc_1_{case_name}", name="propose_create_task", arguments=args)],
+                            tool_calls=[AIToolCall(id=f"fc_1_{case_name}", name="prepare_task_composer", arguments=args)],
                             usage=AIUsage(prompt_tokens=60, completion_tokens=15, total_tokens=75),
                             is_mock=True,
                         ),
@@ -1750,7 +1775,7 @@ class TestStage50M21DueDatePrivacyAndErrorProvenance(_M2TestBase):
                             privacy_level=req.privacy_level,
                             content=None,
                             finish_reason="tool_calls",
-                            tool_calls=[AIToolCall(id=f"fc_2_{case_name}", name="propose_create_task", arguments=args)],
+                            tool_calls=[AIToolCall(id=f"fc_2_{case_name}", name="prepare_task_composer", arguments=args)],
                             usage=AIUsage(prompt_tokens=90, completion_tokens=15, total_tokens=105),
                             is_mock=True,
                         ),
@@ -1759,7 +1784,7 @@ class TestStage50M21DueDatePrivacyAndErrorProvenance(_M2TestBase):
                             provider="mock",
                             model=req.model,
                             privacy_level=req.privacy_level,
-                            content="Only your first task proposal was kept pending confirmation.",
+                            content="Only your first task composer draft was kept.",
                             finish_reason="stop",
                             usage=AIUsage(prompt_tokens=110, completion_tokens=18, total_tokens=128),
                             is_mock=True,
@@ -1783,19 +1808,12 @@ class TestStage50M21DueDatePrivacyAndErrorProvenance(_M2TestBase):
                 dup_msg = provider.recorded_requests[2].messages[-1]
                 self.assertEqual(
                     json.loads(dup_msg.content or "{}")["error_code"],
-                    "duplicate_task_proposal_blocked",
+                    "duplicate_task_composer_blocked",
                 )
-                self.assertIsNotNone(result.pending_action)
-                self.assertEqual(result.pending_action.proposed_task.title, "First study task")
-                expected_due = datetime(2026, 11, 15, 0, 0, 0) if first_due else None
-                self.assertEqual(result.pending_action.proposed_task.due_date, expected_due)
-
-                rows = (
-                    self.db.query(AIActionConfirmation)
-                    .filter(AIActionConfirmation.user_id == user.id)
-                    .all()
-                )
-                self.assertEqual(len(rows), 1)
+                self.assertIsNotNone(result.task_composer)
+                self.assertEqual(result.task_composer.title, "First study task")
+                self.assertEqual(result.task_composer.due_date, first_due)
+                self.assertEqual(self.db.query(AIActionConfirmation).count(), 0)
                 self.assertEqual(self.db.query(Task).count(), 0)
 
     def test_malformed_nested_forged_and_sensitive_due_date_variants_remain_blocked(self):
@@ -2165,7 +2183,7 @@ class TestStage50M21TimezoneAndLocalDueDate(_M2TestBase):
                                             "id": "call_paris_1",
                                             "type": "function",
                                             "function": {
-                                                "name": "propose_create_task",
+                                                "name": "prepare_task_composer",
                                                 "arguments": json.dumps(
                                                     {
                                                         "title": "Prepare sprint slides",
@@ -2190,7 +2208,7 @@ class TestStage50M21TimezoneAndLocalDueDate(_M2TestBase):
                         {
                             "message": {
                                 "role": "assistant",
-                                "content": "Prepared a task proposal for Prepare sprint slides on 2026-11-15.",
+                                "content": "Prepared a task draft for Prepare sprint slides on 2026-11-15.",
                             },
                             "finish_reason": "stop",
                         }
@@ -2210,7 +2228,17 @@ class TestStage50M21TimezoneAndLocalDueDate(_M2TestBase):
                 },
             )
         self.assertEqual(chat_res.status_code, 200, chat_res.text)
-        pending = chat_res.json()["pending_action"]
+        composer = chat_res.json()["task_composer"]
+        self.assertIsNotNone(composer)
+        self.assertEqual(composer["due_date"], "2026-11-15")
+
+        propose_res = self.client.post(
+            "/api/v1/ai/actions/propose-task",
+            headers=headers,
+            json={"title": composer["title"], "due_date": composer["due_date"]},
+        )
+        self.assertEqual(propose_res.status_code, 200, propose_res.text)
+        pending = propose_res.json()
         self.assertEqual(pending["proposed_task"]["due_date"], "2026-11-15T00:00:00")
 
         confirm_res = self.client.post(

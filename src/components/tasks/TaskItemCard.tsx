@@ -82,7 +82,7 @@ export const TaskItemCard: React.FC<TaskItemCardProps> = ({
   // Determine left accent border (High = coral red, Medium = secondary sage, Normal/Routine = none)
   const getLeftBorderStyle = () => {
     if (task.isRoutine) return null;
-    if (task.priority === 'high') return styles.borderLeftHigh;
+    if (task.priority === 'high' || task.priority === 'urgent') return styles.borderLeftHigh;
     if (task.priority === 'medium') return styles.borderLeftMedium;
     return null;
   };

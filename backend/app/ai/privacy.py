@@ -1075,11 +1075,30 @@ def assess_free_text(
         elif (has_strong_fin or has_tx_fin or has_general_fin_concept) and not _is_educational_finance_concept(
             lowered, words
         ):
-            # Financial vocabulary outside pure conceptual questions -> fail safely as uncertain
-            if level < PrivacyLevel.SENSITIVE:
-                level = PrivacyLevel.SENSITIVE
-            uncertain_hit = True
-            signals.append("uncertain_financial_context")
+            # Routine Task/Calendar planning phrasing mentioning general topic words like "budget"
+            # (without account IDs, currency amounts, ledgers, secrets, or strong/tx finance terms)
+            # must not trigger false-positive Level 3 blocking.
+            is_task_or_calendar_planning = bool(
+                has_tasks_module_phrase
+                or has_calendar_module_phrase
+                or (
+                    (words & {"task", "tasks", "todo", "calendar", "event", "meeting", "appointment"})
+                    and (words & {"create", "add", "make", "draft", "plan", "schedule", "reschedule", "tomorrow", "today", "priority"})
+                )
+            )
+            if (
+                not has_strong_fin
+                and not has_tx_fin
+                and not has_currency_or_decimal
+                and is_task_or_calendar_planning
+            ):
+                pass
+            else:
+                # Financial vocabulary outside pure conceptual questions -> fail safely as uncertain
+                if level < PrivacyLevel.SENSITIVE:
+                    level = PrivacyLevel.SENSITIVE
+                uncertain_hit = True
+                signals.append("uncertain_financial_context")
 
     # 4. Personal identity, contact info, health, private life disclosures & module queries
     if has_email or has_phone or has_address or has_personal_identity_phrase:
@@ -1158,8 +1177,11 @@ _TOOL_KV_KEY_PATTERN = re.compile(
     r"(?:^|[\s,{(\[;&|])([A-Za-z_][A-Za-z0-9_.\-]{1,63})\s*[:=]"
 )
 _TOOL_COMPOUND_TOKEN_PATTERN = re.compile(r"\b[A-Za-z][A-Za-z0-9_\-]{2,63}\b")
+_TRUSTED_AI_ACTION_CLIENT_ID_PATTERN = re.compile(
+    r"^ai-act_[A-Za-z0-9_\-]{16,64}$",
+)
 _DOMAIN_CLIENT_ID_TOKEN_PATTERN = re.compile(
-    r"^(?:event|task)[-_]\d{10,14}(?:[-_][A-Za-z0-9]{1,16})?$",
+    r"^(?:(?:event|task)[-_]\d{10,14}(?:[-_][A-Za-z0-9]{1,16})?|ai-act_[A-Za-z0-9_\-]{16,64})$",
     re.IGNORECASE,
 )
 
@@ -1452,6 +1474,7 @@ def _inspect_and_sanitize_container(
     in_tool_context: bool = True,
     depth: int = 0,
     trusted_tool_source: Optional[ContextSource] = None,
+    allow_trusted_client_id: bool = False,
 ) -> Tuple[Any, int]:
     allowed_raw_keys = _trusted_allowed_raw_keys(trusted_tool_source)
     if isinstance(val, str):
@@ -1475,6 +1498,7 @@ def _inspect_and_sanitize_container(
                     in_tool_context=True,
                     depth=depth + 1,
                     trusted_tool_source=trusted_tool_source,
+                    allow_trusted_client_id=allow_trusted_client_id,
                 )
                 extra_nested_redactions = 0
                 for dup_k, dup_v in nested_overwritten:
@@ -1526,13 +1550,26 @@ def _inspect_and_sanitize_container(
                 trusted_tool_source=trusted_tool_source,
             )
             local_redactions += key_redactions
-            sanitized_v, v_redactions = _inspect_and_sanitize_container(
-                v,
-                state,
-                in_tool_context=in_tool_context,
-                depth=depth,
-                trusted_tool_source=trusted_tool_source,
-            )
+            if (
+                (
+                    allow_trusted_client_id
+                    or trusted_tool_source
+                    in (_TRUSTED_TOOL_SOURCES | {ContextSource.TASKS_WRITE, ContextSource.CALENDAR_WRITE})
+                )
+                and k == "client_id"
+                and isinstance(v, str)
+                and _TRUSTED_AI_ACTION_CLIENT_ID_PATTERN.match(v)
+            ):
+                sanitized_v, v_redactions = v, 0
+            else:
+                sanitized_v, v_redactions = _inspect_and_sanitize_container(
+                    v,
+                    state,
+                    in_tool_context=in_tool_context,
+                    depth=depth,
+                    trusted_tool_source=trusted_tool_source,
+                    allow_trusted_client_id=allow_trusted_client_id,
+                )
             local_redactions += v_redactions
             if isinstance(out_k, str) and out_k in sanitized_dict:
                 suffix = 2
@@ -1551,6 +1588,7 @@ def _inspect_and_sanitize_container(
                 in_tool_context=in_tool_context,
                 depth=depth,
                 trusted_tool_source=trusted_tool_source,
+                allow_trusted_client_id=allow_trusted_client_id,
             )
             local_redactions += item_redactions
             sanitized_list.append(sanitized_item)
@@ -1564,6 +1602,7 @@ def _inspect_task_proposal_dict_with_schema_due_date(
     *,
     depth: int,
     allow_schema_due_date: bool,
+    allow_trusted_client_id: bool = False,
 ) -> Tuple[Dict[str, Any], int]:
     """
     Inspect a task proposal dict while scoping the `TASKS_WRITE` `due_date`
@@ -1583,6 +1622,7 @@ def _inspect_task_proposal_dict_with_schema_due_date(
             in_tool_context=True,
             depth=depth,
             trusted_tool_source=None,
+            allow_trusted_client_id=allow_trusted_client_id,
         )
         return sanitized, redactions
 
@@ -1595,6 +1635,7 @@ def _inspect_task_proposal_dict_with_schema_due_date(
         in_tool_context=True,
         depth=depth,
         trusted_tool_source=None,
+        allow_trusted_client_id=allow_trusted_client_id,
     )
     if isinstance(due_val, str):
         sanitized_due, due_redactions = _inspect_and_sanitize_container(
@@ -1639,16 +1680,14 @@ def _sanitize_message_with_state(
             else (None, [], False)
         )
         if parsed_json_ok:
-            proposal_key = (
-                "proposed_task"
-                if isinstance(parsed_tool_json, dict)
-                and isinstance(parsed_tool_json.get("proposed_task"), dict)
-                else (
-                    "proposed_completion"
+            proposal_key = next(
+                (
+                    candidate_key
+                    for candidate_key in ("proposed_task", "proposed_completion", "task_composer")
                     if isinstance(parsed_tool_json, dict)
-                    and isinstance(parsed_tool_json.get("proposed_completion"), dict)
-                    else None
-                )
+                    and isinstance(parsed_tool_json.get(candidate_key), dict)
+                ),
+                None,
             )
             if (
                 effective_trusted_source == ContextSource.TASKS_WRITE
@@ -1672,12 +1711,14 @@ def _sanitize_message_with_state(
                     in_tool_context=True,
                     depth=1,
                     trusted_tool_source=None,
+                    allow_trusted_client_id=True,
                 )
                 sanitized_proposal, prop_redactions = _inspect_task_proposal_dict_with_schema_due_date(
                     parsed_tool_json[proposal_key],
                     state,
                     depth=1,
                     allow_schema_due_date=not shadowed_proposal_keys,
+                    allow_trusted_client_id=True,
                 )
                 sanitized_obj: Dict[str, Any] = {}
                 for key in parsed_tool_json:
@@ -1757,7 +1798,7 @@ def _sanitize_message_with_state(
     for tc in msg.tool_calls:
         is_verified_task_proposal_call = (
             msg.role == "assistant"
-            and tc.name == "propose_create_task"
+            and tc.name in ("propose_create_task", "prepare_task_composer")
             and tc.id in verified_write_ids
         )
         if is_verified_task_proposal_call and isinstance(tc.arguments, dict):
@@ -1879,6 +1920,7 @@ class PrivacyEngine:
                         matched_call is not None
                         and matched_call.name
                         in (
+                            "prepare_task_composer",
                             "propose_create_task",
                             "propose_complete_task",
                             "propose_create_calendar_event",

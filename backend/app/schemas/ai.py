@@ -3,10 +3,23 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.ai_cards import (
+    AIApprovalPromptResponse,
+    AIRecommendationResponse,
+)
+from app.schemas.ai_task import (
+    AIActiveTaskDraftInput,
+    AITaskComposerDraft,
+    AITaskComposerProposeRequest,
+)
 from app.schemas.calendar_event import CalendarEventResponse
 from app.schemas.task import TaskResponse
 from app.services.exceptions import DomainValidationError
 from app.services.time_utils import is_valid_timezone, normalize_timezone_name
+
+
+class AITaskComposerResponse(AITaskComposerDraft):
+    """Public response model for Copilot Task Composer drafts."""
 
 
 class AIModelCapabilityResponse(BaseModel):
@@ -90,6 +103,7 @@ class AIChatRequest(BaseModel):
     context_scopes: List[
         Literal["general", "tasks", "calendar", "habits", "preferences", "finance"]
     ] = Field(default_factory=list)
+    active_task_draft: Optional[AIActiveTaskDraftInput] = None
 
     @field_validator("message")
     @classmethod
@@ -273,6 +287,9 @@ class AIChatResponse(BaseModel):
     latency_ms: int
     is_mock: bool = False
     pending_action: Optional[AIPendingActionResponse] = None
+    task_composer: Optional[AITaskComposerResponse] = None
+    recommendation: Optional[AIRecommendationResponse] = None
+    approval_prompt: Optional[AIApprovalPromptResponse] = None
     created_at: datetime
 
 

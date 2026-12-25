@@ -239,10 +239,16 @@ class TestStage21AIIdentityAndBoundaries(unittest.TestCase):
                 "latency_ms",
                 "is_mock",
                 "pending_action",
+                "task_composer",
+                "recommendation",
+                "approval_prompt",
                 "created_at",
             },
         )
         self.assertIsNone(body["pending_action"])
+        self.assertIsNone(body["task_composer"])
+        self.assertIsNone(body["recommendation"])
+        self.assertIsNone(body["approval_prompt"])
         self.assertNotIn("system_instruction", chat_res.text)
         self.assertNotIn("Identity and tone:", chat_res.text)
         self.assertIn("LifeOS", body["reply"])

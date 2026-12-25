@@ -143,20 +143,19 @@ class BaseLLMProvider(ABC):
 
         if privacy_level > profile.max_allowed_privacy_level:
             raise PrivacyPolicyBlockedError(
-                f"Provider '{self.provider_id}' does not permit sensitivity level "
-                f"{int(privacy_level)} under current configuration: {profile.policy_note}",
+                "LifeOS Copilot cannot process sensitive financial or credential details here.",
                 provider=self.provider_id,
             )
 
         if privacy_level >= PrivacyLevel.PERSONAL:
             if profile.trains_on_data_under_current_tier is not False:
                 raise PrivacyPolicyBlockedError(
-                    f"Provider '{self.provider_id}' cannot receive personal or sensitive data on a training-enabled or unverified-training tier.",
+                    "LifeOS Copilot cannot process personal details under the current configuration.",
                     provider=self.provider_id,
                 )
             if not profile.allows_personal_context:
                 raise PrivacyPolicyBlockedError(
-                    f"Provider '{self.provider_id}' is not eligible for Level 2 personal context.",
+                    "LifeOS Copilot cannot process personal details under the current configuration.",
                     provider=self.provider_id,
                 )
 
@@ -167,7 +166,7 @@ class BaseLLMProvider(ABC):
                 or profile.zdr_verification_state != ZDRVerificationState.VERIFIED
             ):
                 raise PrivacyPolicyBlockedError(
-                    f"Provider '{self.provider_id}' is not independently verified for Level 3 sensitive/financial context.",
+                    "LifeOS Copilot cannot process sensitive financial or credential details here.",
                     provider=self.provider_id,
                 )
 

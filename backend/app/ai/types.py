@@ -8,6 +8,8 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Union
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from app.schemas.ai_calendar import CalendarEventSnapshotState, EDITABLE_CALENDAR_UPDATE_FIELDS, MAX_CALENDAR_CONFLICT_ITEMS
+from app.schemas.ai_cards import AIApprovalPromptResponse, AIRecommendationResponse
+from app.schemas.ai_task import AITaskComposerDraft
 
 _TOOL_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _TOOL_CALL_ID_PATTERN = re.compile(r"^[^\s\x00-\x1f\x7f]{1,128}$")
@@ -353,6 +355,7 @@ class AIToolResult(BaseModel):
     is_error: bool = False
     _tool_provenance: Optional[Any] = PrivateAttr(default=None)
     _pending_action: Optional[Any] = PrivateAttr(default=None)
+    _task_composer: Optional[Any] = PrivateAttr(default=None)
 
     @field_validator("tool_call_id")
     @classmethod
@@ -1031,6 +1034,9 @@ class NormalizedAIResponse(BaseModel):
     persisted: bool = False
     is_mock: bool = False
     pending_action: Optional[AIPendingAction] = None
+    task_composer: Optional[AITaskComposerDraft] = None
+    recommendation: Optional[AIRecommendationResponse] = None
+    approval_prompt: Optional[AIApprovalPromptResponse] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     @model_validator(mode="after")

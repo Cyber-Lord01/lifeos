@@ -38,9 +38,17 @@ def upgrade() -> None:
 
     # Step 2: Backfill stable unique client IDs for any existing task records
     conn = op.get_bind()
-    conn.execute(
-        sa.text("UPDATE tasks SET client_id = 'legacy-' || id WHERE client_id IS NULL OR client_id = ''")
-    )
+    task_ids = [
+        row[0]
+        for row in conn.execute(
+            sa.text("SELECT id FROM tasks WHERE client_id IS NULL OR client_id = ''")
+        ).fetchall()
+    ]
+    for task_id in task_ids:
+        conn.execute(
+            sa.text("UPDATE tasks SET client_id = :client_id WHERE id = :task_id"),
+            {"client_id": f"legacy-{task_id}", "task_id": task_id},
+        )
 
     # Step 3: Enforce NOT NULL and composite uniqueness on (user_id, client_id)
     with op.batch_alter_table('tasks', schema=None) as batch_op:

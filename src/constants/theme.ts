@@ -203,3 +203,5 @@ export const CommonStyles = StyleSheet.create({
     elevation: 3,
   },
 });
+
+export * from './designTokens';

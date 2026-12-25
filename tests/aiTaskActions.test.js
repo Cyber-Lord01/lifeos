@@ -1411,7 +1411,7 @@ test('Stage 5.0-M3 Frontend AI Task Action Confirmation Tests', async (suite) =>
       const reloaded = await loadPersistedState(999);
       assert.strictEqual(reloaded.state.chatMessages.length, 0);
 
-      // 6. Direct reconciliation helper deduplicates if client_id already exists and maps urgent/someday safely
+      // 6. Direct reconciliation helper deduplicates if client_id already exists and preserves urgent/someday enums
       const dupeReconcile = reconcileConfirmedRemoteTask(
         [{ id: 'ai-dup', backendId: 12, title: 'Old', domain: 'work', priority: 'medium', ritualTime: 'afternoon', completed: false, syncStatus: 'synced' }],
         [{ clientId: 'ai-dup', deletedAt: '2026-11-15T00:00:00Z' }],
@@ -1425,8 +1425,8 @@ test('Stage 5.0-M3 Frontend AI Task Action Confirmation Tests', async (suite) =>
       );
       assert.strictEqual(dupeReconcile.tasks.length, 1);
       assert.strictEqual(dupeReconcile.tasks[0].title, 'Updated');
-      assert.strictEqual(dupeReconcile.tasks[0].priority, 'high');
-      assert.strictEqual(dupeReconcile.tasks[0].scheduleBucket, 'upcoming');
+      assert.strictEqual(dupeReconcile.tasks[0].priority, 'urgent');
+      assert.strictEqual(dupeReconcile.tasks[0].scheduleBucket, 'someday');
       assert.strictEqual(dupeReconcile.tombstones.length, 0);
     } finally {
       await React.act(async () => {
@@ -1548,7 +1548,7 @@ test('Stage 5.0-M3 Frontend AI Task Action Confirmation Tests', async (suite) =>
       assert.strictEqual(latestCtx.tasks.length, initialCount + 1);
       const createdTask = latestCtx.tasks.find((t) => t.id === 'ai-passport-uuid');
       assert.ok(createdTask);
-      assert.strictEqual(createdTask.priority, 'high');
+      assert.strictEqual(createdTask.priority, 'urgent');
       assert.strictEqual(createdTask.syncStatus, 'synced');
 
       const renderedAfterConfirm = collectDomText(dom.rootNode);

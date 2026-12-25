@@ -27,15 +27,31 @@ from app.ai.provenance import mint_trusted_tool_result, verify_tool_message_prov
 from app.ai.providers.base import BaseLLMProvider
 from app.ai.registry import ProviderRegistry
 from app.ai.tools.executor import ToolExecutor
+from app.ai.tools.handlers import handle_prepare_task_composer
 from app.ai.tools.schemas import (
     MAX_ORCHESTRATION_BUDGET_SECONDS,
     MAX_PROVIDER_ROUND_TRIPS,
     MAX_TOOL_CALLS_PER_REQUEST,
     MAX_TOOL_CALLS_PER_RESPONSE,
+    PrepareTaskComposerArgs,
+)
+from app.ai.ui_cards import (
+    PRESENT_APPROVAL_PROMPT_TOOL_DEF,
+    PRESENT_RECOMMENDATION_TOOL_DEF,
+    UI_CARD_TOOL_NAMES,
+    execute_ui_card_tool,
+    is_approval_card_request,
+    is_explicit_task_composer_request,
+    is_recommendation_card_request,
+)
+from app.schemas.ai_cards import (
+    AIApprovalPromptResponse,
+    AIRecommendationResponse,
 )
 from app.ai.types import (
     AIMessage,
     AIPendingAction,
+    AITaskComposerDraft,
     AIToolCall,
     AIToolChoice,
     AIToolDefinition,
@@ -483,6 +499,15 @@ class AIOrchestrator:
 
         # 5. Server-derived tool advertisement (when DB session is bound)
         model_caps = provider.get_model_capabilities(model)
+        last_user_text = next(
+            (m.content for m in reversed(bounded_messages) if m.role == "user" and isinstance(m.content, str)),
+            "",
+        )
+        has_active_draft = "[Active Task Composer Draft" in last_user_text
+        wants_task_composer = False
+        wants_recommendation = False
+        wants_approval_prompt = False
+
         if domain_loop_enabled:
             assert db is not None
             permitted_tools = executor.list_available_tools(
@@ -492,12 +517,63 @@ class AIOrchestrator:
                 runtime_restrictions=runtime_restrictions,
                 runtime_permissions=effective_permissions,
             )
+            wants_task_composer = any(
+                t.name == "prepare_task_composer" for t in permitted_tools
+            ) and is_explicit_task_composer_request(
+                last_user_text, has_active_draft=has_active_draft
+            )
+            wants_recommendation = (
+                not effective_permissions.ephemeral_mode
+                and not wants_task_composer
+                and model_caps.supports_tool_calling
+                and is_recommendation_card_request(last_user_text)
+            )
+            wants_approval_prompt = (
+                not effective_permissions.ephemeral_mode
+                and not wants_task_composer
+                and not wants_recommendation
+                and model_caps.supports_tool_calling
+                and is_approval_card_request(last_user_text)
+            )
             if permitted_tools and model_caps.supports_tool_calling:
-                active_tools: Sequence[AIToolDefinition] = permitted_tools
+                _read_only_names = frozenset(
+                    {
+                        "list_tasks",
+                        "get_task",
+                        "list_calendar_events",
+                        "get_calendar_event",
+                    }
+                )
+                if wants_task_composer:
+                    active_tools: Sequence[AIToolDefinition] = [
+                        t for t in permitted_tools if t.name == "prepare_task_composer"
+                    ]
+                elif wants_recommendation:
+                    active_tools = [
+                        *[t for t in permitted_tools if t.name in _read_only_names],
+                        PRESENT_RECOMMENDATION_TOOL_DEF,
+                    ]
+                elif wants_approval_prompt:
+                    active_tools = [
+                        *[t for t in permitted_tools if t.name in _read_only_names],
+                        PRESENT_APPROVAL_PROMPT_TOOL_DEF,
+                    ]
+                else:
+                    active_tools = permitted_tools
                 base_tool_choice: Optional[Union[AIToolChoice, Literal["auto", "none", "required"]]] = (
                     "auto" if model_caps.supports_tool_choice else None
                 )
                 base_parallel: Optional[bool] = False
+                loop_round_trips = max_provider_round_trips
+            elif wants_recommendation:
+                active_tools = [PRESENT_RECOMMENDATION_TOOL_DEF]
+                base_tool_choice = "auto" if model_caps.supports_tool_choice else None
+                base_parallel = False
+                loop_round_trips = max_provider_round_trips
+            elif wants_approval_prompt:
+                active_tools = [PRESENT_APPROVAL_PROMPT_TOOL_DEF]
+                base_tool_choice = "auto" if model_caps.supports_tool_choice else None
+                base_parallel = False
                 loop_round_trips = max_provider_round_trips
             else:
                 active_tools = ()
@@ -518,6 +594,7 @@ class AIOrchestrator:
             and any(
                 tool.name
                 in (
+                    "prepare_task_composer",
                     "propose_create_task",
                     "propose_create_calendar_event",
                     "propose_update_calendar_event",
@@ -540,12 +617,16 @@ class AIOrchestrator:
         round_trips_used = 0
         final_response: Optional[NormalizedAIResponse] = None
         pending_action: Optional[AIPendingAction] = None
+        task_composer: Optional[AITaskComposerDraft] = None
+        recommendation_card: Optional[AIRecommendationResponse] = None
+        approval_card: Optional[AIApprovalPromptResponse] = None
         proposal_succeeded = False
+        composer_succeeded = False
         proposal_rollback_needed = False
         budget_exhausted = False
 
         def _rollback_uncommitted_proposal() -> None:
-            nonlocal pending_action, proposal_rollback_needed
+            nonlocal pending_action, task_composer, recommendation_card, approval_card, proposal_rollback_needed
             if proposal_rollback_needed and db is not None:
                 try:
                     db.rollback()
@@ -553,6 +634,9 @@ class AIOrchestrator:
                     pass
                 proposal_rollback_needed = False
             pending_action = None
+            task_composer = None
+            recommendation_card = None
+            approval_card = None
 
         try:
             for round_trip in range(1, loop_round_trips + 1):
@@ -573,9 +657,13 @@ class AIOrchestrator:
                     )
                     last_privacy_result = turn_privacy
 
-                if domain_loop_enabled and active_tools and tool_calls_executed >= max_tool_calls_per_request:
+                if domain_loop_enabled and (
+                    (active_tools and tool_calls_executed >= max_tool_calls_per_request)
+                    or recommendation_card is not None
+                    or approval_card is not None
+                ):
                     if model_caps.supports_tool_choice:
-                        turn_tools = active_tools
+                        turn_tools: Sequence[AIToolDefinition] = active_tools
                         turn_tool_choice: Optional[Union[AIToolChoice, Literal["auto", "none", "required"]]] = "none"
                     else:
                         turn_tools = ()
@@ -655,12 +743,21 @@ class AIOrchestrator:
                     )
                     break
 
-                self._validate_provider_response(
-                    response=turn_response,
-                    request=normalized_request,
-                    model_caps=resolved_caps,
-                    provider_id=provider.provider_id,
+                allow_composer_text_fallback = (
+                    domain_loop_enabled
+                    and wants_task_composer
+                    and round_trip == 1
+                    and not turn_response.tool_calls
+                    and isinstance(turn_response.content, str)
+                    and bool(turn_response.content.strip())
                 )
+                if not allow_composer_text_fallback:
+                    self._validate_provider_response(
+                        response=turn_response,
+                        request=normalized_request,
+                        model_caps=resolved_caps,
+                        provider_id=provider.provider_id,
+                    )
                 usage_turns.append(turn_response.usage)
 
                 if not turn_response.tool_calls:
@@ -714,7 +811,7 @@ class AIOrchestrator:
                     not effective_permissions.ephemeral_mode
                     and (
                         (
-                            tc.name == "propose_create_task"
+                            tc.name in ("prepare_task_composer", "propose_create_task")
                             and effective_permissions.allow_tasks_write
                         )
                         or (
@@ -765,7 +862,21 @@ class AIOrchestrator:
                     )
 
                 duplicate_proposal_blocked = False
-                if tc.name in _write_proposal_tools and proposal_succeeded:
+                duplicate_composer_blocked = False
+                if tc.name == "prepare_task_composer" and composer_succeeded:
+                    duplicate_composer_blocked = True
+                    tool_result = _build_backend_error_tool_result(
+                        {
+                            "error": True,
+                            "error_code": "duplicate_task_composer_blocked",
+                            "message": (
+                                "Only one Task Composer draft may be prepared per chat request. "
+                                "A draft is already ready; respond to the user describing that single draft "
+                                "instead of calling prepare_task_composer again."
+                            ),
+                        }
+                    )
+                elif tc.name in _write_proposal_tools and proposal_succeeded:
                     duplicate_proposal_blocked = True
                     if tc.name in (
                         "propose_create_calendar_event",
@@ -796,31 +907,34 @@ class AIOrchestrator:
                             }
                         )
                 else:
-                    try:
-                        tool_result = executor.execute(
-                            db=db,
-                            user_id=user_id,
-                            tool_call=tc,
-                            ephemeral_mode=effective_permissions.ephemeral_mode,
-                            runtime_restrictions=runtime_restrictions,
-                            runtime_permissions=effective_permissions,
-                            reference_utc=reference_utc,
-                            commit_writes=False,
-                        )
-                    except PrivacyPolicyBlockedError:
-                        raise
-                    except InvalidAIRequestError:
-                        tool_result = _build_backend_error_tool_result(
-                            {
-                                "found": False,
-                                "error": True,
-                                "error_code": "invalid_tool_arguments",
-                                "message": (
-                                    "Invalid or unsupported tool arguments. Retry using only the declared schema fields, "
-                                    "YYYY-MM-DD dates or supported presets, and list limit <= 25."
-                                ),
-                            }
-                        )
+                    if tc.name in UI_CARD_TOOL_NAMES:
+                        tool_result = execute_ui_card_tool(tc, user_id=user_id)
+                    else:
+                        try:
+                            tool_result = executor.execute(
+                                db=db,
+                                user_id=user_id,
+                                tool_call=tc,
+                                ephemeral_mode=effective_permissions.ephemeral_mode,
+                                runtime_restrictions=runtime_restrictions,
+                                runtime_permissions=effective_permissions,
+                                reference_utc=reference_utc,
+                                commit_writes=False,
+                            )
+                        except PrivacyPolicyBlockedError:
+                            raise
+                        except InvalidAIRequestError:
+                            tool_result = _build_backend_error_tool_result(
+                                {
+                                    "found": False,
+                                    "error": True,
+                                    "error_code": "invalid_tool_arguments",
+                                    "message": (
+                                        "Invalid or unsupported tool arguments. Retry using only the declared schema fields, "
+                                        "YYYY-MM-DD dates or supported presets, and list limit <= 25."
+                                    ),
+                                }
+                            )
 
                 self._remaining_budget_seconds(deadline, provider.provider_id)
 
@@ -837,6 +951,21 @@ class AIOrchestrator:
                     )
 
                 if (
+                    tc.name == "prepare_task_composer"
+                    and not duplicate_composer_blocked
+                    and not tool_result.is_error
+                ):
+                    candidate_composer = getattr(tool_result, "_task_composer", None)
+                    if not isinstance(candidate_composer, AITaskComposerDraft):
+                        raise AIError(
+                            "Task Composer did not produce a valid draft payload.",
+                            error_code="composer_generation_failed",
+                            http_status=500,
+                            retryable=False,
+                        )
+                    task_composer = candidate_composer
+                    composer_succeeded = True
+                elif (
                     tc.name in _write_proposal_tools
                     and not duplicate_proposal_blocked
                     and not tool_result.is_error
@@ -852,6 +981,14 @@ class AIOrchestrator:
                     pending_action = candidate_pending
                     proposal_succeeded = True
                     proposal_rollback_needed = True
+                elif tc.name == "present_recommendation" and not tool_result.is_error:
+                    candidate_rec = getattr(tool_result, "_recommendation", None)
+                    if isinstance(candidate_rec, AIRecommendationResponse):
+                        recommendation_card = candidate_rec
+                elif tc.name == "present_approval_prompt" and not tool_result.is_error:
+                    candidate_apr = getattr(tool_result, "_approval_prompt", None)
+                    if isinstance(candidate_apr, AIApprovalPromptResponse):
+                        approval_card = candidate_apr
 
                 tool_calls_executed += 1
                 conversation.append(
@@ -901,6 +1038,46 @@ class AIOrchestrator:
                         retryable=False,
                     ) from None
                 final_response.pending_action = pending_action
+            elif domain_loop_enabled and task_composer is not None:
+                if (
+                    final_response.tool_calls
+                    or final_response.content is None
+                    or not final_response.content.strip()
+                ):
+                    _rollback_uncommitted_proposal()
+                    raise ProviderUnavailableError(
+                        "AI assistant did not produce a valid completion for the task composer.",
+                        provider=provider.provider_id,
+                        retryable=False,
+                    )
+                final_response.task_composer = task_composer
+            elif (
+                domain_loop_enabled
+                and wants_task_composer
+                and task_composer is None
+                and pending_action is None
+                and not budget_exhausted
+                and db is not None
+                and not final_response.tool_calls
+            ):
+                fallback_composer_res = handle_prepare_task_composer(
+                    db,
+                    user_id,
+                    PrepareTaskComposerArgs(),
+                    effective_timezone=prompt_user_timezone or "UTC",
+                    reference_utc=reference_utc,
+                )
+                fallback_draft = fallback_composer_res.get("task_composer")
+                if isinstance(fallback_draft, dict):
+                    final_response.task_composer = AITaskComposerDraft.model_validate(
+                        fallback_draft
+                    )
+
+            if not budget_exhausted and final_response is not None:
+                if recommendation_card is not None:
+                    final_response.recommendation = recommendation_card
+                if approval_card is not None:
+                    final_response.approval_prompt = approval_card
         except asyncio.CancelledError:
             _rollback_uncommitted_proposal()
             elapsed_ms = max(0, int((time.monotonic() - start_time) * 1000))

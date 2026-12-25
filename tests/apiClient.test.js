@@ -264,4 +264,122 @@ test('Centralized API Client Suite', async (suite) => {
       }
     );
   });
+
+  await suite.test('12. Stage 5.2C-B: External abort clears attempt timeout immediately before late fetch settlement', async () => {
+    const origSetTimeout = global.setTimeout;
+    const origClearTimeout = global.clearTimeout;
+    const activeTimerIds = new Set();
+    const clearedTimerIds = [];
+    let nextFakeTimerId = 1000;
+
+    global.setTimeout = (fn, ms, ...args) => {
+      if (ms >= 30000) {
+        const token = { id: ++nextFakeTimerId, ms, fn, args };
+        activeTimerIds.add(token);
+        return token;
+      }
+      return origSetTimeout(fn, ms, ...args);
+    };
+    global.clearTimeout = (id) => {
+      if (id && typeof id === 'object' && activeTimerIds.has(id)) {
+        activeTimerIds.delete(id);
+        clearedTimerIds.push(id.id);
+        return;
+      }
+      origClearTimeout(id);
+    };
+
+    let rejectLateFetch = null;
+    try {
+      mockResponseGenerator = async () =>
+        new Promise((_resolve, reject) => {
+          rejectLateFetch = reject;
+        });
+
+      const externalController = new AbortController();
+      const pending = apiClient.get('/api/v1/slow-cancel', {
+        timeoutMs: 45000,
+        signal: externalController.signal,
+      });
+
+      // Allow request attempt setup to schedule timeout
+      await new Promise((r) => origSetTimeout(r, 10));
+      assert.strictEqual(activeTimerIds.size, 1, 'Attempt timeout should be active prior to abort');
+
+      externalController.abort();
+      assert.strictEqual(activeTimerIds.size, 0, 'External abort must clear timeout immediately');
+      assert.strictEqual(clearedTimerIds.length, 1);
+
+      // Late fetch settlement after abort must not misclassify or fail double-cleanup
+      const abortErr = new Error('late fetch abort');
+      abortErr.name = 'AbortError';
+      rejectLateFetch(abortErr);
+
+      await assert.rejects(pending, (err) => {
+        assert.ok(err instanceof ApiError);
+        assert.strictEqual(err.isTimeout, false);
+        assert.strictEqual(err.isNetworkError, false);
+        assert.ok(err.message.includes('aborted'));
+        return true;
+      });
+      assert.strictEqual(activeTimerIds.size, 0);
+      assert.strictEqual(clearedTimerIds.length, 1, 'finally must keep clearTimeout idempotent');
+    } finally {
+      global.setTimeout = origSetTimeout;
+      global.clearTimeout = origClearTimeout;
+    }
+  });
+
+  await suite.test('13. Stage 5.2C-B: Already-aborted external signal rejects without calling fetch or scheduling timeout', async () => {
+    let fetchInvoked = 0;
+    mockResponseGenerator = async () => {
+      fetchInvoked += 1;
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const controller = new AbortController();
+    controller.abort();
+
+    await assert.rejects(
+      async () => apiClient.get('/api/v1/pre-aborted', { timeoutMs: 45000, signal: controller.signal }),
+      (err) => {
+        assert.ok(err instanceof ApiError);
+        assert.strictEqual(err.isTimeout, false);
+        assert.ok(err.message.includes('aborted'));
+        return true;
+      }
+    );
+    assert.strictEqual(fetchInvoked, 0);
+  });
+
+  await suite.test('14. Stage 5.2C-B: Explicit cancellation does not trigger failover candidate retries', async () => {
+    let fetchCalls = 0;
+    mockResponseGenerator = async (_url, options) => {
+      fetchCalls += 1;
+      return new Promise((_resolve, reject) => {
+        if (options.signal) {
+          options.signal.addEventListener('abort', () => {
+            const abortErr = new Error('aborted');
+            abortErr.name = 'AbortError';
+            reject(abortErr);
+          });
+        }
+      });
+    };
+
+    const clientWithFallback = new ApiClient(['http://localhost:8000', 'http://localhost:8001']);
+    const controller = new AbortController();
+    const req = clientWithFallback.get('/api/v1/tasks', {
+      timeoutMs: 5000,
+      signal: controller.signal,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    controller.abort();
+
+    await assert.rejects(req, (err) => err instanceof ApiError && !err.isTimeout);
+    assert.strictEqual(fetchCalls, 1, 'Caller abort must abort cleanly without retrying fallback URLs');
+  });
 });

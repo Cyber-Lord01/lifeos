@@ -14,7 +14,7 @@ _venv_site_packages = backend_dir / "venv" / "lib" / f"python{sys.version_info.m
 if _venv_site_packages.exists() and str(_venv_site_packages) not in sys.path:
     sys.path.insert(0, str(_venv_site_packages))
 
-from app.core.config import settings
+from app.core.config import normalize_database_url, settings
 from app.core.database import Base
 import app.models  # noqa: F401 - ensure models are registered with Base.metadata
 
@@ -31,6 +31,13 @@ target_metadata = Base.metadata
 target_url = config.get_main_option("sqlalchemy.url")
 if not target_url or target_url == "sqlite:///lifeos.db":
     target_url = settings.DATABASE_URL
+target_url = normalize_database_url(target_url)
+if settings.is_strict_env and (
+    not target_url.startswith("postgresql+psycopg://")
+):
+    raise RuntimeError(
+        f"CRITICAL: ENVIRONMENT={settings.ENVIRONMENT!r} requires a PostgreSQL database URL for Alembic migrations."
+    )
 config.set_main_option("sqlalchemy.url", target_url)
 
 

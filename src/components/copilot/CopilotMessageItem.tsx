@@ -10,27 +10,70 @@ import {
 } from '../../utils/chatStreaming';
 import { MarkdownMessageText } from './MarkdownMessageText';
 import { PendingTaskActionCard } from './PendingTaskActionCard';
+import { AIThinkingTrace } from './AIThinkingTrace';
+import { AIRecommendationCard } from './AIRecommendationCard';
+import { AIApprovalCard } from './AIApprovalCard';
+import { AITaskComposerCard } from './AITaskComposerCard';
+import { AIOperationTrace } from '../../utils/aiActivityTrace';
+import { AIApprovalAnswersMap } from '../../utils/aiCards';
+import { AITaskComposerEditableFields } from '../../utils/aiTaskComposer';
 
 interface CopilotMessageItemProps {
   message: ChatMessage;
+  activityTrace?: AIOperationTrace | null;
   isStreaming?: boolean;
+  isAssistantBusy?: boolean;
   onStreamProgress?: (messageId: string, revealedLength: number) => void;
   onStreamComplete?: (messageId: string) => void;
   onApplyBentoAction: (actionId: string) => void;
   onCancelBentoAction: (actionId: string) => void;
   onConfirmPendingAction?: (messageId: string, actionId: string) => void;
   onCancelPendingAction?: (messageId: string, actionId: string) => void;
+  onAcceptRecommendation?: (
+    messageId: string,
+    recommendationId: string,
+    alternativeId?: string
+  ) => void;
+  onSelectRecommendationAlternative?: (
+    messageId: string,
+    recommendationId: string,
+    alternativeId: string
+  ) => void;
+  onDismissRecommendation?: (messageId: string, recommendationId: string) => void;
+  onSubmitApprovalAnswers?: (
+    messageId: string,
+    approvalId: string,
+    answers: AIApprovalAnswersMap
+  ) => void;
+  onDismissApprovalPrompt?: (messageId: string, approvalId: string) => void;
+  onUpdateTaskComposer?: (
+    messageId: string,
+    draftId: string,
+    updates: Partial<AITaskComposerEditableFields>
+  ) => void;
+  onSubmitTaskComposer?: (messageId: string, draftId: string) => void;
+  onCancelTaskComposer?: (messageId: string, draftId: string) => void;
 }
 
 const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
   message,
+  activityTrace = null,
   isStreaming = false,
+  isAssistantBusy = false,
   onStreamProgress,
   onStreamComplete,
   onApplyBentoAction,
   onCancelBentoAction,
   onConfirmPendingAction,
   onCancelPendingAction,
+  onAcceptRecommendation,
+  onSelectRecommendationAlternative,
+  onDismissRecommendation,
+  onSubmitApprovalAnswers,
+  onDismissApprovalPrompt,
+  onUpdateTaskComposer,
+  onSubmitTaskComposer,
+  onCancelTaskComposer,
 }) => {
   const canStream =
     Boolean(isStreaming) &&
@@ -148,6 +191,13 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
           ) : null}
         </View>
 
+        {activityTrace ? (
+          <AIThinkingTrace
+            trace={activityTrace}
+            testID={`ai-thinking-trace-${message.id}`}
+          />
+        ) : null}
+
         <View style={styles.assistantCard}>
           {/* Main Body Text (Markdown-rendered for general messages; preserves highlighted seed spans) */}
           {message.highlightedSpan || message.trailingText ? (
@@ -185,6 +235,41 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
               action={message.pendingAction}
               onConfirm={onConfirmPendingAction}
               onCancel={onCancelPendingAction}
+            />
+          ) : null}
+
+          {/* Optional AI Recommendation Card (Stage 5.2D) */}
+          {message.recommendation ? (
+            <AIRecommendationCard
+              messageId={message.id}
+              recommendation={message.recommendation}
+              isBusy={isAssistantBusy}
+              onAccept={onAcceptRecommendation}
+              onSelectAlternative={onSelectRecommendationAlternative}
+              onDismiss={onDismissRecommendation}
+            />
+          ) : null}
+
+          {/* Optional Multi-Step AI Approval / Input Prompt Card (Stage 5.2D) */}
+          {message.approvalPrompt ? (
+            <AIApprovalCard
+              messageId={message.id}
+              approvalPrompt={message.approvalPrompt}
+              isBusy={isAssistantBusy}
+              onSubmit={onSubmitApprovalAnswers}
+              onDismiss={onDismissApprovalPrompt}
+            />
+          ) : null}
+
+          {/* Optional Editable AI Task Composer Card (Stage 5.2E-C) */}
+          {message.taskComposer ? (
+            <AITaskComposerCard
+              messageId={message.id}
+              composer={message.taskComposer}
+              isBusy={isAssistantBusy}
+              onUpdateDraft={onUpdateTaskComposer}
+              onSubmitDraft={onSubmitTaskComposer}
+              onCancelDraft={onCancelTaskComposer}
             />
           ) : null}
 
@@ -294,11 +379,21 @@ export const CopilotMessageItem = React.memo(
   CopilotMessageItemComponent,
   (prev, next) =>
     prev.message === next.message &&
+    prev.activityTrace === next.activityTrace &&
     Boolean(prev.isStreaming) === Boolean(next.isStreaming) &&
+    Boolean(prev.isAssistantBusy) === Boolean(next.isAssistantBusy) &&
     prev.onApplyBentoAction === next.onApplyBentoAction &&
     prev.onCancelBentoAction === next.onCancelBentoAction &&
     prev.onConfirmPendingAction === next.onConfirmPendingAction &&
-    prev.onCancelPendingAction === next.onCancelPendingAction
+    prev.onCancelPendingAction === next.onCancelPendingAction &&
+    prev.onAcceptRecommendation === next.onAcceptRecommendation &&
+    prev.onSelectRecommendationAlternative === next.onSelectRecommendationAlternative &&
+    prev.onDismissRecommendation === next.onDismissRecommendation &&
+    prev.onSubmitApprovalAnswers === next.onSubmitApprovalAnswers &&
+    prev.onDismissApprovalPrompt === next.onDismissApprovalPrompt &&
+    prev.onUpdateTaskComposer === next.onUpdateTaskComposer &&
+    prev.onSubmitTaskComposer === next.onSubmitTaskComposer &&
+    prev.onCancelTaskComposer === next.onCancelTaskComposer
 );
 
 const styles = StyleSheet.create({

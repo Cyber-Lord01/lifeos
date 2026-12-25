@@ -5,8 +5,10 @@ const path = require('node:path');
 
 const {
   WEB_INPUT_STYLE_ELEMENT_ID,
+  WEB_THEME_ATTRIBUTE,
   LIFEOS_WEB_INPUT_CSS,
   injectWebInputStyles,
+  applyWebThemeAttribute,
 } = require('../build-tests/src/utils/webInputStyles');
 
 test('Global Web Input Focus & Autofill Styles Suite', async (suite) => {
@@ -15,6 +17,7 @@ test('Global Web Input Focus & Autofill Styles Suite', async (suite) => {
     global.document = undefined;
     try {
       assert.doesNotThrow(() => injectWebInputStyles());
+      assert.doesNotThrow(() => applyWebThemeAttribute('dark'));
     } finally {
       global.document = prevDoc;
     }
@@ -54,7 +57,7 @@ test('Global Web Input Focus & Autofill Styles Suite', async (suite) => {
     }
   });
 
-  await suite.test('stylesheet removes default rectangular focus/autofill boxes while preserving accessible focus & autofill indicators', () => {
+  await suite.test('stylesheet removes default rectangular focus/autofill boxes while preserving Light & Dark theme variables and accessibility indicators', () => {
     assert.strictEqual(LIFEOS_WEB_INPUT_CSS.includes('outline: none !important;'), true);
     assert.strictEqual(
       LIFEOS_WEB_INPUT_CSS.includes(
@@ -68,10 +71,40 @@ test('Global Web Input Focus & Autofill Styles Suite', async (suite) => {
       ),
       true
     );
+
+    // Light defaults preserved on :root for legacy unmigrated screens
+    assert.strictEqual(LIFEOS_WEB_INPUT_CSS.includes(':root {'), true);
     assert.strictEqual(
-      LIFEOS_WEB_INPUT_CSS.includes('border-color: #2563eb !important;'),
+      LIFEOS_WEB_INPUT_CSS.includes('--lifeos-input-autofill-bg: #eff6ff;'),
       true
     );
+    assert.strictEqual(
+      LIFEOS_WEB_INPUT_CSS.includes('--lifeos-input-focus-border: #2563eb;'),
+      true
+    );
+    assert.strictEqual(
+      LIFEOS_WEB_INPUT_CSS.includes('border-color: var(--lifeos-input-focus-border, #2563eb) !important;'),
+      true
+    );
+
+    // Obsidian Dark + Electric Cyan overrides scoped under [data-lifeos-theme="dark"]
+    assert.strictEqual(
+      LIFEOS_WEB_INPUT_CSS.includes(`[${WEB_THEME_ATTRIBUTE}="dark"] {`),
+      true
+    );
+    assert.strictEqual(
+      LIFEOS_WEB_INPUT_CSS.includes('--lifeos-input-autofill-bg: #182235;'),
+      true
+    );
+    assert.strictEqual(
+      LIFEOS_WEB_INPUT_CSS.includes('--lifeos-input-autofill-fg: #f2f7fc;'),
+      true
+    );
+    assert.strictEqual(
+      LIFEOS_WEB_INPUT_CSS.includes('--lifeos-input-focus-border: #36d9f5;'),
+      true
+    );
+
     assert.strictEqual(
       LIFEOS_WEB_INPUT_CSS.includes('@media (forced-colors: active)'),
       true
@@ -80,6 +113,38 @@ test('Global Web Input Focus & Autofill Styles Suite', async (suite) => {
       LIFEOS_WEB_INPUT_CSS.includes('outline: 2px solid Highlight !important;'),
       true
     );
+  });
+
+  await suite.test('applyWebThemeAttribute sets and clears data-lifeos-theme safely without global startup activation in _layout.tsx', () => {
+    const prevDoc = global.document;
+    const attrs = new Map();
+    global.document = {
+      documentElement: {
+        setAttribute(k, v) {
+          attrs.set(k, v);
+        },
+        removeAttribute(k) {
+          attrs.delete(k);
+        },
+      },
+    };
+
+    try {
+      applyWebThemeAttribute('dark');
+      assert.strictEqual(attrs.get(WEB_THEME_ATTRIBUTE), 'dark');
+      applyWebThemeAttribute('light');
+      assert.strictEqual(attrs.get(WEB_THEME_ATTRIBUTE), 'light');
+      applyWebThemeAttribute(null);
+      assert.strictEqual(attrs.has(WEB_THEME_ATTRIBUTE), false);
+    } finally {
+      global.document = prevDoc;
+    }
+
+    const rootLayoutSrc = fs.readFileSync(
+      path.resolve(__dirname, '../src/app/_layout.tsx'),
+      'utf8'
+    );
+    assert.strictEqual(rootLayoutSrc.includes('applyWebThemeAttribute'), false);
   });
 
   await suite.test('root layout wires injectWebInputStyles and all composite TextInput wrappers are tagged', () => {
@@ -120,7 +185,7 @@ test('Global Web Input Focus & Autofill Styles Suite', async (suite) => {
       'Composite wrapper must not use inset box-shadow that child input autofill paints over'
     );
     assert.strictEqual(
-      groupAutofillMatch[0].includes('background-color: #eff6ff !important;'),
+      groupAutofillMatch[0].includes('background-color: var(--lifeos-input-autofill-bg, #eff6ff) !important;'),
       true
     );
 

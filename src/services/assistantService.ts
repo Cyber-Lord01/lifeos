@@ -54,6 +54,18 @@ import {
   normalizeOptionalActionString as normalizeOptionalString,
 } from '../utils/aiActionUtils';
 export { formatPendingTaskDueSummary, isPendingActionExpired };
+import {
+  AIApprovalPromptState,
+  AIRecommendationState,
+  parseBackendApprovalPrompt,
+  parseBackendRecommendation,
+} from '../utils/aiCards';
+import {
+  AIActiveTaskDraftPayload,
+  AITaskComposerDraftPayload,
+  AITaskComposerProposeRequestPayload,
+  parseBackendTaskComposer,
+} from '../utils/aiTaskComposer';
 import { apiClient, ApiError, RequestOptions } from './apiClient';
 import type { BackendCalendarEventResponse } from './calendarService';
 import type { BackendTaskResponse } from './taskService';
@@ -147,6 +159,7 @@ export interface AIChatRequestPayload {
   provider: typeof PINNED_AI_PROVIDER;
   model: typeof PINNED_AI_MODEL;
   context_scopes: AIContextScope[];
+  active_task_draft?: AIActiveTaskDraftPayload;
 }
 
 export interface AIUsagePayload {
@@ -171,6 +184,9 @@ export interface AIChatResponsePayload {
   is_mock: boolean;
   created_at: string;
   pending_action?: AIPendingAction | null;
+  task_composer?: AITaskComposerDraftPayload | null;
+  recommendation?: AIRecommendationState | null;
+  approval_prompt?: AIApprovalPromptState | null;
 }
 
 export interface AIActionConfirmResponsePayload {
@@ -375,6 +391,7 @@ export interface SendAiChatOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
   transport?: AiChatApiTransport;
+  activeTaskDraft?: AIActiveTaskDraftPayload;
 }
 
 export class AiChatValidationError extends Error {
@@ -445,6 +462,10 @@ export function sanitizePublicAiErrorDetail(rawDetail?: string): string | undefi
     .replace(BEARER_OR_JWT_PATTERN, '[redacted]')
     .replace(PROVIDER_KEY_PREFIX_PATTERN, '$1[redacted]')
     .replace(SENSITIVE_KV_ASSIGNMENT_PATTERN, '$1$2[redacted]')
+    .replace(/\bProvider\s+['"]?(?:groq|openrouter|gemini)['"]?/gi, 'LifeOS Copilot')
+    .replace(/\b(?:Groq|OpenRouter|Google\s+Gemini|Gemini)\s+Console\b/gi, 'LifeOS Copilot')
+    .replace(/\b(?:Groq|OpenRouter|Google\s+Gemini|Gemini)\b/gi, 'LifeOS Copilot')
+    .replace(/\bopenai\/gpt-oss-[a-z0-9.-]+/gi, 'LifeOS Copilot')
     .replace(/\s+/g, ' ')
     .trim();
   if (!redacted) return undefined;
@@ -800,6 +821,7 @@ export async function sendAiChatMessage(
     provider: PINNED_AI_PROVIDER,
     model: PINNED_AI_MODEL,
     context_scopes: [...PINNED_AI_CONTEXT_SCOPES],
+    ...(options?.activeTaskDraft ? { active_task_draft: options.activeTaskDraft } : {}),
   };
 
   const transport = options?.transport ?? apiClient;
@@ -816,22 +838,71 @@ export async function sendAiChatMessage(
     throw createAbortError();
   }
 
+  const parsedComposerPrecheck =
+    response &&
+    response.task_composer !== undefined &&
+    response.task_composer !== null
+      ? parseBackendTaskComposer(response.task_composer, response.request_id)
+      : undefined;
+
   if (
     !response ||
     typeof response.reply !== 'string' ||
-    !response.reply.trim()
+    (!response.reply.trim() && !parsedComposerPrecheck)
   ) {
     throw new Error('Received an empty response from the AI service.');
   }
 
+  let normalizedPending = response.pending_action;
+  let needsClone = false;
+
   if (response.pending_action !== undefined && response.pending_action !== null) {
     const parsedPending = parseBackendPendingAction(response.pending_action);
     if (!parsedPending) {
-      return {
-        ...response,
-        pending_action: null,
-      };
+      normalizedPending = null;
+      needsClone = true;
     }
+  }
+
+  let normalizedComposer = response.task_composer;
+  if (response.task_composer !== undefined && response.task_composer !== null) {
+    const parsedComposer = parseBackendTaskComposer(response.task_composer, response.request_id);
+    if (!parsedComposer) {
+      normalizedComposer = null;
+      needsClone = true;
+    }
+  }
+
+  let normalizedRecommendation = response.recommendation;
+  if (response.recommendation !== undefined && response.recommendation !== null) {
+    normalizedRecommendation = parseBackendRecommendation(
+      response.recommendation,
+      response.request_id
+    );
+    needsClone = true;
+  }
+
+  let normalizedApprovalPrompt = response.approval_prompt;
+  if (response.approval_prompt !== undefined && response.approval_prompt !== null) {
+    normalizedApprovalPrompt = parseBackendApprovalPrompt(
+      response.approval_prompt,
+      response.request_id
+    );
+    needsClone = true;
+  }
+
+  if (needsClone) {
+    return {
+      ...response,
+      pending_action: normalizedPending,
+      ...(response.task_composer !== undefined ? { task_composer: normalizedComposer } : {}),
+      ...(response.recommendation !== undefined
+        ? { recommendation: normalizedRecommendation }
+        : {}),
+      ...(response.approval_prompt !== undefined
+        ? { approval_prompt: normalizedApprovalPrompt }
+        : {}),
+    };
   }
 
   return response;
@@ -1309,6 +1380,40 @@ export function parseBackendPendingAction(
 }
 
 /**
+ * Submits a reviewed Task Composer draft to the authenticated backend proposal endpoint.
+ * Creates ONLY a server-owned pending AI action (`status='pending'`) awaiting confirmation.
+ */
+export async function proposeTaskFromComposer(
+  draftPayload: AITaskComposerProposeRequestPayload,
+  options?: SendAiChatOptions
+): Promise<CopilotPendingActionState> {
+  if (options?.signal?.aborted) {
+    throw createAbortError();
+  }
+
+  const transport = options?.transport ?? apiClient;
+  const response = await transport.post<AIPendingAction>(
+    API_ENDPOINTS.AI_ACTION_PROPOSE_TASK,
+    draftPayload,
+    {
+      timeoutMs: options?.timeoutMs ?? AI_CHAT_REQUEST_TIMEOUT_MS,
+      signal: options?.signal,
+    }
+  );
+
+  if (options?.signal?.aborted) {
+    throw createAbortError();
+  }
+
+  const parsedPending = parseBackendPendingAction(response);
+  if (!parsedPending || parsedPending.actionType !== 'create_task') {
+    throw new Error('Received an invalid pending task proposal from the server.');
+  }
+
+  return parsedPending;
+}
+
+/**
  * Executes an explicit user confirmation against the backend AI action endpoint.
  * Never transmits modified Task fields; execution uses the server-stored proposal hash.
  */
@@ -1599,6 +1704,38 @@ export function classifyAiActionError(
     ...base,
     actionOutcome: 'pending_retryable',
   };
+}
+
+/**
+ * Classifies proposal submission errors from `POST /api/v1/ai/actions/propose-task`
+ * into safe, draft-preserving messages while reusing `classifyAiChatError`.
+ */
+export function classifyTaskComposerError(
+  err: unknown,
+  options?: { signal?: AbortSignal }
+): ClassifiedAiError {
+  const base = classifyAiChatError(err, options);
+  if (!base.isAborted && base.status === 410) {
+    return {
+      ...base,
+      retryable: false,
+      message:
+        base.message && base.message !== 'Unable to complete your AI request.'
+          ? base.message
+          : 'This task draft session has expired. Review your edits above and try submitting again.',
+    };
+  }
+  if (
+    !base.isAborted &&
+    base.category === 'validation' &&
+    base.message.includes('Please enter a valid message under')
+  ) {
+    return {
+      ...base,
+      message: 'Please review the task composer fields and try again.',
+    };
+  }
+  return base;
 }
 
 // ============================================================================

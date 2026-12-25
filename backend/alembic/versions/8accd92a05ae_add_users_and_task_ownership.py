@@ -5,6 +5,7 @@ Revises: 6a6563a357cb
 Create Date: 2026-11-11 09:23:31.000000
 
 """
+from datetime import datetime, timezone
 from typing import Sequence, Union
 
 from alembic import op
@@ -60,17 +61,45 @@ def upgrade() -> None:
     legacy_user_id = 1
     if existing_tasks > 0:
         # Create a dedicated, locked Legacy Container Account so existing tasks are not deleted or assigned to an arbitrary user
-        conn.execute(sa.text(
-            "INSERT INTO users (full_name, email, hashed_password, is_active, is_verified, created_at, updated_at) "
-            "VALUES ('Legacy Pre-Auth User', 'legacy@lifeos.internal', '$argon2id$v=19$m=65536,t=3,p=4$migration_locked_legacy_account', 0, 0, datetime('now'), datetime('now'))"
-        ))
-        res = conn.execute(sa.text("SELECT id FROM users WHERE email = 'legacy@lifeos.internal'")).scalar()
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        users_table = sa.table(
+            "users",
+            sa.column("full_name", sa.String(length=120)),
+            sa.column("email", sa.String(length=255)),
+            sa.column("hashed_password", sa.String(length=255)),
+            sa.column("is_active", sa.Boolean()),
+            sa.column("is_verified", sa.Boolean()),
+            sa.column("created_at", sa.DateTime()),
+            sa.column("updated_at", sa.DateTime()),
+        )
+        conn.execute(
+            users_table.insert().values(
+                full_name="Legacy Pre-Auth User",
+                email="legacy@lifeos.internal",
+                hashed_password="$argon2id$v=19$m=65536,t=3,p=4$migration_locked_legacy_account",
+                is_active=False,
+                is_verified=False,
+                created_at=now_utc,
+                updated_at=now_utc,
+            )
+        )
+        res = conn.execute(
+            sa.text("SELECT id FROM users WHERE email = :email"),
+            {"email": "legacy@lifeos.internal"},
+        ).scalar()
         if res:
-            legacy_user_id = res
+            legacy_user_id = int(res)
 
-    # 4. Add user_id column to tasks table using batch_alter_table (SQLite-compatible)
+    # 4. Add user_id column to tasks table using batch_alter_table (SQLite & PostgreSQL compatible)
     with op.batch_alter_table('tasks', schema=None) as batch_op:
-        batch_op.add_column(sa.Column('user_id', sa.Integer(), nullable=False, server_default=str(legacy_user_id)))
+        batch_op.add_column(
+            sa.Column(
+                'user_id',
+                sa.Integer(),
+                nullable=False,
+                server_default=sa.text(str(int(legacy_user_id))),
+            )
+        )
         batch_op.create_foreign_key('fk_tasks_user_id', 'users', ['user_id'], ['id'], ondelete='CASCADE')
         batch_op.create_index(batch_op.f('ix_tasks_user_id'), ['user_id'], unique=False)
 

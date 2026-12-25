@@ -35,6 +35,7 @@ yarn-error.*
 .env
 .env.*
 !.env.example
+!backend/.env.staging.example
 .env*.local
 
 # typescript

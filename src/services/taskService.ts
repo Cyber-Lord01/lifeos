@@ -97,17 +97,51 @@ export interface TaskApiTransport {
 
 const VALID_DOMAINS: ReadonlySet<string> = new Set([
   'work',
+  'personal',
   'health',
   'finance',
-  'personal',
+  'growth',
 ]);
-const VALID_PRIORITIES: ReadonlySet<string> = new Set(['high', 'medium', 'low']);
+const VALID_PRIORITIES: ReadonlySet<string> = new Set([
+  'low',
+  'medium',
+  'high',
+  'urgent',
+]);
 const VALID_RITUALS: ReadonlySet<string> = new Set([
   'morning',
   'afternoon',
   'evening',
+  'anytime',
 ]);
-const VALID_BUCKETS: ReadonlySet<string> = new Set(['today', 'upcoming']);
+const VALID_BUCKETS: ReadonlySet<string> = new Set([
+  'today',
+  'upcoming',
+  'someday',
+]);
+
+function normalizeTaskEnumPreserve<T extends string>(
+  raw: unknown,
+  validSet: ReadonlySet<string>,
+  defaultWhenEmpty: T,
+  fieldLabel: string
+): T {
+  if (typeof raw !== 'string') {
+    if (raw === undefined || raw === null) {
+      return defaultWhenEmpty;
+    }
+    throw new Error(`Invalid non-string value for task ${fieldLabel}.`);
+  }
+  const normalized = raw.trim().toLowerCase();
+  if (!normalized) {
+    return defaultWhenEmpty;
+  }
+  if (!validSet.has(normalized)) {
+    // Preserve unknown backend values rather than silently downgrading their meaning
+    return normalized as T;
+  }
+  return normalized as T;
+}
 
 /**
  * Converts a frontend date or clock string into an ISO 8601 datetime string
@@ -222,7 +256,7 @@ export function localTaskToRemotePayload(task: Task): BackendTaskCreatePayload {
     category: task.projectTag || 'General',
     domain: task.domain || 'work',
     project_tag: task.projectTag || 'General',
-    ritual_time: task.ritualTime || 'afternoon',
+    ritual_time: task.ritualTime || 'anytime',
     schedule_bucket: scheduleBucket,
     show_on_today_view:
       task.showOnTodayView !== undefined
@@ -233,7 +267,9 @@ export function localTaskToRemotePayload(task: Task): BackendTaskCreatePayload {
         ? Boolean(task.isDailyGoal)
         : scheduleBucket === 'today',
     is_routine: Boolean(task.isRoutine),
-    is_priority: Boolean(task.isPriority ?? task.priority === 'high'),
+    is_priority: Boolean(
+      task.isPriority ?? (task.priority === 'high' || task.priority === 'urgent')
+    ),
     due_date: normalizeToIsoDateTime(task.dueDate),
     time_slot: task.timeSlot ? task.timeSlot.slice(0, 50) : null,
     is_completed: Boolean(task.completed),
@@ -247,24 +283,30 @@ export function localTaskToRemotePayload(task: Task): BackendTaskCreatePayload {
  * strictly preserving `client_id` as the permanent frontend `Task.id`.
  */
 export function remoteTaskToLocalTask(remote: BackendTaskResponse): Task {
-  const domain: LifeDomain = VALID_DOMAINS.has(remote.domain || '')
-    ? (remote.domain as LifeDomain)
-    : 'work';
-  const rawPriority = String(remote.priority || '').toLowerCase();
-  const priority: TaskPriority = VALID_PRIORITIES.has(rawPriority)
-    ? (rawPriority as TaskPriority)
-    : rawPriority === 'urgent'
-      ? 'high'
-      : 'medium';
-  const ritualTime: RitualTime = VALID_RITUALS.has(remote.ritual_time || '')
-    ? (remote.ritual_time as RitualTime)
-    : 'afternoon';
-  const rawBucket = String(remote.schedule_bucket || '').toLowerCase();
-  const scheduleBucket: TaskScheduleBucket = VALID_BUCKETS.has(rawBucket)
-    ? (rawBucket as TaskScheduleBucket)
-    : rawBucket === 'someday'
-      ? 'upcoming'
-      : 'today';
+  const domain = normalizeTaskEnumPreserve<LifeDomain>(
+    remote.domain,
+    VALID_DOMAINS,
+    'work',
+    'domain'
+  );
+  const priority = normalizeTaskEnumPreserve<TaskPriority>(
+    remote.priority,
+    VALID_PRIORITIES,
+    'medium',
+    'priority'
+  );
+  const ritualTime = normalizeTaskEnumPreserve<RitualTime>(
+    remote.ritual_time,
+    VALID_RITUALS,
+    'anytime',
+    'ritual_time'
+  );
+  const scheduleBucket = normalizeTaskEnumPreserve<TaskScheduleBucket>(
+    remote.schedule_bucket,
+    VALID_BUCKETS,
+    'today',
+    'schedule_bucket'
+  );
 
   const checklist: ChecklistItem[] | undefined =
     Array.isArray(remote.checklist) && remote.checklist.length > 0

@@ -77,6 +77,11 @@ class TestAIFoundation(unittest.TestCase):
         "AI_MAX_CONTEXT_MESSAGES",
         "ENVIRONMENT",
         "SECRET_KEY",
+        "DATABASE_URL",
+        "CORS_ALLOWED_ORIGINS",
+        "TRUSTED_HOSTS",
+        "RATE_LIMIT_ENABLED",
+        "RATE_LIMIT_STORAGE_URL",
     )
 
     @classmethod
@@ -169,9 +174,13 @@ class TestAIFoundation(unittest.TestCase):
             self.assertEqual(cfg.AI_MAX_RETRIES, 2)
             self.assertEqual(cfg.AI_MAX_CONTEXT_MESSAGES, 16)
 
-            # Even in production mode with strong SECRET_KEY, missing AI keys must not fail startup
+            # Even in production mode with valid production config, missing AI keys must not fail startup
             os.environ["ENVIRONMENT"] = "production"
             os.environ["SECRET_KEY"] = "production-strong-secret-key-at-least-32-chars-ok"
+            os.environ["DATABASE_URL"] = "postgresql+psycopg://user:pass@localhost:5432/lifeos_prod"
+            os.environ["CORS_ALLOWED_ORIGINS"] = "https://app.lifeos.example"
+            os.environ["TRUSTED_HOSTS"] = "api.lifeos.example"
+            os.environ["RATE_LIMIT_STORAGE_URL"] = "database"
             cfg.validate_production_config()
             self.assertFalse(cfg.AI_ENABLED)
 

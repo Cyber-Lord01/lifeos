@@ -410,6 +410,10 @@ function loadCopilotUxHarness() {
       '../src/app/copilot.tsx',
       '../src/components/copilot/CopilotMessageItem.tsx',
       '../src/components/copilot/CopilotActivityIndicator.tsx',
+      '../src/components/copilot/AIActivityLoader.tsx',
+      '../src/components/copilot/AIThinkingTrace.tsx',
+      '../src/components/copilot/AIRecommendationCard.tsx',
+      '../src/components/copilot/AIApprovalCard.tsx',
       '../src/components/copilot/MarkdownMessageText.tsx',
       '../src/components/copilot/PendingTaskActionCard.tsx',
       '../src/components/copilot/CopilotHeroSection.tsx',
@@ -508,6 +512,128 @@ async function flushReact(ticks = 6) {
   }
 }
 
+/**
+ * Deterministic timer controller for UI streaming tests:
+ * intercepts progressive-reveal timeouts (`PROGRESSIVE_REVEAL_INTERVAL_MS`) and
+ * `setInterval`/`clearInterval` so streaming reveals advance only when stepped,
+ * while leaving `flushReact` (`10ms`) and React scheduler timers untouched.
+ */
+function installControlledStreamingTimers() {
+  const prevSetInterval = global.setInterval;
+  const prevClearInterval = global.clearInterval;
+  const prevSetTimeout = global.setTimeout;
+  const prevClearTimeout = global.clearTimeout;
+  const activeIntervals = new Map();
+  const pendingRevealTimeouts = new Map();
+  let nextId = 1;
+
+  global.setInterval = (cb, ms, ...args) => {
+    const id = nextId++;
+    const handle = {
+      id,
+      cb: () => cb(...args),
+      ms,
+      unref() {
+        return this;
+      },
+    };
+    activeIntervals.set(id, handle);
+    return handle;
+  };
+  global.clearInterval = (handleOrId) => {
+    const id =
+      handleOrId && typeof handleOrId === 'object' ? handleOrId.id : handleOrId;
+    activeIntervals.delete(id);
+  };
+
+  global.setTimeout = (cb, ms, ...args) => {
+    if (ms === PROGRESSIVE_REVEAL_INTERVAL_MS) {
+      const id = nextId++;
+      const handle = {
+        id,
+        cb: () => cb(...args),
+        ms,
+        unref() {
+          return this;
+        },
+      };
+      pendingRevealTimeouts.set(id, handle);
+      return handle;
+    }
+    return prevSetTimeout(cb, ms, ...args);
+  };
+  global.clearTimeout = (handleOrId) => {
+    const id =
+      handleOrId && typeof handleOrId === 'object' ? handleOrId.id : handleOrId;
+    if (pendingRevealTimeouts.delete(id)) {
+      return;
+    }
+    prevClearTimeout(handleOrId);
+  };
+
+  return {
+    async advanceSteps(count = 1) {
+      for (let i = 0; i < count; i += 1) {
+        const timeoutEntries = Array.from(pendingRevealTimeouts.values());
+        pendingRevealTimeouts.clear();
+        for (const entry of timeoutEntries) {
+          entry.cb();
+        }
+        const intervalEntries = Array.from(activeIntervals.values());
+        for (const entry of intervalEntries) {
+          if (activeIntervals.has(entry.id)) {
+            entry.cb();
+          }
+        }
+        await Promise.resolve();
+      }
+    },
+    activeCount: () => activeIntervals.size + pendingRevealTimeouts.size,
+    restore() {
+      activeIntervals.clear();
+      pendingRevealTimeouts.clear();
+      global.setInterval = prevSetInterval;
+      global.clearInterval = prevClearInterval;
+      global.setTimeout = prevSetTimeout;
+      global.clearTimeout = prevClearTimeout;
+    },
+  };
+}
+
+function createAbortAwareDeferredResponse(options, assignSettler) {
+  return new Promise((resolve, reject) => {
+    const sig = options && options.signal;
+    const cleanup = () => {
+      if (sig && typeof sig.removeEventListener === 'function') {
+        sig.removeEventListener('abort', onAbort);
+      }
+    };
+    const onAbort = () => {
+      cleanup();
+      const abortErr = new Error('The operation was aborted');
+      abortErr.name = 'AbortError';
+      reject(abortErr);
+    };
+    if (sig && sig.aborted) {
+      onAbort();
+      return;
+    }
+    if (sig && typeof sig.addEventListener === 'function') {
+      sig.addEventListener('abort', onAbort);
+    }
+    assignSettler(
+      (payload) => {
+        cleanup();
+        resolve(jsonResponse(payload));
+      },
+      (err) => {
+        cleanup();
+        reject(err);
+      }
+    );
+  });
+}
+
 test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
   const originalFetch = global.fetch;
   let mockFetchHandler = null;
@@ -585,9 +711,11 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
   // ---------------------------------------------------------------------------
   await suite.test('2. CopilotMessageItem reveals long Markdown progressively, emits onStreamComplete, avoids duplicate text, and cleans up timers on unmount', async () => {
     const dom = installDomStub();
+    const intervals = installControlledStreamingTimers();
     const root = ReactDOMClient.createRoot(dom.rootNode);
     const harness = loadCopilotUxHarness();
     const { CopilotMessageItem } = harness;
+    let unmounted = false;
 
     const longMarkdown = [
       '## Focus Recommendations',
@@ -633,9 +761,9 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
         'Tail of long reply must not appear immediately before progressive ticks'
       );
 
-      // Allow streaming interval ticks to finish
+      // Allow deterministic interval ticks to finish progressive reveal
       await React.act(async () => {
-        await new Promise((r) => setTimeout(r, (PROGRESSIVE_REVEAL_INTERVAL_MS * 18)));
+        await intervals.advanceSteps(20);
       });
 
       assert.deepStrictEqual(completedIds, ['msg-stream-1']);
@@ -688,10 +816,20 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
       });
       await React.act(async () => {
         root.unmount();
+        unmounted = true;
       });
-      await new Promise((r) => setTimeout(r, PROGRESSIVE_REVEAL_INTERVAL_MS * 4));
+      assert.strictEqual(intervals.activeCount(), 0, 'Unmount must clear progressive reveal timers');
+      await React.act(async () => {
+        await intervals.advanceSteps(4);
+      });
       assert.deepStrictEqual(completedIds, [], 'Unmounted stream must not fire completion callback');
     } finally {
+      if (!unmounted) {
+        await React.act(async () => {
+          root.unmount();
+        });
+      }
+      intervals.restore();
       dom.restore();
     }
   });
@@ -803,6 +941,7 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
     const root = ReactDOMClient.createRoot(dom.rootNode);
     const harness = loadCopilotUxHarness();
     const { CopilotActivityIndicator } = harness;
+    let unmounted = false;
 
     try {
       await React.act(async () => {
@@ -838,8 +977,14 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
 
       await React.act(async () => {
         root.unmount();
+        unmounted = true;
       });
     } finally {
+      if (!unmounted) {
+        await React.act(async () => {
+          root.unmount();
+        });
+      }
       dom.restore();
     }
   });
@@ -853,7 +998,7 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
     await saveTokens('tok-ux-scroll', 'ref-ux-scroll');
 
     let resolveAi = null;
-    mockFetchHandler = async (url) => {
+    mockFetchHandler = async (url, options = {}) => {
       if (url.endsWith(API_ENDPOINTS.AUTH_ME)) {
         return jsonResponse({
           id: 101,
@@ -863,8 +1008,8 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
         });
       }
       if (url.endsWith(API_ENDPOINTS.AI_CHAT)) {
-        return new Promise((resolve) => {
-          resolveAi = (reply) => resolve(jsonResponse(makeAiPayload(reply)));
+        return createAbortAwareDeferredResponse(options, (res) => {
+          resolveAi = (reply) => res(makeAiPayload(reply));
         });
       }
       if (
@@ -903,6 +1048,7 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
 
     const harness = loadCopilotUxHarness();
     const root = ReactDOMClient.createRoot(dom.rootNode);
+    let unmounted = false;
     let latestCtx = null;
     function ScreenHarness() {
       latestCtx = useLifeOS();
@@ -985,8 +1131,14 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
 
       await React.act(async () => {
         root.unmount();
+        unmounted = true;
       });
     } finally {
+      if (!unmounted) {
+        await React.act(async () => {
+          root.unmount();
+        });
+      }
       raf.restore();
       dom.restore();
     }
@@ -998,11 +1150,12 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
   await suite.test('5. Task proposal coordinates activity states cleanly and clears stream on logout & account switch', async () => {
     const dom = installDomStub();
     const raf = installRafStub();
+    const intervals = installControlledStreamingTimers();
     await saveTokens('tok-ux-life', 'ref-ux-life');
 
     let userId = 101;
     let resolveChat = null;
-    mockFetchHandler = async (url) => {
+    mockFetchHandler = async (url, options = {}) => {
       if (url.endsWith(API_ENDPOINTS.AUTH_ME)) {
         return jsonResponse({
           id: userId,
@@ -1015,8 +1168,8 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
         return jsonResponse({ status: 'ok' });
       }
       if (url.endsWith(API_ENDPOINTS.AI_CHAT)) {
-        return new Promise((resolve) => {
-          resolveChat = (payload) => resolve(jsonResponse(payload));
+        return createAbortAwareDeferredResponse(options, (res) => {
+          resolveChat = res;
         });
       }
       if (url.endsWith('/api/v1/ai/actions/act-ux-1/confirm')) {
@@ -1086,6 +1239,7 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
 
     const harness = loadCopilotUxHarness();
     const root = ReactDOMClient.createRoot(dom.rootNode);
+    let unmounted = false;
     let latestCtx = null;
     function ScreenHarness() {
       latestCtx = useLifeOS();
@@ -1121,7 +1275,7 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
       );
 
       await React.act(async () => {
-        await new Promise((r) => setTimeout(r, PROGRESSIVE_REVEAL_INTERVAL_MS * 6));
+        await intervals.advanceSteps(6);
       });
       assert.strictEqual(
         collectDomText(findNodeByTestId(dom.rootNode, 'copilot-activity-label')),
@@ -1167,8 +1321,16 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
 
       await React.act(async () => {
         root.unmount();
+        unmounted = true;
       });
+      assert.strictEqual(intervals.activeCount(), 0);
     } finally {
+      if (!unmounted) {
+        await React.act(async () => {
+          root.unmount();
+        });
+      }
+      intervals.restore();
       raf.restore();
       dom.restore();
     }
@@ -1184,7 +1346,7 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
 
     let currentUserId = 101;
     let resolveChat = null;
-    mockFetchHandler = async (url) => {
+    mockFetchHandler = async (url, options = {}) => {
       if (url.endsWith(API_ENDPOINTS.AUTH_LOGIN)) {
         return jsonResponse({
           access_token: `tok-user-${currentUserId}`,
@@ -1210,8 +1372,8 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
         return jsonResponse({ status: 'ok' });
       }
       if (url.endsWith(API_ENDPOINTS.AI_CHAT)) {
-        return new Promise((resolve) => {
-          resolveChat = (payload) => resolve(jsonResponse(payload));
+        return createAbortAwareDeferredResponse(options, (res) => {
+          resolveChat = res;
         });
       }
       if (
@@ -1250,6 +1412,7 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
 
     const harness = loadCopilotUxHarness();
     const root = ReactDOMClient.createRoot(dom.rootNode);
+    let unmounted = false;
     let latestCtx = null;
     let showCopilot = true;
     function LifecycleHarness() {
@@ -1347,8 +1510,14 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
 
       await React.act(async () => {
         root.unmount();
+        unmounted = true;
       });
     } finally {
+      if (!unmounted) {
+        await React.act(async () => {
+          root.unmount();
+        });
+      }
       raf.restore();
       dom.restore();
     }

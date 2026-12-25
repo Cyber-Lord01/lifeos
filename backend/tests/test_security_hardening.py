@@ -60,8 +60,15 @@ class TestSecurityHardening(unittest.TestCase):
         app.dependency_overrides.clear()
         # Reset environment back to development defaults
         os.environ["ENVIRONMENT"] = "development"
-        if "SECRET_KEY" in os.environ:
-            del os.environ["SECRET_KEY"]
+        for env_key in (
+            "SECRET_KEY",
+            "DATABASE_URL",
+            "CORS_ALLOWED_ORIGINS",
+            "TRUSTED_HOSTS",
+            "RATE_LIMIT_ENABLED",
+            "RATE_LIMIT_STORAGE_URL",
+        ):
+            os.environ.pop(env_key, None)
         settings.reload_config()
 
     def test_refresh_token_hashes_stored_instead_of_raw_tokens(self):
@@ -461,10 +468,14 @@ class TestSecurityHardening(unittest.TestCase):
 
     def test_valid_production_secret_key_allows_startup(self):
         """
-        Verify that a cryptographically sufficient SECRET_KEY in production mode allows startup.
+        Verify that valid production configuration (including strong SECRET_KEY) allows startup.
         """
         os.environ["ENVIRONMENT"] = "production"
         os.environ["SECRET_KEY"] = "a-very-strong-production-secret-key-at-least-32-chars-long-2026!"
+        os.environ["DATABASE_URL"] = "postgresql+psycopg://user:pass@localhost:5432/lifeos_prod"
+        os.environ["CORS_ALLOWED_ORIGINS"] = "https://app.lifeos.example"
+        os.environ["TRUSTED_HOSTS"] = "api.lifeos.example"
+        os.environ["RATE_LIMIT_STORAGE_URL"] = "database"
 
         # Must succeed without error
         settings.validate_production_config()
@@ -473,7 +484,7 @@ class TestSecurityHardening(unittest.TestCase):
             "a-very-strong-production-secret-key-at-least-32-chars-long-2026!",
         )
 
-        with TestClient(app) as client:
+        with TestClient(app, base_url="https://api.lifeos.example") as client:
             res = client.get("/health")
             self.assertEqual(res.status_code, 200)
             self.assertEqual(res.json()["status"], "online")

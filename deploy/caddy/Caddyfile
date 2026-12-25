@@ -1,0 +1,23 @@
+# LifeOS Staging Caddy Reverse Proxy Configuration (Stage 5.3D-2)
+#
+# DNS & TLS Requirements:
+# - Configure A/AAAA DNS records for {$STAGING_DOMAIN} pointing to the staging host's public IP,
+#   with inbound TCP ports 80 (ACME HTTP-01 challenge + HTTP->HTTPS redirect) and 443 open.
+# - Caddy provisions and renews TLS certificates automatically via ACME for public DNS hostnames
+#   (and issues an internal local CA cert when testing with STAGING_DOMAIN=localhost).
+# - Caddy's static IP on the compose ingress network is 172.28.10.10; backend MUST configure
+#   TRUSTED_PROXY_IPS=172.28.10.10/32 so _is_https_request() and resolve_client_ip() trust it.
+{
+	{$CADDY_GLOBAL_OPTIONS:}
+}
+
+{$STAGING_DOMAIN:localhost} {
+	encode zstd gzip
+
+	reverse_proxy backend:8000 {
+		# Explicitly overwrite X-Forwarded-Proto with Caddy's authoritative scheme
+		# (avoid `-X-Forwarded-Proto` here because Caddy runs `delete` after `set`).
+		header_up X-Forwarded-Proto {scheme}
+		header_up Host {host}
+	}
+}

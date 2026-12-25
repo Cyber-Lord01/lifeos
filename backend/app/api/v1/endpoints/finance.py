@@ -34,6 +34,7 @@ from app.schemas.finance import (
     TransactionResponse,
     TransactionUpdate,
 )
+from app.services.exceptions import DomainValidationError
 from app.services.finance_service import (
     bill_to_response,
     budget_to_response,
@@ -42,6 +43,7 @@ from app.services.finance_service import (
     subscription_to_response,
     transaction_to_response,
 )
+from app.services.query_utils import build_ilike_search_filter, escape_like_pattern
 
 router = APIRouter()
 
@@ -110,7 +112,12 @@ def _upsert_by_client_id(
     commit: bool = True,
 ) -> Any:
     """Create or idempotently update an owned finance entity keyed by (user_id, client_id)."""
-    resolved_client_id = schema_in.client_id or f"{default_prefix}-{uuid.uuid4().hex}"
+    raw_cid = (
+        schema_in.client_id.strip()
+        if isinstance(schema_in.client_id, str) and schema_in.client_id.strip()
+        else None
+    )
+    resolved_client_id = raw_cid or f"{default_prefix}-{uuid.uuid4().hex}"
     existing = (
         db.query(model_cls)
         .filter(model_cls.user_id == user_id, model_cls.client_id == resolved_client_id)
@@ -122,20 +129,25 @@ def _upsert_by_client_id(
         if commit:
             db.commit()
             db.refresh(existing)
+        else:
+            db.flush()
         return existing
 
     raw_data = schema_in.model_dump(exclude={"client_id"})
     kwargs = _model_kwargs_from_create(raw_data)
     new_obj = model_cls(user_id=user_id, client_id=resolved_client_id, **kwargs)
-    db.add(new_obj)
     try:
         if commit:
+            db.add(new_obj)
             db.commit()
             db.refresh(new_obj)
         else:
-            db.flush()
+            with db.begin_nested():
+                db.add(new_obj)
+                db.flush()
     except IntegrityError:
-        db.rollback()
+        if commit:
+            db.rollback()
         existing = (
             db.query(model_cls)
             .filter(model_cls.user_id == user_id, model_cls.client_id == resolved_client_id)
@@ -148,6 +160,8 @@ def _upsert_by_client_id(
         if commit:
             db.commit()
             db.refresh(existing)
+        else:
+            db.flush()
         return existing
     return new_obj
 
@@ -180,14 +194,22 @@ def list_transactions(
     if linked_bill_id:
         query = query.filter(FinanceTransaction.linked_bill_id == linked_bill_id)
     if search:
-        term = f"%{search.strip()}%"
-        query = query.filter(
-            or_(
-                FinanceTransaction.title.ilike(term),
-                FinanceTransaction.merchant.ilike(term),
-                FinanceTransaction.category.ilike(term),
+        try:
+            pattern = escape_like_pattern(search)
+        except DomainValidationError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=str(exc),
+            ) from exc
+        if pattern:
+            query = query.filter(
+                build_ilike_search_filter(
+                    pattern,
+                    FinanceTransaction.title,
+                    FinanceTransaction.merchant,
+                    FinanceTransaction.category,
+                )
             )
-        )
     rows = query.order_by(FinanceTransaction.created_at.desc(), FinanceTransaction.id.desc()).all()
     return [transaction_to_response(tx) for tx in rows]
 
@@ -332,14 +354,32 @@ def pay_bill_by_client_id(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Idempotently pay a bill and create its linked debit transaction."""
-    bill = _get_owned_or_404(db, FinanceBill, current_user.id, "Bill", client_id=client_id)
+    """Idempotently pay a bill and create its linked debit transaction safely under concurrency."""
+    bill_query = db.query(FinanceBill).filter(
+        FinanceBill.user_id == current_user.id,
+        FinanceBill.client_id == client_id,
+    )
+    raw_bind = db.get_bind()
+    dialect_name = raw_bind.dialect.name if raw_bind is not None else "sqlite"
+    if dialect_name != "sqlite":
+        bill_query = bill_query.with_for_update()
+
+    bill = bill_query.first()
+    if not bill:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Bill with client_id '{client_id}' not found",
+        )
+
     linked_tx_client_id = f"tx-bill-{bill.client_id}"
     existing_tx = (
         db.query(FinanceTransaction)
         .filter(
             FinanceTransaction.user_id == current_user.id,
-            FinanceTransaction.linked_bill_id == bill.client_id,
+            or_(
+                FinanceTransaction.linked_bill_id == bill.client_id,
+                FinanceTransaction.client_id == linked_tx_client_id,
+            ),
         )
         .first()
     )
@@ -352,9 +392,48 @@ def pay_bill_by_client_id(
         )
 
     now = datetime.now()
-    bill.is_paid = True
-    bill.paid_at = bill.paid_at or now
-    bill.updated_at = now
+    if not bill.is_paid:
+        paid_at_value = bill.paid_at or now
+        claimed = (
+            db.query(FinanceBill)
+            .filter(
+                FinanceBill.id == bill.id,
+                FinanceBill.user_id == current_user.id,
+                FinanceBill.is_paid.is_(False),
+            )
+            .update(
+                {
+                    FinanceBill.is_paid: True,
+                    FinanceBill.paid_at: paid_at_value,
+                    FinanceBill.updated_at: now,
+                },
+                synchronize_session=False,
+            )
+        )
+        if claimed != 1:
+            db.rollback()
+            raced_bill = _get_owned_or_404(
+                db, FinanceBill, current_user.id, "Bill", client_id=client_id
+            )
+            raced_tx = (
+                db.query(FinanceTransaction)
+                .filter(
+                    FinanceTransaction.user_id == current_user.id,
+                    or_(
+                        FinanceTransaction.linked_bill_id == raced_bill.client_id,
+                        FinanceTransaction.client_id == linked_tx_client_id,
+                    ),
+                )
+                .first()
+            )
+            if raced_bill.is_paid and raced_tx is not None:
+                return BillPayResponse(
+                    bill=bill_to_response(raced_bill),
+                    transaction=transaction_to_response(raced_tx),
+                    already_paid=True,
+                )
+            bill = raced_bill
+            existing_tx = raced_tx
 
     if existing_tx is None:
         tx_category = (
@@ -387,9 +466,45 @@ def pay_bill_by_client_id(
         )
         db.add(existing_tx)
 
-    db.commit()
-    db.refresh(bill)
-    db.refresh(existing_tx)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raced_bill = _get_owned_or_404(
+            db, FinanceBill, current_user.id, "Bill", client_id=client_id
+        )
+        raced_tx = (
+            db.query(FinanceTransaction)
+            .filter(
+                FinanceTransaction.user_id == current_user.id,
+                or_(
+                    FinanceTransaction.linked_bill_id == raced_bill.client_id,
+                    FinanceTransaction.client_id == linked_tx_client_id,
+                ),
+            )
+            .first()
+        )
+        if raced_bill.is_paid and raced_tx is not None:
+            return BillPayResponse(
+                bill=bill_to_response(raced_bill),
+                transaction=transaction_to_response(raced_tx),
+                already_paid=True,
+            )
+        raise
+
+    db.expire_all()
+    bill = _get_owned_or_404(db, FinanceBill, current_user.id, "Bill", client_id=client_id)
+    existing_tx = (
+        db.query(FinanceTransaction)
+        .filter(
+            FinanceTransaction.user_id == current_user.id,
+            or_(
+                FinanceTransaction.linked_bill_id == bill.client_id,
+                FinanceTransaction.client_id == linked_tx_client_id,
+            ),
+        )
+        .one()
+    )
     return BillPayResponse(
         bill=bill_to_response(bill),
         transaction=transaction_to_response(existing_tx),
@@ -808,69 +923,77 @@ def sync_finance(
     deleted_sub_ids = [cid.strip() for cid in sync_in.deleted_subscription_client_ids if cid and cid.strip()]
     deleted_budget_ids = [cid.strip() for cid in sync_in.deleted_budget_client_ids if cid and cid.strip()]
 
-    if deleted_tx_ids:
-        (
-            db.query(FinanceTransaction)
-            .filter(
-                FinanceTransaction.user_id == current_user.id,
-                FinanceTransaction.client_id.in_(deleted_tx_ids),
-            )
-            .delete(synchronize_session=False)
-        )
-    if deleted_bill_ids:
-        (
-            db.query(FinanceBill)
-            .filter(
-                FinanceBill.user_id == current_user.id,
-                FinanceBill.client_id.in_(deleted_bill_ids),
-            )
-            .delete(synchronize_session=False)
-        )
-    if deleted_sub_ids:
-        (
-            db.query(FinanceSubscription)
-            .filter(
-                FinanceSubscription.user_id == current_user.id,
-                FinanceSubscription.client_id.in_(deleted_sub_ids),
-            )
-            .delete(synchronize_session=False)
-        )
-    if deleted_budget_ids:
-        (
-            db.query(FinanceBudget)
-            .filter(
-                FinanceBudget.user_id == current_user.id,
-                FinanceBudget.client_id.in_(deleted_budget_ids),
-            )
-            .delete(synchronize_session=False)
-        )
-
     deleted_tx_set = set(deleted_tx_ids)
     deleted_bill_set = set(deleted_bill_ids)
     deleted_sub_set = set(deleted_sub_ids)
     deleted_budget_set = set(deleted_budget_ids)
 
-    for bill_in in sync_in.bills:
-        if bill_in.client_id and bill_in.client_id in deleted_bill_set:
-            continue
-        _upsert_by_client_id(db, FinanceBill, current_user.id, bill_in, commit=False)
+    try:
+        if deleted_tx_ids:
+            (
+                db.query(FinanceTransaction)
+                .filter(
+                    FinanceTransaction.user_id == current_user.id,
+                    FinanceTransaction.client_id.in_(deleted_tx_ids),
+                )
+                .delete(synchronize_session=False)
+            )
+        if deleted_bill_ids:
+            (
+                db.query(FinanceBill)
+                .filter(
+                    FinanceBill.user_id == current_user.id,
+                    FinanceBill.client_id.in_(deleted_bill_ids),
+                )
+                .delete(synchronize_session=False)
+            )
+        if deleted_sub_ids:
+            (
+                db.query(FinanceSubscription)
+                .filter(
+                    FinanceSubscription.user_id == current_user.id,
+                    FinanceSubscription.client_id.in_(deleted_sub_ids),
+                )
+                .delete(synchronize_session=False)
+            )
+        if deleted_budget_ids:
+            (
+                db.query(FinanceBudget)
+                .filter(
+                    FinanceBudget.user_id == current_user.id,
+                    FinanceBudget.client_id.in_(deleted_budget_ids),
+                )
+                .delete(synchronize_session=False)
+            )
 
-    for tx_in in sync_in.transactions:
-        if tx_in.client_id and tx_in.client_id in deleted_tx_set:
-            continue
-        _upsert_by_client_id(db, FinanceTransaction, current_user.id, tx_in, commit=False)
+        for bill_in in sync_in.bills:
+            cid = bill_in.client_id.strip() if isinstance(bill_in.client_id, str) else ""
+            if cid and cid in deleted_bill_set:
+                continue
+            _upsert_by_client_id(db, FinanceBill, current_user.id, bill_in, commit=False)
 
-    for sub_in in sync_in.subscriptions:
-        if sub_in.client_id and sub_in.client_id in deleted_sub_set:
-            continue
-        _upsert_by_client_id(db, FinanceSubscription, current_user.id, sub_in, commit=False)
+        for tx_in in sync_in.transactions:
+            cid = tx_in.client_id.strip() if isinstance(tx_in.client_id, str) else ""
+            if cid and cid in deleted_tx_set:
+                continue
+            _upsert_by_client_id(db, FinanceTransaction, current_user.id, tx_in, commit=False)
 
-    for budget_in in sync_in.budgets:
-        if budget_in.client_id and budget_in.client_id in deleted_budget_set:
-            continue
-        _upsert_by_client_id(db, FinanceBudget, current_user.id, budget_in, commit=False)
+        for sub_in in sync_in.subscriptions:
+            cid = sub_in.client_id.strip() if isinstance(sub_in.client_id, str) else ""
+            if cid and cid in deleted_sub_set:
+                continue
+            _upsert_by_client_id(db, FinanceSubscription, current_user.id, sub_in, commit=False)
 
-    db.commit()
+        for budget_in in sync_in.budgets:
+            cid = budget_in.client_id.strip() if isinstance(budget_in.client_id, str) else ""
+            if cid and cid in deleted_budget_set:
+                continue
+            _upsert_by_client_id(db, FinanceBudget, current_user.id, budget_in, commit=False)
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
     server_transactions = (
         db.query(FinanceTransaction)

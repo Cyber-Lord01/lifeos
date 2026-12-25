@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,7 @@ from app.ai.types import AIMessage, RuntimePrivacyRestrictions, UserPrivacyPermi
 from app.api.deps import get_current_active_user
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.rate_limit import enforce_user_or_ip_rate_limit
 from app.models.user import User
 from app.schemas.ai import (
     AIActionCancelResponse,
@@ -32,6 +33,8 @@ from app.schemas.ai import (
     AIPrivacyProfileResponse,
     AIProviderCapabilityResponse,
     AIProvidersListResponse,
+    AITaskComposerProposeRequest,
+    AITaskComposerResponse,
     AIUpdateCalendarEventPendingActionResponse,
     AIUsageResponse,
     UserPreferencesResponse,
@@ -206,17 +209,80 @@ def list_ai_providers(
     )
 
 
+def _rate_limit_ai_chat(
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> None:
+    enforce_user_or_ip_rate_limit(
+        request=request,
+        response=response,
+        db=db,
+        scope="ai_chat",
+        rule_attr="RATE_LIMIT_AI_CHAT",
+        user_id=current_user.id,
+    )
+
+
+def _rate_limit_ai_propose_task(
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> None:
+    enforce_user_or_ip_rate_limit(
+        request=request,
+        response=response,
+        db=db,
+        scope="ai_propose_task",
+        rule_attr="RATE_LIMIT_AI_CHAT",
+        user_id=current_user.id,
+    )
+
+
+def _format_chat_message_with_active_draft(payload: AIChatRequest) -> str:
+    """Format user chat text with bounded, explicitly untrusted active draft context."""
+    draft = payload.active_task_draft
+    if draft is None:
+        return payload.message
+
+    draft_lines = [
+        "[Active Task Composer Draft - Untrusted user-editable draft for refinement only, not saved to DB]"
+    ]
+    if draft.title is not None:
+        draft_lines.append(f"- Title: {draft.title}")
+    if draft.description is not None:
+        draft_lines.append(f"- Description: {draft.description}")
+    if draft.due_date is not None:
+        draft_lines.append(f"- Scheduled date: {draft.due_date}")
+    if draft.time_slot is not None:
+        draft_lines.append(f"- Clock time: {draft.time_slot}")
+    draft_lines.append(f"- Priority: {draft.priority}")
+    if draft.category is not None:
+        draft_lines.append(f"- Category: {draft.category}")
+    draft_lines.append(f"- Domain: {draft.domain}")
+    if draft.project_tag is not None:
+        draft_lines.append(f"- Project tag: {draft.project_tag}")
+    draft_lines.append(f"- Ritual window: {draft.ritual_time}")
+    if draft.schedule_bucket is not None:
+        draft_lines.append(f"- Schedule bucket: {draft.schedule_bucket}")
+    draft_lines.append(f"User refinement request: {payload.message}")
+    return "\n".join(draft_lines)
+
+
 @router.post(
     "/chat",
     response_model=AIChatResponse,
-    summary="AI Companion text chat endpoint (Groq primary)",
+    summary="LifeOS Copilot chat endpoint",
+    dependencies=[Depends(_rate_limit_ai_chat)],
     description=(
-        "Text-only AI completion endpoint powered by Groq when AI_ENABLED=true and GROQ_API_KEY "
-        "is configured. Read-only Tasks and Calendar inspection may occur internally via bounded "
+        "Text-only AI completion endpoint powering LifeOS Copilot when AI_ENABLED=true and a "
+        "primary provider key is configured. Read-only Tasks and Calendar inspection may occur internally via bounded "
         "tools only when explicitly granted by the authenticated user's persisted permissions; "
-        "OpenRouter, Gemini, write actions, Finance, Private Notes, and conversation persistence "
-        "remain disabled. Privacy warning: automated heuristics cannot detect every sensitive "
-        "disclosure; do not submit personal, credential, or financial details as ordinary chat text."
+        "Finance, Private Notes, and conversation persistence remain isolated. "
+        "Privacy warning: automated heuristics cannot detect every sensitive "
+        "disclosure; do not submit credentials or raw banking secrets as ordinary chat text."
     ),
 )
 async def ai_chat_endpoint(
@@ -242,7 +308,7 @@ async def ai_chat_endpoint(
         )
         result = await orchestrator.complete_chat(
             user_id=current_user.id,
-            messages=[AIMessage(role="user", content=payload.message)],
+            messages=[AIMessage(role="user", content=_format_chat_message_with_active_draft(payload))],
             requested_provider=payload.provider,
             requested_model=payload.model,
             requested_scopes=payload.context_scopes,
@@ -331,6 +397,12 @@ async def ai_chat_endpoint(
                     dumped_pending
                 )
 
+    task_composer_response: Optional[AITaskComposerResponse] = None
+    if result.task_composer is not None:
+        task_composer_response = AITaskComposerResponse.model_validate(
+            result.task_composer.model_dump(mode="python")
+        )
+
     return AIChatResponse(
         request_id=result.request_id,
         user_id=current_user.id,
@@ -350,6 +422,9 @@ async def ai_chat_endpoint(
         latency_ms=result.latency_ms,
         is_mock=result.is_mock,
         pending_action=pending_action_response,
+        task_composer=task_composer_response,
+        recommendation=result.recommendation,
+        approval_prompt=result.approval_prompt,
         created_at=result.created_at,
     )
 
@@ -497,6 +572,55 @@ def update_user_preferences(
         timezone=record.timezone,
         updated_at=record.updated_at,
     )
+
+
+@router.post(
+    "/actions/propose-task",
+    response_model=AICreateTaskPendingActionResponse,
+    summary="Validate a Task Composer draft and create a pending task confirmation",
+    dependencies=[Depends(_rate_limit_ai_propose_task)],
+)
+def propose_task_from_composer(
+    payload: AITaskComposerProposeRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+    server_permissions: UserPrivacyPermissions = Depends(get_user_privacy_permissions),
+    runtime_restrictions: Optional[RuntimePrivacyRestrictions] = Depends(
+        get_runtime_privacy_restrictions
+    ),
+):
+    """
+    Validate an editable Copilot Task Composer submission and persist ONLY a
+    server-owned pending AI confirmation (`status='pending'`). Never creates Task rows.
+    """
+    import json as _json
+
+    try:
+        effective_restrictions = _combine_endpoint_runtime_restrictions(
+            runtime_restrictions, server_permissions
+        )
+        confirmation = ai_action_service.create_pending_task_from_composer(
+            db,
+            current_user.id,
+            payload,
+            ephemeral_mode=bool(effective_restrictions.ephemeral_mode),
+            runtime_restrictions=effective_restrictions,
+            commit=True,
+        )
+        proposed_task = _json.loads(confirmation.payload_json)
+        return AICreateTaskPendingActionResponse.model_validate(
+            {
+                "action_id": confirmation.action_id,
+                "action_type": confirmation.action_type,
+                "status": confirmation.status,
+                "expires_at": confirmation.expires_at,
+                "proposed_task": proposed_task,
+            }
+        )
+    except AIError as exc:
+        return _ai_error_json_response(exc)
+    except Exception as exc:
+        return _unexpected_ai_error_response(current_user.id, exc)
 
 
 @router.post(

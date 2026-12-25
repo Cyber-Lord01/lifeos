@@ -18,6 +18,7 @@ _PROVENANCE_FORMAT_VERSION: Final[str] = "lifeos-tool-prov-v1"
 TRUSTED_DOMAIN_TOOL_SOURCES: Final[Dict[str, ContextSource]] = {
     "list_tasks": ContextSource.TASKS,
     "get_task": ContextSource.TASKS,
+    "prepare_task_composer": ContextSource.TASKS_WRITE,
     "propose_create_task": ContextSource.TASKS_WRITE,
     "propose_complete_task": ContextSource.TASKS_WRITE,
     "list_calendar_events": ContextSource.CALENDAR,
@@ -26,6 +27,16 @@ TRUSTED_DOMAIN_TOOL_SOURCES: Final[Dict[str, ContextSource]] = {
     "propose_update_calendar_event": ContextSource.CALENDAR_WRITE,
     "propose_delete_calendar_event": ContextSource.CALENDAR_WRITE,
 }
+
+# Authoritative mapping for non-mutating UI presentation tools rendered in Copilot.
+TRUSTED_UI_CARD_TOOL_SOURCES: Final[Dict[str, ContextSource]] = {
+    "present_recommendation": ContextSource.GENERAL,
+    "present_approval_prompt": ContextSource.GENERAL,
+}
+
+
+def _resolve_trusted_tool_source(tool_name: str) -> Optional[ContextSource]:
+    return TRUSTED_DOMAIN_TOOL_SOURCES.get(tool_name) or TRUSTED_UI_CARD_TOOL_SOURCES.get(tool_name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +90,7 @@ def mint_trusted_tool_result(
     if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id <= 0:
         raise ValueError("user_id must be a positive integer.")
 
-    expected_source = TRUSTED_DOMAIN_TOOL_SOURCES.get(tool_name)
+    expected_source = _resolve_trusted_tool_source(tool_name)
     if expected_source is None:
         raise PrivacyPolicyBlockedError(
             f"Tool '{tool_name}' is not registered for trusted backend provenance."
@@ -188,7 +199,7 @@ def verify_tool_message_provenance(
                 "Internal tool provenance does not match preceding assistant tool call."
             )
 
-    expected_source = TRUSTED_DOMAIN_TOOL_SOURCES.get(prov.tool_name)
+    expected_source = _resolve_trusted_tool_source(prov.tool_name)
     if expected_source is None or prov.source != expected_source:
         raise PrivacyPolicyBlockedError(
             "Internal tool provenance references an unregistered or mismatched backend domain source."

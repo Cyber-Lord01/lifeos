@@ -1,37 +1,38 @@
-import React, { useState, useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  StyleSheet,
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
-  Alert,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path, Circle } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import {
-  Mail,
-  Lock,
-  Eye,
-  EyeOff,
   AlertCircle,
   ArrowRight,
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
   ShieldCheck,
-  CheckCircle2,
 } from 'lucide-react-native';
-import { Fonts } from '../../constants/theme';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { useTheme } from '../../context/ThemeContext';
 import { ApiError } from '../../services/apiClient';
+import { applyWebThemeAttribute } from '../../utils/webInputStyles';
 
 export default function LoginScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { login, isLoading: isGlobalLoading } = useLifeOS();
+  const { mode, colors, fonts, radii, space, layout, shadows, isDesktop } = useTheme();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -41,6 +42,14 @@ export default function LoginScreen() {
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [focusedInput, setFocusedInput] = useState<'email' | 'password' | null>(null);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      applyWebThemeAttribute(mode);
+      return () => applyWebThemeAttribute(null);
+    }
+    return undefined;
+  }, [mode]);
 
   const validate = useCallback((): boolean => {
     let isValid = true;
@@ -113,83 +122,160 @@ export default function LoginScreen() {
   const isBusy = isSubmitting || isGlobalLoading;
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: colors.backgroundPrimary,
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+        },
+      ]}
+    >
       {/* Background Ambient Radial Glow Accents */}
-      <View style={styles.ambientGlowTop} pointerEvents="none" />
-      <View style={styles.ambientGlowBottom} pointerEvents="none" />
+      <View
+        style={[styles.ambientGlowTop, { backgroundColor: colors.cyanTint }]}
+        pointerEvents="none"
+      />
+      <View
+        style={[styles.ambientGlowBottom, { backgroundColor: colors.violetTint }]}
+        pointerEvents="none"
+      />
 
       <KeyboardAvoidingView
         style={styles.keyboardAvoid}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { maxWidth: isDesktop ? layout.desktop.maxFormWidth : 440 },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {/* Top Brand Identity & Ambient Glow */}
           <View style={styles.brandContainer}>
-            {/* Diffuse Core Glow with Node Symbol */}
             <View style={styles.nodeWrapper}>
-              <View style={styles.diffuseGlowOuter} />
-              <View style={styles.diffuseGlowInner} />
-              <View style={styles.nodeCircle}>
+              <View style={[styles.diffuseGlowOuter, { backgroundColor: colors.cyanTint }]} />
+              <View style={[styles.diffuseGlowInner, { backgroundColor: colors.violetTint }]} />
+              <View
+                style={[
+                  shadows.intelligenceGlow,
+                  styles.nodeCircle,
+                  {
+                    backgroundColor: colors.surfaceSecondary,
+                    borderColor: colors.borderActive,
+                  },
+                ]}
+              >
                 <Svg width={32} height={32} viewBox="0 0 32 32" fill="none">
                   <Path
                     d="M8 16C8 12.6863 10.6863 10 14 10C16.2091 10 18.1408 11.196 19.1623 12.9818C19.7891 14.078 20.8434 16 22 16C24.2091 16 26 17.7909 26 20C26 22.2091 24.2091 24 22 24C19.7909 24 17.8592 22.804 16.8377 21.0182C16.2109 19.922 15.1566 18 14 18C11.7909 18 10 16.2091 10 14"
-                    stroke="#3B82F6"
+                    stroke={colors.accentCyan}
                     strokeWidth={2.2}
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
-                  <Circle cx={14} cy={10} r={1.5} fill="#38BDF8" />
-                  <Circle cx={22} cy={24} r={1.5} fill="#38BDF8" />
-                  <Circle cx={16} cy={16} r={2} fill="#2563EB" />
+                  <Circle cx={14} cy={10} r={1.5} fill={colors.accentCyan} />
+                  <Circle cx={22} cy={24} r={1.5} fill={colors.accentCyan} />
+                  <Circle cx={16} cy={16} r={2} fill={colors.accentViolet} />
                 </Svg>
               </View>
             </View>
 
             {/* LifeOS Core Status Badge */}
-            <View style={styles.statusBadge}>
-              <View style={styles.statusBadgeDot} />
-              <Text style={styles.statusBadgeText}>LifeOS Core 4.2</Text>
+            <View
+              style={[
+                styles.statusBadge,
+                {
+                  borderRadius: radii.pill,
+                  backgroundColor: colors.cyanTint,
+                  borderColor: colors.borderActive,
+                },
+              ]}
+            >
+              <View style={[styles.statusBadgeDot, { backgroundColor: colors.accentCyan }]} />
+              <Text
+                style={[
+                  styles.statusBadgeText,
+                  { fontFamily: fonts.semiBold, color: colors.accentCyan },
+                ]}
+              >
+                LifeOS Core 4.2
+              </Text>
             </View>
 
             {/* Headline and Narrative */}
-            <Text style={styles.headline}>Welcome Back.</Text>
-            <Text style={styles.subhead}>
+            <Text style={[styles.headline, { fontFamily: fonts.bold, color: colors.textPrimary }]}>
+              Welcome Back.
+            </Text>
+            <Text style={[styles.subhead, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
               Your personal space is ready. Sign in and continue where you left off.
             </Text>
           </View>
 
           {/* Login Module Card */}
-          <View style={styles.loginCard}>
+          <View
+            testID="login-form-card"
+            style={[
+              shadows.elevated,
+              styles.loginCard,
+              {
+                backgroundColor: colors.surfacePrimary,
+                borderRadius: radii.dialog,
+                borderColor: colors.borderSubtle,
+                padding: isDesktop ? space.space6 + 4 : space.space5,
+              },
+            ]}
+          >
             {/* Form Fields */}
             <View style={styles.formGroup}>
               {/* Email Address Field */}
               <View style={styles.fieldWrapper}>
                 <View style={styles.fieldHeaderRow}>
-                  <Text style={styles.fieldLabel}>Email Address</Text>
-                  {emailError && <Text style={styles.inlineErrorText}>{emailError}</Text>}
+                  <Text style={[styles.fieldLabel, { fontFamily: fonts.medium, color: colors.textPrimary }]}>
+                    Email Address
+                  </Text>
+                  {emailError && (
+                    <Text style={[styles.inlineErrorText, { fontFamily: fonts.regular, color: colors.danger }]}>
+                      {emailError}
+                    </Text>
+                  )}
                 </View>
 
                 <View
                   testID="lifeos-input-group"
                   style={[
                     styles.inputContainer,
-                    focusedInput === 'email' && styles.inputContainerFocused,
-                    Boolean(emailError) && styles.inputContainerError,
+                    {
+                      borderRadius: radii.control,
+                      borderColor: colors.borderSubtle,
+                      backgroundColor: colors.surfaceSecondary,
+                    },
+                    focusedInput === 'email' && {
+                      borderColor: colors.accentCyan,
+                      shadowColor: colors.accentCyan,
+                      shadowOffset: { width: 0, height: 0 },
+                      shadowOpacity: 0.18,
+                      shadowRadius: 6,
+                      elevation: 1,
+                    },
+                    Boolean(emailError) && { borderColor: colors.danger },
                   ]}
                 >
                   <Mail
                     size={19}
-                    color={focusedInput === 'email' ? '#3B82F6' : '#64748B'}
+                    color={focusedInput === 'email' ? colors.accentCyan : colors.textMuted}
                     style={styles.leadingIcon}
                   />
                   <TextInput
-                    style={styles.textInput}
+                    style={[
+                      styles.textInput,
+                      { fontFamily: fonts.regular, color: colors.textPrimary },
+                    ]}
                     placeholder="Enter your email address"
-                    placeholderTextColor="#94A3B8"
+                    placeholderTextColor={colors.textMuted}
                     value={email}
                     onChangeText={(val) => {
                       setEmail(val);
@@ -210,27 +296,48 @@ export default function LoginScreen() {
               {/* Password Field */}
               <View style={styles.fieldWrapper}>
                 <View style={styles.fieldHeaderRow}>
-                  <Text style={styles.fieldLabel}>Password</Text>
-                  {passwordError && <Text style={styles.inlineErrorText}>{passwordError}</Text>}
+                  <Text style={[styles.fieldLabel, { fontFamily: fonts.medium, color: colors.textPrimary }]}>
+                    Password
+                  </Text>
+                  {passwordError && (
+                    <Text style={[styles.inlineErrorText, { fontFamily: fonts.regular, color: colors.danger }]}>
+                      {passwordError}
+                    </Text>
+                  )}
                 </View>
 
                 <View
                   testID="lifeos-input-group"
                   style={[
                     styles.inputContainer,
-                    focusedInput === 'password' && styles.inputContainerFocused,
-                    Boolean(passwordError) && styles.inputContainerError,
+                    {
+                      borderRadius: radii.control,
+                      borderColor: colors.borderSubtle,
+                      backgroundColor: colors.surfaceSecondary,
+                    },
+                    focusedInput === 'password' && {
+                      borderColor: colors.accentCyan,
+                      shadowColor: colors.accentCyan,
+                      shadowOffset: { width: 0, height: 0 },
+                      shadowOpacity: 0.18,
+                      shadowRadius: 6,
+                      elevation: 1,
+                    },
+                    Boolean(passwordError) && { borderColor: colors.danger },
                   ]}
                 >
                   <Lock
                     size={19}
-                    color={focusedInput === 'password' ? '#3B82F6' : '#64748B'}
+                    color={focusedInput === 'password' ? colors.accentCyan : colors.textMuted}
                     style={styles.leadingIcon}
                   />
                   <TextInput
-                    style={styles.textInput}
+                    style={[
+                      styles.textInput,
+                      { fontFamily: fonts.regular, color: colors.textPrimary },
+                    ]}
                     placeholder="Enter your password"
-                    placeholderTextColor="#94A3B8"
+                    placeholderTextColor={colors.textMuted}
                     value={password}
                     onChangeText={(val) => {
                       setPassword(val);
@@ -253,9 +360,9 @@ export default function LoginScreen() {
                     accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? (
-                      <EyeOff size={19} color="#64748B" />
+                      <EyeOff size={19} color={colors.textSecondary} />
                     ) : (
-                      <Eye size={19} color="#64748B" />
+                      <Eye size={19} color={colors.textSecondary} />
                     )}
                   </Pressable>
                 </View>
@@ -268,16 +375,39 @@ export default function LoginScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Forgot password"
                   >
-                    <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
+                    <Text
+                      style={[
+                        styles.forgotPasswordText,
+                        { fontFamily: fonts.medium, color: colors.accentCyan },
+                      ]}
+                    >
+                      Forgot Password?
+                    </Text>
                   </Pressable>
                 </View>
               </View>
 
               {/* Error Notice Banner */}
               {errorMessage && (
-                <View style={styles.errorNoticeBanner}>
-                  <AlertCircle size={16} color="#E11D48" />
-                  <Text style={styles.errorNoticeText}>{errorMessage}</Text>
+                <View
+                  style={[
+                    styles.errorNoticeBanner,
+                    {
+                      borderRadius: radii.control,
+                      backgroundColor: colors.dangerTint,
+                      borderColor: colors.danger,
+                    },
+                  ]}
+                >
+                  <AlertCircle size={16} color={colors.danger} />
+                  <Text
+                    style={[
+                      styles.errorNoticeText,
+                      { fontFamily: fonts.regular, color: colors.danger },
+                    ]}
+                  >
+                    {errorMessage}
+                  </Text>
                 </View>
               )}
 
@@ -286,36 +416,54 @@ export default function LoginScreen() {
                 onPress={handleSubmit}
                 disabled={isBusy}
                 style={({ pressed }) => [
+                  shadows.intelligenceGlow,
                   styles.submitButton,
+                  {
+                    borderRadius: radii.lg,
+                    backgroundColor: colors.accentCyan,
+                  },
                   isBusy && styles.submitButtonDisabled,
                   pressed && !isBusy && styles.buttonPressed,
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel="Sign in"
               >
-                {/* Specular Top Highlight */}
-                <View style={styles.specularHighlight} />
-
                 {isBusy ? (
                   <View style={styles.buttonContentRow}>
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                    <Text style={styles.submitButtonText}>Authenticating...</Text>
+                    <ActivityIndicator size="small" color={colors.onAccentCyan} />
+                    <Text
+                      style={[
+                        styles.submitButtonText,
+                        { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+                      ]}
+                    >
+                      Authenticating...
+                    </Text>
                   </View>
                 ) : (
                   <View style={styles.buttonContentRow}>
-                    <Text style={styles.submitButtonText}>Sign In</Text>
-                    <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.4} />
+                    <Text
+                      style={[
+                        styles.submitButtonText,
+                        { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+                      ]}
+                    >
+                      Sign In
+                    </Text>
+                    <ArrowRight size={18} color={colors.onAccentCyan} strokeWidth={2.4} />
                   </View>
                 )}
               </Pressable>
             </View>
           </View>
 
-          {/* Bottom Routing & Hardware Vault Trust Badge */}
+          {/* Bottom Routing & Security Trust Badge */}
           <View style={styles.bottomRoutingContainer}>
             {/* Create Account Link */}
             <View style={styles.createAccountRow}>
-              <Text style={styles.noAccountText}>Don&apos;t have an account?</Text>
+              <Text style={[styles.noAccountText, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
+                Don&apos;t have an account?
+              </Text>
               <Pressable
                 onPress={() => {
                   if (!isBusy) {
@@ -327,16 +475,31 @@ export default function LoginScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Create account"
               >
-                <Text style={styles.createAccountLink}>Create Account</Text>
+                <Text style={[styles.createAccountLink, { fontFamily: fonts.bold, color: colors.accentCyan }]}>
+                  Create Account
+                </Text>
               </Pressable>
             </View>
 
             {/* Security Trust Badge */}
-            <View style={styles.trustBadgePill}>
-              <ShieldCheck size={15} color="#3B82F6" strokeWidth={2.4} />
-              <Text style={styles.trustBadgeText}>Secure Token Storage</Text>
-              <View style={styles.trustDot} />
-              <Text style={styles.trustBadgeText}>Protected Vault</Text>
+            <View
+              style={[
+                styles.trustBadgePill,
+                {
+                  borderRadius: radii.pill,
+                  backgroundColor: colors.cyanTint,
+                  borderColor: colors.borderActive,
+                },
+              ]}
+            >
+              <ShieldCheck size={15} color={colors.accentCyan} strokeWidth={2.4} />
+              <Text style={[styles.trustBadgeText, { fontFamily: fonts.medium, color: colors.textSecondary }]}>
+                Secure Token Storage
+              </Text>
+              <View style={[styles.trustDot, { backgroundColor: colors.textMuted }]} />
+              <Text style={[styles.trustBadgeText, { fontFamily: fonts.medium, color: colors.textSecondary }]}>
+                Protected Vault
+              </Text>
             </View>
           </View>
         </ScrollView>
@@ -348,7 +511,6 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
     position: 'relative',
   },
   ambientGlowTop: {
@@ -358,7 +520,7 @@ const styles = StyleSheet.create({
     width: 280,
     height: 280,
     borderRadius: 140,
-    backgroundColor: 'rgba(59, 130, 246, 0.08)',
+    opacity: 0.7,
   },
   ambientGlowBottom: {
     position: 'absolute',
@@ -367,7 +529,7 @@ const styles = StyleSheet.create({
     width: 240,
     height: 240,
     borderRadius: 120,
-    backgroundColor: 'rgba(56, 189, 248, 0.06)',
+    opacity: 0.65,
   },
   keyboardAvoid: {
     flex: 1,
@@ -379,7 +541,6 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    maxWidth: 440,
     alignSelf: 'center',
     width: '100%',
   },
@@ -400,29 +561,20 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: 'rgba(59, 130, 246, 0.16)',
   },
   diffuseGlowInner: {
     position: 'absolute',
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: 'rgba(56, 189, 248, 0.22)',
   },
   nodeCircle: {
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#DBEAFE',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 10,
-    elevation: 3,
   },
   statusBadge: {
     flexDirection: 'row',
@@ -430,54 +582,35 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 4,
-    borderRadius: 9999,
-    backgroundColor: '#EFF6FF',
     borderWidth: 1,
-    borderColor: '#BFDBFE',
     marginBottom: 12,
   },
   statusBadgeDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#3B82F6',
   },
   statusBadgeText: {
-    fontFamily: Fonts.semiBold,
     fontSize: 11,
     letterSpacing: 0.8,
     textTransform: 'uppercase',
-    color: '#3B82F6',
   },
   headline: {
-    fontFamily: Fonts.bold,
     fontSize: 26,
     lineHeight: 33,
-    color: '#0F172A',
     letterSpacing: -0.4,
     marginBottom: 6,
     textAlign: 'center',
   },
   subhead: {
-    fontFamily: Fonts.regular,
     fontSize: 14,
     lineHeight: 21,
-    color: '#64748B',
     textAlign: 'center',
-    maxWidth: 290,
+    maxWidth: 300,
   },
   loginCard: {
     width: '100%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 20,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.04,
-    shadowRadius: 18,
-    elevation: 2,
   },
   formGroup: {
     gap: 16,
@@ -489,38 +622,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   fieldLabel: {
-    fontFamily: Fonts.medium,
     fontSize: 13,
-    color: '#0F172A',
   },
   inlineErrorText: {
-    fontFamily: Fonts.regular,
     fontSize: 12,
-    color: '#E11D48',
+    textAlign: 'right',
+    flexShrink: 1,
   },
   inputContainer: {
     height: 48,
-    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#8492A6',
-    backgroundColor: '#FFFFFF',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
-  },
-  inputContainerFocused: {
-    borderColor: '#3B82F6',
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  inputContainerError: {
-    borderColor: '#E11D48',
   },
   leadingIcon: {
     marginRight: 10,
@@ -530,9 +647,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
     height: '100%',
     paddingVertical: 0,
-    fontFamily: Fonts.regular,
     fontSize: 14,
-    color: '#0F172A',
   },
   eyeButton: {
     width: 44,
@@ -546,49 +661,27 @@ const styles = StyleSheet.create({
     paddingTop: 2,
   },
   forgotPasswordText: {
-    fontFamily: Fonts.medium,
     fontSize: 12,
-    color: '#3B82F6',
   },
   errorNoticeBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     padding: 12,
-    borderRadius: 10,
-    backgroundColor: '#FFF1F2',
     borderWidth: 1,
-    borderColor: '#FFE4E6',
   },
   errorNoticeText: {
     flex: 1,
-    fontFamily: Fonts.regular,
     fontSize: 12,
     lineHeight: 17,
-    color: '#9F1239',
   },
   submitButton: {
     position: 'relative',
     height: 48,
-    borderRadius: 24,
-    backgroundColor: '#3B82F6',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 3,
     overflow: 'hidden',
     marginTop: 4,
-  },
-  specularHighlight: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.35)',
   },
   submitButtonDisabled: {
     opacity: 0.7,
@@ -599,12 +692,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   submitButtonText: {
-    fontFamily: Fonts.semiBold,
     fontSize: 15,
-    color: '#FFFFFF',
   },
   buttonPressed: {
-    opacity: 0.85,
+    opacity: 0.88,
     transform: [{ scale: 0.99 }],
   },
   bottomRoutingContainer: {
@@ -618,14 +709,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   noAccountText: {
-    fontFamily: Fonts.regular,
     fontSize: 14,
-    color: '#64748B',
   },
   createAccountLink: {
-    fontFamily: Fonts.bold,
     fontSize: 14,
-    color: '#3B82F6',
   },
   trustBadgePill: {
     flexDirection: 'row',
@@ -633,20 +720,14 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 14,
     paddingVertical: 6,
-    borderRadius: 9999,
-    backgroundColor: '#EFF6FF',
     borderWidth: 1,
-    borderColor: 'rgba(191, 219, 254, 0.7)',
   },
   trustBadgeText: {
-    fontFamily: Fonts.medium,
     fontSize: 11,
-    color: '#475569',
   },
   trustDot: {
     width: 3,
     height: 3,
     borderRadius: 1.5,
-    backgroundColor: '#94A3B8',
   },
 });

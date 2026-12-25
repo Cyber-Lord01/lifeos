@@ -1,0 +1,838 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  ExternalLink,
+  FileText,
+  Search,
+  Sparkles,
+  Terminal,
+  X,
+} from 'lucide-react-native';
+import { BorderRadius, Colors, Fonts as FontFamily, Spacing } from '../../constants/theme';
+import {
+  AIActivityItem,
+  AIActivityStatus,
+  AIOperationLifecycleStatus,
+  AIOperationTrace,
+  isSafeHttpUrl,
+} from '../../utils/aiActivityTrace';
+
+export interface AIThinkingTraceProps {
+  trace: AIOperationTrace;
+  defaultExpanded?: boolean;
+  testID?: string;
+}
+
+type ManualExpandMode = 'none' | 'expanded' | 'collapsed';
+
+function isSettledAutoCollapseStatus(status: AIOperationLifecycleStatus): boolean {
+  return status === 'completed' || status === 'awaiting_confirmation';
+}
+
+function getHeaderAccentPalette(status: AIOperationLifecycleStatus): {
+  accent: string;
+  borderColor: string;
+  chipBg: string;
+  textColor: string;
+} {
+  switch (status) {
+    case 'awaiting_confirmation':
+      return {
+        accent: '#FBBF24',
+        borderColor: 'rgba(251, 191, 36, 0.34)',
+        chipBg: 'rgba(245, 158, 11, 0.14)',
+        textColor: '#FEF3C7',
+      };
+    case 'failed':
+      return {
+        accent: '#F87171',
+        borderColor: 'rgba(248, 113, 113, 0.36)',
+        chipBg: 'rgba(239, 68, 68, 0.14)',
+        textColor: '#FEE2E2',
+      };
+    case 'cancelled':
+      return {
+        accent: '#94A3B8',
+        borderColor: 'rgba(148, 163, 184, 0.3)',
+        chipBg: 'rgba(148, 163, 184, 0.14)',
+        textColor: '#E2E8F0',
+      };
+    case 'completed':
+      return {
+        accent: '#2DD4BF',
+        borderColor: 'rgba(45, 212, 191, 0.28)',
+        chipBg: 'rgba(20, 184, 166, 0.14)',
+        textColor: '#CCFBF1',
+      };
+    case 'active':
+    default:
+      return {
+        accent: Colors.cyanBlue,
+        borderColor: 'rgba(56, 189, 248, 0.32)',
+        chipBg: 'rgba(56, 189, 248, 0.14)',
+        textColor: '#ECFEFF',
+      };
+  }
+}
+
+function getStatusBadgeLabel(status: AIActivityStatus): string {
+  switch (status) {
+    case 'active':
+      return 'Active';
+    case 'completed':
+      return 'Completed';
+    case 'failed':
+      return 'Failed';
+    case 'cancelled':
+      return 'Cancelled';
+    case 'pending':
+    default:
+      return 'Pending';
+  }
+}
+
+function renderStatusMarker(status: AIActivityStatus): React.ReactNode {
+  switch (status) {
+    case 'active':
+      return (
+        <View style={[styles.stepDotWrap, styles.stepDotActive]} testID="ai-step-status-active">
+          <View style={styles.stepDotInnerActive} />
+        </View>
+      );
+    case 'completed':
+      return (
+        <View style={[styles.stepDotWrap, styles.stepDotCompleted]} testID="ai-step-status-completed">
+          <Check size={10} color="#2DD4BF" strokeWidth={2.6} />
+        </View>
+      );
+    case 'failed':
+      return (
+        <View style={[styles.stepDotWrap, styles.stepDotFailed]} testID="ai-step-status-failed">
+          <AlertCircle size={11} color="#F87171" strokeWidth={2.4} />
+        </View>
+      );
+    case 'cancelled':
+      return (
+        <View style={[styles.stepDotWrap, styles.stepDotCancelled]} testID="ai-step-status-cancelled">
+          <X size={10} color="#94A3B8" strokeWidth={2.4} />
+        </View>
+      );
+    case 'pending':
+    default:
+      return (
+        <View style={[styles.stepDotWrap, styles.stepDotPending]} testID="ai-step-status-pending">
+          <View style={styles.stepDotInnerPending} />
+        </View>
+      );
+  }
+}
+
+function renderHeaderIcon(status: AIOperationLifecycleStatus, accent: string): React.ReactNode {
+  switch (status) {
+    case 'awaiting_confirmation':
+      return <Clock size={13} color={accent} strokeWidth={2.2} />;
+    case 'failed':
+      return <AlertCircle size={13} color={accent} strokeWidth={2.2} />;
+    case 'cancelled':
+      return <X size={13} color={accent} strokeWidth={2.2} />;
+    case 'completed':
+      return <CheckCircle2 size={13} color={accent} strokeWidth={2.2} />;
+    case 'active':
+    default:
+      return <Sparkles size={13} color={accent} strokeWidth={2.2} />;
+  }
+}
+
+/**
+ * Reusable expandable AI thinking & activity trace supporting Steps, Reasoning summaries,
+ * Search sources, and Tool/Action execution presentations using LifeOS dark cyber/glass tokens.
+ */
+const AIThinkingTraceComponent: React.FC<AIThinkingTraceProps> = ({
+  trace,
+  defaultExpanded,
+  testID = 'ai-thinking-trace',
+}) => {
+  const initialExpanded =
+    typeof defaultExpanded === 'boolean'
+      ? defaultExpanded
+      : trace.status === 'active' ||
+        trace.status === 'failed' ||
+        trace.status === 'cancelled';
+
+  const [expanded, setExpanded] = useState<boolean>(initialExpanded);
+  const manualModeRef = useRef<ManualExpandMode>(
+    typeof defaultExpanded === 'boolean'
+      ? defaultExpanded
+        ? 'expanded'
+        : 'collapsed'
+      : 'none'
+  );
+  const lastOpIdRef = useRef<string>(trace.operationId);
+  const prevStatusRef = useRef<AIOperationLifecycleStatus>(trace.status);
+
+  useEffect(() => {
+    const opChanged = lastOpIdRef.current !== trace.operationId;
+    const prevStatus = prevStatusRef.current;
+
+    if (opChanged) {
+      lastOpIdRef.current = trace.operationId;
+      prevStatusRef.current = trace.status;
+      manualModeRef.current =
+        typeof defaultExpanded === 'boolean'
+          ? defaultExpanded
+            ? 'expanded'
+            : 'collapsed'
+          : 'none';
+      setExpanded(
+        typeof defaultExpanded === 'boolean'
+          ? defaultExpanded
+          : trace.status === 'active' ||
+              trace.status === 'failed' ||
+              trace.status === 'cancelled'
+      );
+      return;
+    }
+
+    prevStatusRef.current = trace.status;
+
+    if (manualModeRef.current !== 'none') {
+      return;
+    }
+
+    if (trace.status === 'active' && prevStatus !== 'active') {
+      setExpanded(true);
+    } else if (
+      prevStatus === 'active' &&
+      isSettledAutoCollapseStatus(trace.status)
+    ) {
+      setExpanded(false);
+    }
+  }, [trace.operationId, trace.status, trace.items.length, defaultExpanded]);
+
+  const handleToggle = () => {
+    setExpanded((prev) => {
+      const next = !prev;
+      manualModeRef.current = next ? 'expanded' : 'collapsed';
+      return next;
+    });
+  };
+
+  const palette = getHeaderAccentPalette(trace.status);
+
+  const headerTitle =
+    trace.status === 'awaiting_confirmation'
+      ? 'Waiting for your confirmation'
+      : trace.status === 'completed'
+        ? trace.summaryText || trace.statusLabel
+        : trace.statusLabel;
+
+  const stepItems = trace.items.filter((item) => item.type === 'step');
+  const reasoningItems = trace.items.filter((item) => item.type === 'reasoning');
+  const searchItems = trace.items.filter((item) => item.type === 'search');
+  const toolItems = trace.items.filter((item) => item.type === 'tool');
+
+  const handleOpenSource = (url: string) => {
+    if (!isSafeHttpUrl(url)) return;
+    if (typeof Linking?.openURL === 'function') {
+      void Linking.openURL(url).catch(() => {
+        // Ignore link-open failures cleanly
+      });
+    }
+  };
+
+  return (
+    <View
+      testID={testID}
+      style={[
+        styles.container,
+        {
+          borderColor: palette.borderColor,
+        },
+      ]}
+    >
+      <Pressable
+        onPress={handleToggle}
+        testID="ai-trace-toggle"
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        accessibilityLabel={`${headerTitle}. ${
+          expanded ? 'Collapse activity details' : 'Expand activity details'
+        }`}
+        style={({ pressed }) => [
+          styles.headerRow,
+          pressed && styles.headerPressed,
+        ]}
+        hitSlop={6}
+      >
+        <View style={styles.headerLeft}>
+          <View
+            style={[
+              styles.headerIconBadge,
+              {
+                backgroundColor: palette.chipBg,
+                borderColor: palette.borderColor,
+              },
+            ]}
+          >
+            {renderHeaderIcon(trace.status, palette.accent)}
+          </View>
+          <Text
+            testID="ai-trace-header-label"
+            style={[styles.headerText, { color: palette.textColor }]}
+            numberOfLines={1}
+          >
+            {headerTitle}
+          </Text>
+        </View>
+
+        <View style={styles.headerRight}>
+          {trace.items.length > 0 ? (
+            <View style={[styles.countChip, { backgroundColor: palette.chipBg }]}>
+              <Text style={[styles.countChipText, { color: palette.textColor }]}>
+                {trace.items.length}
+              </Text>
+            </View>
+          ) : null}
+          {expanded ? (
+            <ChevronUp size={15} color={palette.textColor} strokeWidth={2} />
+          ) : (
+            <ChevronDown size={15} color={palette.textColor} strokeWidth={2} />
+          )}
+        </View>
+      </Pressable>
+
+      {expanded ? (
+        <View testID="ai-trace-body" style={styles.body}>
+          {trace.items.length === 0 ? (
+            <Text testID="ai-trace-empty" style={styles.emptyText}>
+              No detailed activity recorded for this request.
+            </Text>
+          ) : (
+            <>
+              {/* A. Steps vertical timeline */}
+              {stepItems.length > 0 ? (
+                <View testID="ai-trace-steps" style={styles.sectionBlock}>
+                  <Text style={styles.sectionTitle}>ACTIVITY STEPS</Text>
+                  <View style={styles.timelineList}>
+                    {stepItems.map((item, idx) => {
+                      const isLast = idx === stepItems.length - 1;
+                      return (
+                        <View
+                          key={item.id}
+                          testID={`ai-trace-item-${item.id}`}
+                          style={styles.timelineRow}
+                        >
+                          <View style={styles.timelineRailCol}>
+                            {renderStatusMarker(item.status)}
+                            {!isLast ? <View style={styles.timelineConnector} /> : null}
+                          </View>
+                          <View style={styles.timelineContent}>
+                            <View style={styles.itemTitleRow}>
+                              <Text style={styles.itemTitle}>{item.title}</Text>
+                              <Text style={styles.itemStatusMeta}>
+                                {getStatusBadgeLabel(item.status)}
+                              </Text>
+                            </View>
+                            {item.description ? (
+                              <Text style={styles.itemDescription}>
+                                {item.description}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+
+              {/* B. User-facing Reasoning / Summary */}
+              {reasoningItems.length > 0 ? (
+                <View testID="ai-trace-reasoning" style={styles.sectionBlock}>
+                  <Text style={styles.sectionTitle}>SUMMARY</Text>
+                  {reasoningItems.map((item) => (
+                    <View
+                      key={item.id}
+                      testID={`ai-trace-item-${item.id}`}
+                      style={styles.summaryCard}
+                    >
+                      <Text style={styles.itemTitle}>{item.title}</Text>
+                      {item.description ? (
+                        <Text style={styles.itemDescription}>
+                          {item.description}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
+              {/* C. Search activity (rendered only when real search items exist) */}
+              {searchItems.length > 0 ? (
+                <View testID="ai-trace-search" style={styles.sectionBlock}>
+                  <Text style={styles.sectionTitle}>SEARCH</Text>
+                  {searchItems.map((item) => (
+                    <View
+                      key={item.id}
+                      testID={`ai-trace-item-${item.id}`}
+                      style={styles.detailCard}
+                    >
+                      <View style={styles.detailHeaderRow}>
+                        <Search size={13} color={Colors.cyanBlue} strokeWidth={2.1} />
+                        <Text style={styles.itemTitle}>
+                          {item.metadata?.searchQuery
+                            ? `Query: "${item.metadata.searchQuery}"`
+                            : item.title}
+                        </Text>
+                        <Text style={styles.itemStatusMeta}>
+                          {getStatusBadgeLabel(item.status)}
+                        </Text>
+                      </View>
+                      {item.description ? (
+                        <Text style={styles.itemDescription}>{item.description}</Text>
+                      ) : null}
+                      {item.sources && item.sources.length > 0 ? (
+                        <View style={styles.sourcesList}>
+                          {item.sources.map((src) => {
+                            const clickable = isSafeHttpUrl(src.url);
+                            if (clickable && src.url) {
+                              return (
+                                <Pressable
+                                  key={src.id}
+                                  testID={`ai-trace-source-link-${src.id}`}
+                                  onPress={() => handleOpenSource(src.url!)}
+                                  accessibilityRole="link"
+                                  accessibilityLabel={`Open source ${src.title}`}
+                                  style={styles.sourceRowPressable}
+                                >
+                                  <View style={styles.sourceTextWrap}>
+                                    <Text style={styles.sourceTitle} numberOfLines={1}>
+                                      {src.title}
+                                    </Text>
+                                    {src.domain ? (
+                                      <Text style={styles.sourceDomain} numberOfLines={1}>
+                                        {src.domain}
+                                      </Text>
+                                    ) : null}
+                                  </View>
+                                  <ExternalLink size={12} color={Colors.cyanBlue} strokeWidth={2} />
+                                </Pressable>
+                              );
+                            }
+                            return (
+                              <View
+                                key={src.id}
+                                testID={`ai-trace-source-${src.id}`}
+                                style={styles.sourceRowStatic}
+                              >
+                                <Text style={styles.sourceTitle} numberOfLines={1}>
+                                  {src.title}
+                                </Text>
+                                {src.domain ? (
+                                  <Text style={styles.sourceDomain} numberOfLines={1}>
+                                    {src.domain}
+                                  </Text>
+                                ) : null}
+                              </View>
+                            );
+                          })}
+                        </View>
+                      ) : null}
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
+              {/* D. Tool / Action execution (rendered only when actual tool/action items exist) */}
+              {toolItems.length > 0 ? (
+                <View testID="ai-trace-tools" style={styles.sectionBlock}>
+                  <Text style={styles.sectionTitle}>TOOLS & ACTIONS</Text>
+                  {toolItems.map((item) => {
+                    const outcomeText =
+                      item.metadata?.outcomeLabel || getStatusBadgeLabel(item.status);
+                    return (
+                      <View
+                        key={item.id}
+                        testID={`ai-trace-item-${item.id}`}
+                        style={styles.detailCard}
+                      >
+                        <View style={styles.detailHeaderRow}>
+                          {renderStatusMarker(item.status)}
+                          <Text style={styles.itemTitle}>
+                            {item.metadata?.toolName
+                              ? `${item.title} (${item.metadata.toolName})`
+                              : item.title}
+                          </Text>
+                          <View
+                            testID={`ai-trace-outcome-${item.id}`}
+                            style={[
+                              styles.outcomePill,
+                              item.status === 'completed'
+                                ? styles.outcomeCompleted
+                                : item.status === 'failed'
+                                  ? styles.outcomeFailed
+                                  : item.status === 'cancelled'
+                                    ? styles.outcomeCancelled
+                                    : styles.outcomePending,
+                            ]}
+                          >
+                            <Text style={styles.outcomePillText}>{outcomeText}</Text>
+                          </View>
+                        </View>
+                        {item.description ? (
+                          <Text style={styles.itemDescription}>
+                            {item.description}
+                          </Text>
+                        ) : null}
+                        {item.metadata?.filesAccessed &&
+                        item.metadata.filesAccessed.length > 0 ? (
+                          <View style={styles.metaChipsRow}>
+                            {item.metadata.filesAccessed.map((filePath) => (
+                              <View key={filePath} style={styles.metaFileChip}>
+                                <FileText size={11} color="#94A3B8" strokeWidth={2} />
+                                <Text style={styles.metaFileText}>{filePath}</Text>
+                              </View>
+                            ))}
+                          </View>
+                        ) : null}
+                        {item.metadata?.commandsExecuted &&
+                        item.metadata.commandsExecuted.length > 0 ? (
+                          <View style={styles.commandList}>
+                            {item.metadata.commandsExecuted.map((cmd) => (
+                              <View key={cmd} style={styles.commandRow}>
+                                <Terminal size={11} color="#38BDF8" strokeWidth={2} />
+                                <Text style={styles.commandText}>{cmd}</Text>
+                              </View>
+                            ))}
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </>
+          )}
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
+export const AIThinkingTrace = React.memo(AIThinkingTraceComponent);
+
+const styles = StyleSheet.create({
+  container: {
+    width: '100%',
+    borderRadius: BorderRadius.lg,
+    backgroundColor: 'rgba(11, 18, 32, 0.9)',
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  headerPressed: {
+    opacity: 0.85,
+  },
+  headerLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
+  },
+  headerIconBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 7,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  headerText: {
+    fontFamily: FontFamily.medium,
+    fontSize: 12,
+    lineHeight: 17,
+    flexShrink: 1,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  countChip: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 999,
+  },
+  countChipText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 10,
+    lineHeight: 14,
+  },
+  body: {
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+    paddingTop: 4,
+    gap: 10,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(148, 163, 184, 0.14)',
+  },
+  emptyText: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#94A3B8',
+    paddingVertical: 4,
+  },
+  sectionBlock: {
+    gap: 6,
+  },
+  sectionTitle: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 10,
+    lineHeight: 14,
+    letterSpacing: 0.7,
+    color: '#94A3B8',
+    marginTop: 2,
+  },
+  timelineList: {
+    gap: 2,
+  },
+  timelineRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 9,
+  },
+  timelineRailCol: {
+    width: 18,
+    alignItems: 'center',
+  },
+  timelineConnector: {
+    width: 1,
+    flex: 1,
+    minHeight: 10,
+    backgroundColor: 'rgba(148, 163, 184, 0.25)',
+    marginVertical: 2,
+  },
+  timelineContent: {
+    flex: 1,
+    paddingBottom: 6,
+    gap: 2,
+  },
+  stepDotWrap: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+  stepDotActive: {
+    borderColor: Colors.cyanBlue,
+    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+  },
+  stepDotInnerActive: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: Colors.cyanBlue,
+  },
+  stepDotCompleted: {
+    borderColor: 'rgba(45, 212, 191, 0.45)',
+    backgroundColor: 'rgba(20, 184, 166, 0.16)',
+  },
+  stepDotFailed: {
+    borderColor: 'rgba(248, 113, 113, 0.45)',
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+  },
+  stepDotCancelled: {
+    borderColor: 'rgba(148, 163, 184, 0.35)',
+    backgroundColor: 'rgba(148, 163, 184, 0.14)',
+  },
+  stepDotPending: {
+    borderColor: 'rgba(148, 163, 184, 0.35)',
+    backgroundColor: 'rgba(15, 23, 42, 0.7)',
+  },
+  stepDotInnerPending: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#64748B',
+  },
+  itemTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  itemTitle: {
+    fontFamily: FontFamily.medium,
+    fontSize: 12,
+    lineHeight: 16,
+    color: '#F1F5F9',
+    flexShrink: 1,
+  },
+  itemStatusMeta: {
+    fontFamily: FontFamily.medium,
+    fontSize: 10,
+    lineHeight: 14,
+    color: '#94A3B8',
+    flexShrink: 0,
+  },
+  itemDescription: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#CBD5E1',
+  },
+  summaryCard: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: BorderRadius.md,
+    backgroundColor: 'rgba(17, 28, 50, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.14)',
+    gap: 3,
+  },
+  detailCard: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: BorderRadius.md,
+    backgroundColor: 'rgba(17, 28, 50, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.16)',
+    gap: 6,
+  },
+  detailHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    flexWrap: 'wrap',
+  },
+  sourcesList: {
+    gap: 5,
+    marginTop: 2,
+  },
+  sourceRowPressable: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.2)',
+  },
+  sourceRowStatic: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+  },
+  sourceTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  sourceTitle: {
+    fontFamily: FontFamily.medium,
+    fontSize: 11,
+    lineHeight: 15,
+    color: '#E0F2FE',
+  },
+  sourceDomain: {
+    fontFamily: FontFamily.regular,
+    fontSize: 10,
+    lineHeight: 13,
+    color: '#94A3B8',
+  },
+  outcomePill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  outcomeCompleted: {
+    backgroundColor: 'rgba(20, 184, 166, 0.18)',
+    borderColor: 'rgba(45, 212, 191, 0.36)',
+  },
+  outcomePending: {
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    borderColor: 'rgba(251, 191, 36, 0.36)',
+  },
+  outcomeFailed: {
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    borderColor: 'rgba(248, 113, 113, 0.36)',
+  },
+  outcomeCancelled: {
+    backgroundColor: 'rgba(148, 163, 184, 0.16)',
+    borderColor: 'rgba(148, 163, 184, 0.34)',
+  },
+  outcomePillText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 10,
+    lineHeight: 13,
+    color: '#F8FAFC',
+  },
+  metaChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  metaFileChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+  },
+  metaFileText: {
+    fontFamily: FontFamily.regular,
+    fontSize: 11,
+    lineHeight: 14,
+    color: '#CBD5E1',
+  },
+  commandList: {
+    gap: 4,
+  },
+  commandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: 'rgba(11, 18, 32, 0.88)',
+  },
+  commandText: {
+    fontFamily: FontFamily.regular,
+    fontSize: 11,
+    lineHeight: 15,
+    color: '#E0F2FE',
+    flexShrink: 1,
+  },
+});

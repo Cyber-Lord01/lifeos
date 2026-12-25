@@ -22,6 +22,7 @@ from app.ai.errors import (
     InvalidAIRequestError,
     PrivacyPolicyBlockedError,
 )
+from app.ai.types import RuntimePrivacyRestrictions
 from app.models.ai_action_confirmation import (
     ACTION_STATUS_CANCELLED,
     ACTION_STATUS_EXECUTED,
@@ -51,7 +52,12 @@ from app.schemas.ai_calendar import (
     parse_and_normalize_calendar_clock_time,
     validate_calendar_date_iso,
 )
-from app.schemas.ai_task import PendingChecklistItemInput, PendingCompleteTaskInput
+from app.schemas.ai_task import (
+    AITaskComposerProposeRequest,
+    PendingChecklistItemInput,
+    PendingCompleteTaskInput,
+    resolve_default_task_schedule_bucket,
+)
 from app.schemas.calendar_event import CalendarEventCreate
 from app.schemas.task import ChecklistItemSchema, TaskCreate
 from app.services import ai_permission_service, calendar_service, task_service
@@ -676,6 +682,127 @@ def create_pending_task_confirmation(
     else:
         db.flush()
     return record
+
+
+def _find_active_pending_task_confirmation(
+    db: Session,
+    *,
+    user_id: int,
+    payload_hash: str,
+    now_utc: datetime,
+) -> Optional[AIActionConfirmation]:
+    """
+    Find an active, unexpired `pending` create_task confirmation owned by `user_id`
+    matching exact canonical `payload_hash` for safe network-retry idempotency.
+    """
+    candidates = (
+        db.query(AIActionConfirmation)
+        .filter(
+            AIActionConfirmation.user_id == user_id,
+            AIActionConfirmation.action_type == ACTION_TYPE_CREATE_TASK,
+            AIActionConfirmation.status == ACTION_STATUS_PENDING,
+            AIActionConfirmation.payload_hash == payload_hash,
+        )
+        .order_by(AIActionConfirmation.created_at.desc(), AIActionConfirmation.id.desc())
+        .all()
+    )
+    for candidate in candidates:
+        if ensure_utc(candidate.expires_at) <= now_utc:
+            continue
+        try:
+            verify_confirmation_payload_integrity(candidate)
+            return candidate
+        except AIActionConflictError:
+            continue
+    return None
+
+
+def create_pending_task_from_composer(
+    db: Session,
+    user_id: int,
+    draft_request: AITaskComposerProposeRequest | Dict[str, Any],
+    *,
+    ephemeral_mode: bool = False,
+    runtime_restrictions: Optional[RuntimePrivacyRestrictions] = None,
+    reference_utc: Optional[datetime] = None,
+    expires_in_minutes: int = DEFAULT_ACTION_EXPIRY_MINUTES,
+    commit: bool = True,
+) -> AIActionConfirmation:
+    """
+    Validate a submitted Task Composer draft against backend rules and create (or idempotently
+    return) a server-owned `AIActionConfirmation` in `status='pending'`. Never inserts Task rows.
+    """
+    effective_permissions = ai_permission_service.resolve_effective_privacy_permissions(
+        db,
+        user_id,
+        runtime_restrictions=runtime_restrictions,
+        ephemeral_mode=bool(ephemeral_mode),
+    )
+    if effective_permissions.ephemeral_mode:
+        raise PrivacyPolicyBlockedError(
+            "Task creation by AI is blocked in ephemeral mode."
+        )
+    if not effective_permissions.allow_tasks_write:
+        raise PrivacyPolicyBlockedError(
+            "Task creation by AI is disabled in Privacy Settings."
+        )
+
+    if isinstance(draft_request, AITaskComposerProposeRequest):
+        validated_req = draft_request
+    else:
+        try:
+            validated_req = AITaskComposerProposeRequest.model_validate(draft_request)
+        except ValidationError as exc:
+            raise InvalidAIRequestError("Task composer proposal failed validation.") from exc
+
+    effective_timezone = get_effective_user_timezone(db, user_id)
+    resolved_bucket = resolve_default_task_schedule_bucket(
+        explicit_bucket=validated_req.schedule_bucket,
+        due_date_iso=validated_req.due_date,
+        effective_timezone=effective_timezone,
+        reference_utc=reference_utc,
+    )
+    normalized_payload = normalize_create_task_payload(
+        {
+            "title": validated_req.title,
+            "description": validated_req.description,
+            "priority": validated_req.priority,
+            "category": validated_req.category,
+            "domain": validated_req.domain,
+            "project_tag": validated_req.project_tag,
+            "ritual_time": validated_req.ritual_time,
+            "schedule_bucket": resolved_bucket,
+            "show_on_today_view": resolved_bucket == "today",
+            "is_daily_goal": False,
+            "is_routine": False,
+            "is_priority": validated_req.priority in ("high", "urgent"),
+            "due_date": validated_req.due_date,
+            "time_slot": validated_req.time_slot,
+            "checklist": [],
+        },
+        effective_timezone=effective_timezone,
+    )
+    canonical_json = serialize_canonical_payload(normalized_payload.model_dump(mode="json"))
+    payload_hash = compute_payload_hash(canonical_json)
+    existing = _find_active_pending_task_confirmation(
+        db,
+        user_id=user_id,
+        payload_hash=payload_hash,
+        now_utc=utc_now(),
+    )
+    if existing is not None:
+        return existing
+
+    return create_pending_task_confirmation(
+        db,
+        user_id,
+        normalized_payload,
+        action_type=ACTION_TYPE_CREATE_TASK,
+        expires_in_minutes=expires_in_minutes,
+        check_permission=False,
+        ephemeral_mode=bool(effective_permissions.ephemeral_mode),
+        commit=commit,
+    )
 
 
 def create_pending_calendar_event_confirmation(

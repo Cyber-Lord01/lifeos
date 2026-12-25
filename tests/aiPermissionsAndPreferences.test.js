@@ -1079,7 +1079,12 @@ test('Stage 4.3 AI Permissions, Preferences & Profile UI Suite', async (suite) =
 
       const initialText = collectDomText(modalContainer);
       assert.ok(initialText.includes('AI Data & Privacy'));
-      assert.ok(initialText.includes('Groq'));
+      assert.ok(initialText.includes('LifeOS Copilot'));
+      assert.strictEqual(
+        /\bgroq\b/i.test(initialText),
+        false,
+        'Must not expose internal provider name Groq in user-facing privacy modal'
+      );
       assert.strictEqual(
         /100% processed locally/i.test(initialText),
         false,

@@ -5,6 +5,11 @@ import {
   initialUser,
 } from '../data/seedData';
 import { ChatMessage, UserProfile } from '../types';
+import {
+  sanitizeRestoredApprovalPrompt,
+  sanitizeRestoredRecommendation,
+} from '../utils/aiCards';
+import { sanitizeRestoredTaskComposer } from '../utils/aiTaskComposer';
 import { sanitizeTombstones } from './syncUtils';
 
 const LEGACY_FABRICATED_CHAT_MESSAGE_IDS = new Set([
@@ -25,39 +30,75 @@ export function stripEphemeralChatMessages(
   if (!Array.isArray(messages)) {
     return [];
   }
-  return messages.filter((msg): msg is ChatMessage => {
-    if (!msg || typeof msg !== 'object') {
-      return false;
-    }
-    const candidate = msg as Partial<ChatMessage>;
-    if (candidate.isEphemeral === true) {
-      return false;
-    }
-    if (candidate.pendingAction !== undefined && candidate.pendingAction !== null) {
-      return false;
-    }
-    if (typeof candidate.id === 'string') {
-      if (LEGACY_FABRICATED_CHAT_MESSAGE_IDS.has(candidate.id)) {
+  return messages
+    .filter((msg): msg is ChatMessage => {
+      if (!msg || typeof msg !== 'object') {
         return false;
       }
+      const candidate = msg as Partial<ChatMessage>;
+      if (candidate.isEphemeral === true) {
+        return false;
+      }
+      if (candidate.pendingAction !== undefined && candidate.pendingAction !== null) {
+        return false;
+      }
+      if (typeof candidate.id === 'string') {
+        if (LEGACY_FABRICATED_CHAT_MESSAGE_IDS.has(candidate.id)) {
+          return false;
+        }
+        if (
+          candidate.id.startsWith('msg-user-') ||
+          candidate.id.startsWith('msg-ai-') ||
+          candidate.id.startsWith('msg-reset-')
+        ) {
+          return false;
+        }
+        if (/^msg-\d{10,}$/.test(candidate.id)) {
+          return false;
+        }
+      }
+      return (
+        typeof candidate.id === 'string' &&
+        (candidate.sender === 'user' || candidate.sender === 'assistant') &&
+        typeof candidate.text === 'string' &&
+        typeof candidate.timestamp === 'string'
+      );
+    })
+    .map((msg) => {
       if (
-        candidate.id.startsWith('msg-user-') ||
-        candidate.id.startsWith('msg-ai-') ||
-        candidate.id.startsWith('msg-reset-')
+        msg.recommendation === undefined &&
+        msg.approvalPrompt === undefined &&
+        msg.taskComposer === undefined
       ) {
-        return false;
+        return msg;
       }
-      if (/^msg-\d{10,}$/.test(candidate.id)) {
-        return false;
+      const nextMsg: ChatMessage = { ...msg };
+      if (msg.recommendation !== undefined) {
+        const sanitizedRec = sanitizeRestoredRecommendation(msg.recommendation);
+        if (sanitizedRec) {
+          nextMsg.recommendation = sanitizedRec;
+        } else {
+          delete nextMsg.recommendation;
+        }
       }
-    }
-    return (
-      typeof candidate.id === 'string' &&
-      (candidate.sender === 'user' || candidate.sender === 'assistant') &&
-      typeof candidate.text === 'string' &&
-      typeof candidate.timestamp === 'string'
-    );
-  });
+      if (msg.approvalPrompt !== undefined) {
+        const sanitizedApproval = sanitizeRestoredApprovalPrompt(msg.approvalPrompt);
+        if (sanitizedApproval) {
+          nextMsg.approvalPrompt = sanitizedApproval;
+        } else {
+          delete nextMsg.approvalPrompt;
+        }
+      }
+      if (msg.taskComposer !== undefined) {
+        const sanitizedComposer = sanitizeRestoredTaskComposer(msg.taskComposer);
+        if (sanitizedComposer) {
+          nextMsg.taskComposer = sanitizedComposer;
+        } else {
+          delete nextMsg.taskComposer;
+        }
+      }
+      return nextMsg;
+    });
 }
 
 export const APP_STATE_STORAGE_KEY = '@lifeos/app_state_v1';

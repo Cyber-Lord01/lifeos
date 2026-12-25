@@ -31,6 +31,8 @@ export const PillBadge: React.FC<PillBadgeProps> = ({
           return { bg: '#E8EFF9', text: Colors.domainFinance };
         case 'personal':
           return { bg: '#F1ECF8', text: Colors.domainPersonal };
+        case 'growth':
+          return { bg: '#E7F6ED', text: Colors.success };
       }
     }
 

@@ -13,13 +13,19 @@ from app.ai.tools.schemas import (
     ListCalendarEventsArgs,
     ListTasksArgs,
     MAX_TOOL_OUTPUT_BYTES,
+    PrepareTaskComposerArgs,
     ProposeCompleteTaskArgs,
     ProposeCreateCalendarEventArgs,
     ProposeCreateTaskArgs,
     ProposeDeleteCalendarEventArgs,
     ProposeUpdateCalendarEventArgs,
 )
-from app.ai.types import RuntimePrivacyRestrictions, UserPrivacyPermissions
+from app.ai.types import AITaskComposerDraft, RuntimePrivacyRestrictions, UserPrivacyPermissions
+from app.schemas.ai_task import (
+    MAX_TASK_COMPOSER_PAYLOAD_BYTES,
+    generate_server_draft_id,
+    resolve_default_task_schedule_bucket,
+)
 from app.models.calendar_event import CalendarEvent
 from app.models.task import Task
 from app.schemas.ai_calendar import (
@@ -548,6 +554,84 @@ def _resolve_proposal_due_date_local(
     iso_candidate = cleaned[:-1] + "+00:00" if cleaned.endswith("Z") else cleaned
     parsed = datetime.fromisoformat(iso_candidate)
     return to_local_naive_datetime(parsed, tz_name)
+
+
+def handle_prepare_task_composer(
+    db: Session,
+    user_id: int,
+    args: PrepareTaskComposerArgs,
+    *,
+    effective_timezone: str = "UTC",
+    reference_utc: Optional[datetime] = None,
+    runtime_permissions: Optional[UserPrivacyPermissions] = None,
+    runtime_restrictions: Optional[RuntimePrivacyRestrictions] = None,
+    ephemeral_mode: bool = False,
+    commit: bool = True,
+    max_output_bytes: int = MAX_TOOL_OUTPUT_BYTES,
+) -> Dict[str, Any]:
+    """
+    Validate and normalize extracted Task Composer draft fields without persisting
+    any Task row or AIActionConfirmation row.
+    """
+    del commit  # Composer preparation never writes database records
+    from app.services.ai_permission_service import resolve_effective_privacy_permissions
+
+    effective_perms = resolve_effective_privacy_permissions(
+        db,
+        user_id,
+        runtime_restrictions=runtime_restrictions,
+        runtime_permissions=runtime_permissions,
+        ephemeral_mode=ephemeral_mode,
+    )
+    if effective_perms.ephemeral_mode or not effective_perms.allow_tasks_write:
+        raise PrivacyPolicyBlockedError(
+            "Explicit user consent for 'tasks_write' is required to prepare a Task Composer draft."
+        )
+
+    tz_name = effective_timezone or "UTC"
+    resolve_timezone(tz_name)
+    resolved_bucket = resolve_default_task_schedule_bucket(
+        explicit_bucket=args.schedule_bucket,
+        due_date_iso=args.due_date,
+        effective_timezone=tz_name,
+        reference_utc=reference_utc,
+    )
+    composer_draft = AITaskComposerDraft(
+        draft_id=generate_server_draft_id(),
+        title=args.title,
+        description=args.description,
+        due_date=args.due_date,
+        time_slot=args.time_slot,
+        priority=args.priority,
+        category=args.category,
+        domain=args.domain,
+        project_tag=args.project_tag,
+        ritual_time=args.ritual_time,
+        schedule_bucket=resolved_bucket,
+    )
+    composer_payload = composer_draft.model_dump(mode="json")
+    if _json_byte_size(composer_payload) > min(max_output_bytes, MAX_TASK_COMPOSER_PAYLOAD_BYTES):
+        raise InvalidAIRequestError("Prepared Task Composer payload exceeds maximum allowed size.")
+
+    tool_preview = {k: v for k, v in composer_payload.items() if k != "draft_id"}
+    tool_envelope: Dict[str, Any] = {
+        "status": "draft_ready",
+        "confirmation_required": False,
+        "persisted_to_database": False,
+        "timezone": tz_name,
+        "task_composer": tool_preview,
+        "notice": (
+            "Task Composer draft prepared for user review and editing. "
+            "No Task or pending confirmation was saved yet."
+        ),
+    }
+    if _json_byte_size(tool_envelope) > max_output_bytes:
+        raise InvalidAIRequestError("Prepared Task Composer output exceeds maximum allowed size.")
+
+    return {
+        "task_composer": composer_payload,
+        "tool_content": tool_envelope,
+    }
 
 
 def handle_propose_create_task(

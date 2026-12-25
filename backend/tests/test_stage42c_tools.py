@@ -153,6 +153,7 @@ class TestStage42CToolRegistryAndSchemas(unittest.TestCase):
         expected_names = [
             "list_tasks",
             "get_task",
+            "prepare_task_composer",
             "propose_create_task",
             "propose_complete_task",
             "list_calendar_events",
@@ -180,7 +181,7 @@ class TestStage42CToolRegistryAndSchemas(unittest.TestCase):
         try:
             defs = DEFAULT_TOOL_REGISTRY.list_definitions()
             serialized = [serialize_tool_definition(d) for d in defs]
-            self.assertEqual(len(serialized), 9)
+            self.assertEqual(len(serialized), 10)
             for item in serialized:
                 self.assertEqual(item["type"], "function")
                 fn = item["function"]
@@ -204,12 +205,13 @@ class TestStage42CToolRegistryAndSchemas(unittest.TestCase):
             self.assertEqual(payload["model"], "openai/gpt-oss-20b")
             self.assertEqual(payload["parallel_tool_calls"], False)
             self.assertEqual(payload["tool_choice"], "auto")
-            self.assertEqual(len(payload["tools"]), 9)
+            self.assertEqual(len(payload["tools"]), 10)
             self.assertEqual(
                 [t["function"]["name"] for t in payload["tools"]],
                 [
                     "list_tasks",
                     "get_task",
+                    "prepare_task_composer",
                     "propose_create_task",
                     "propose_complete_task",
                     "list_calendar_events",

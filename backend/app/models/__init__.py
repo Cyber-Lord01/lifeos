@@ -7,6 +7,7 @@ from app.models.finance import (
     FinanceSubscription,
     FinanceTransaction,
 )
+from app.models.rate_limit import RateLimitBucket
 from app.models.refresh_token import RefreshToken
 from app.models.task import Task
 from app.models.user import User
@@ -24,4 +25,5 @@ __all__ = [
     "FinanceSubscription",
     "FinanceBudget",
     "RefreshToken",
+    "RateLimitBucket",
 ]

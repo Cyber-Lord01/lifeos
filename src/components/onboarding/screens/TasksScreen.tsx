@@ -1,26 +1,17 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   Check,
   CheckCheck,
-  Zap,
-  Sparkles,
   Clock,
   GripVertical,
-  ShieldCheck,
   Pointer,
+  ShieldCheck,
+  Sparkles,
+  Zap,
 } from 'lucide-react-native';
-import { Fonts } from '../../../constants/theme';
-import {
-  OnboardingSpacing,
-  OnboardingColors,
-  OnboardingRadius,
-} from '../../../constants/onboardingTheme';
+import { OnboardingRadius, OnboardingSpacing } from '../../../constants/onboardingTheme';
+import { useTheme } from '../../../context/ThemeContext';
 import { OnboardingSubNav } from '../OnboardingSubNav';
 
 interface TasksScreenProps {
@@ -38,6 +29,10 @@ interface OnboardingTaskItem {
 }
 
 export const TasksScreen: React.FC<TasksScreenProps> = ({ onBack }) => {
+  const { colors, fonts, typography, radii, shadows, getModuleAccent } = useTheme();
+  const tasksAccent = getModuleAccent('tasks');
+  const copilotAccent = getModuleAccent('copilot');
+
   const [tasks, setTasks] = useState<OnboardingTaskItem[]>([
     {
       id: 'task-1',
@@ -67,7 +62,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({ onBack }) => {
   ]);
 
   // Baseline 6 total tasks: 3 preset background + 3 visible interactive
-  const completedCount = 3 + tasks.filter((t) => t.completed).length; // 3 + 1 = 4 of 6 initially
+  const completedCount = 3 + tasks.filter((t) => t.completed).length;
   const totalTasks = 6;
   const momentumPercent = Math.round((completedCount / totalTasks) * 100);
   const remainingCount = totalTasks - completedCount;
@@ -85,57 +80,120 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({ onBack }) => {
         onBack={onBack}
         badgeLabel="LifeOS Engine"
         stepIndicator="02/05"
+        moduleAccent="tasks"
       />
 
       {/* Narrative Header */}
       <View style={styles.narrativeHeader}>
         <View style={styles.badgeRow}>
-          <ShieldCheck size={16} color="#2563EB" strokeWidth={2.4} />
-          <Text style={styles.badgeText}>INTELLIGENT TASK ORCHESTRATION</Text>
+          <ShieldCheck size={16} color={tasksAccent.primary} strokeWidth={2.4} />
+          <Text
+            style={[
+              styles.badgeText,
+              { fontFamily: fonts.semiBold, color: tasksAccent.primary },
+            ]}
+          >
+            INTELLIGENT TASK ORCHESTRATION
+          </Text>
         </View>
 
-        <Text style={styles.headline}>Turn Plans Into Progress.</Text>
+        <Text style={[styles.headline, { fontFamily: fonts.bold, color: colors.textPrimary }]}>
+          Turn Plans Into Progress.
+        </Text>
 
-        <Text style={styles.paragraph}>
+        <Text style={[styles.paragraph, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
           Capture your ideas, organise your priorities, and keep track of everything
           that matters.
         </Text>
       </View>
 
-      {/* Central Glassmorphic Interface Module */}
-      <View style={styles.glassModule}>
+      {/* Central Interface Module */}
+      <View
+        style={[
+          shadows.elevated,
+          styles.glassModule,
+          {
+            borderRadius: radii.xl,
+            backgroundColor: colors.surfacePrimary,
+            borderColor: colors.borderSubtle,
+          },
+        ]}
+      >
         {/* Telemetry Dashboard Header Card */}
-        <View style={styles.telemetryCard}>
+        <View
+          style={[
+            styles.telemetryCard,
+            {
+              backgroundColor: colors.backgroundSecondary,
+              borderRadius: radii.card,
+              borderColor: colors.borderSubtle,
+            },
+          ]}
+        >
           <View style={styles.telemetryHeader}>
             <View style={styles.momentumTitleGroup}>
-              <View style={styles.momentumDot} />
-              <Text style={styles.momentumTitle}>Today's Momentum</Text>
+              <View style={[styles.momentumDot, { backgroundColor: tasksAccent.primary }]} />
+              <Text style={[styles.momentumTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
+                Today's Momentum
+              </Text>
             </View>
-            <Text style={styles.momentumPercentText}>{momentumPercent}%</Text>
+            <Text
+              style={[
+                styles.momentumPercentText,
+                typography.tabular,
+                { fontFamily: fonts.bold, color: tasksAccent.primary },
+              ]}
+            >
+              {momentumPercent}%
+            </Text>
           </View>
 
           {/* Animated Progress Bar */}
-          <View style={styles.progressBarTrack}>
+          <View style={[styles.progressBarTrack, { backgroundColor: colors.surfaceTertiary }]}>
             <View
               style={[
                 styles.progressBarFill,
-                { width: `${momentumPercent}%` },
+                {
+                  width: `${momentumPercent}%`,
+                  backgroundColor: tasksAccent.primary,
+                },
               ]}
             >
-              <View style={styles.progressBarCapGlow} />
+              <View style={[styles.progressBarCapGlow, { backgroundColor: colors.accentCyan }]} />
             </View>
           </View>
 
           {/* Productivity Summary Footer */}
           <View style={styles.telemetryFooter}>
             <View style={styles.doneCounterRow}>
-              <CheckCheck size={14} color="#2563EB" strokeWidth={2.4} />
-              <Text style={styles.doneCounterText}>
-                <Text style={styles.doneBold}>{completedCount} of {totalTasks}</Text> Done
+              <CheckCheck size={14} color={tasksAccent.primary} strokeWidth={2.4} />
+              <Text style={[styles.doneCounterText, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
+                <Text
+                  style={[
+                    typography.tabular,
+                    { fontFamily: fonts.semiBold, color: colors.textPrimary },
+                  ]}
+                >
+                  {completedCount} of {totalTasks}
+                </Text>{' '}
+                Done
               </Text>
             </View>
-            <View style={styles.remainingPill}>
-              <Text style={styles.remainingText}>{remainingCount} Remaining</Text>
+            <View
+              style={[
+                styles.remainingPill,
+                { backgroundColor: colors.surfaceTertiary, borderRadius: radii.pill },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.remainingText,
+                  typography.tabular,
+                  { fontFamily: fonts.medium, color: colors.textSecondary },
+                ]}
+              >
+                {remainingCount} Remaining
+              </Text>
             </View>
           </View>
         </View>
@@ -143,13 +201,36 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({ onBack }) => {
         {/* Interactive Tasks Stack */}
         <View style={styles.tasksStack}>
           {tasks.map((task) => (
-            <View key={task.id} style={styles.taskCard}>
+            <View
+              key={task.id}
+              style={[
+                styles.taskCard,
+                {
+                  backgroundColor: colors.surfaceSecondary,
+                  borderRadius: radii.control,
+                  borderColor: colors.borderSubtle,
+                },
+              ]}
+            >
               {/* Checkbox Button */}
               <Pressable
                 onPress={() => toggleTask(task.id)}
                 style={({ pressed }) => [
                   styles.checkbox,
-                  task.completed ? styles.checkboxChecked : styles.checkboxUnchecked,
+                  task.completed
+                    ? {
+                        backgroundColor: tasksAccent.primary,
+                        shadowColor: tasksAccent.primary,
+                        shadowOffset: { width: 0, height: 0 },
+                        shadowOpacity: 0.35,
+                        shadowRadius: 4,
+                        elevation: 2,
+                      }
+                    : {
+                        backgroundColor: colors.backgroundSecondary,
+                        borderWidth: 1.5,
+                        borderColor: colors.borderActive,
+                      },
                   pressed && styles.buttonPressed,
                 ]}
                 hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
@@ -157,7 +238,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({ onBack }) => {
                 accessibilityState={{ checked: task.completed }}
                 accessibilityLabel={`Task: ${task.title}`}
               >
-                {task.completed && <Check size={14} color="#FFFFFF" strokeWidth={2.8} />}
+                {task.completed && (
+                  <Check size={14} color={tasksAccent.onPrimary} strokeWidth={2.8} />
+                )}
               </Pressable>
 
               {/* Task Details */}
@@ -165,7 +248,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({ onBack }) => {
                 <Text
                   style={[
                     styles.taskTitle,
-                    task.completed && styles.taskTitleCompleted,
+                    {
+                      fontFamily: fonts.medium,
+                      color: task.completed ? colors.textMuted : colors.textPrimary,
+                      textDecorationLine: task.completed ? 'line-through' : 'none',
+                    },
                   ]}
                   numberOfLines={2}
                 >
@@ -174,29 +261,78 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({ onBack }) => {
 
                 <View style={styles.tagsRow}>
                   {task.priorityColor === 'high' && (
-                    <View style={[styles.tagBadge, styles.tagHigh]}>
-                      <Text style={styles.tagHighText}>High</Text>
+                    <View
+                      style={[
+                        styles.tagBadge,
+                        {
+                          backgroundColor: colors.dangerTint,
+                          borderWidth: 1,
+                          borderColor: colors.danger,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.tagPriorityText, { fontFamily: fonts.bold, color: colors.danger }]}>
+                        High
+                      </Text>
                     </View>
                   )}
                   {task.priorityColor === 'medium' && (
-                    <View style={[styles.tagBadge, styles.tagMedium]}>
-                      <Text style={styles.tagMediumText}>Medium</Text>
+                    <View
+                      style={[
+                        styles.tagBadge,
+                        {
+                          backgroundColor: colors.warningTint,
+                          borderWidth: 1,
+                          borderColor: colors.warning,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.tagPriorityText, { fontFamily: fonts.bold, color: colors.warning }]}>
+                        Medium
+                      </Text>
                     </View>
                   )}
                   {task.priorityColor === 'finance' && (
-                    <View style={[styles.tagBadge, styles.tagFinance]}>
-                      <Text style={styles.tagFinanceText}>Finance</Text>
+                    <View
+                      style={[
+                        styles.tagBadge,
+                        {
+                          backgroundColor: colors.blueTint,
+                          borderWidth: 1,
+                          borderColor: colors.accentBlue,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.tagPriorityText, { fontFamily: fonts.bold, color: colors.accentBlue }]}>
+                        Finance
+                      </Text>
                     </View>
                   )}
 
                   {task.timeSlot ? (
-                    <View style={[styles.tagBadge, styles.tagNeutralWithIcon]}>
-                      <Clock size={11} color="#2563EB" strokeWidth={2.4} />
-                      <Text style={styles.tagNeutralText}>{task.timeSlot}</Text>
+                    <View
+                      style={[
+                        styles.tagBadge,
+                        styles.tagNeutralWithIcon,
+                        { backgroundColor: colors.surfaceTertiary },
+                      ]}
+                    >
+                      <Clock size={11} color={colors.accentCyan} strokeWidth={2.4} />
+                      <Text
+                        style={[
+                          styles.tagNeutralText,
+                          typography.tabular,
+                          { fontFamily: fonts.medium, color: colors.textSecondary },
+                        ]}
+                      >
+                        {task.timeSlot}
+                      </Text>
                     </View>
                   ) : (
-                    <View style={[styles.tagBadge, styles.tagNeutral]}>
-                      <Text style={styles.tagNeutralText}>{task.categoryTag}</Text>
+                    <View style={[styles.tagBadge, { backgroundColor: colors.surfaceTertiary }]}>
+                      <Text style={[styles.tagNeutralText, { fontFamily: fonts.medium, color: colors.textSecondary }]}>
+                        {task.categoryTag}
+                      </Text>
                     </View>
                   )}
                 </View>
@@ -205,13 +341,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({ onBack }) => {
               {/* Right Side Icon Indicator */}
               <View style={styles.taskRightSlot}>
                 {task.completed ? (
-                  <CheckCheck size={18} color="#2563EB" strokeWidth={2.2} />
+                  <CheckCheck size={18} color={tasksAccent.primary} strokeWidth={2.2} />
                 ) : task.id === 'task-2' ? (
-                  <View style={styles.boltCircle}>
-                    <Zap size={14} color="#2563EB" strokeWidth={2.4} />
+                  <View style={[styles.boltCircle, { backgroundColor: tasksAccent.tint }]}>
+                    <Zap size={14} color={tasksAccent.primary} strokeWidth={2.4} />
                   </View>
                 ) : (
-                  <GripVertical size={16} color="#94A3B8" />
+                  <GripVertical size={16} color={colors.textMuted} />
                 )}
               </View>
             </View>
@@ -219,11 +355,26 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({ onBack }) => {
         </View>
 
         {/* Smart Suggestion Banner */}
-        <View style={styles.suggestionBanner}>
-          <View style={styles.suggestionIconBox}>
-            <Sparkles size={14} color="#2563EB" strokeWidth={2.4} />
+        <View
+          style={[
+            styles.suggestionBanner,
+            {
+              borderRadius: radii.control,
+              backgroundColor: copilotAccent.tint,
+              borderColor: copilotAccent.border,
+            },
+          ]}
+        >
+          <View style={[styles.suggestionIconBox, { backgroundColor: colors.surfaceIntelligence }]}>
+            <Sparkles size={14} color={copilotAccent.primary} strokeWidth={2.4} />
           </View>
-          <Text style={styles.suggestionText} numberOfLines={2}>
+          <Text
+            style={[
+              styles.suggestionText,
+              { fontFamily: fonts.medium, color: colors.textPrimary },
+            ]}
+            numberOfLines={2}
+          >
             Smart Suggestion: Shift roadmap review to 3:30 PM for peak focus
           </Text>
         </View>
@@ -231,9 +382,20 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({ onBack }) => {
 
       {/* Interactive Hint Pill */}
       <View style={styles.hintWrap}>
-        <View style={styles.hintPill}>
-          <Pointer size={13} color="#2563EB" strokeWidth={2.4} />
-          <Text style={styles.hintText}>Tap checkboxes to test task automation</Text>
+        <View
+          style={[
+            styles.hintPill,
+            {
+              borderRadius: radii.pill,
+              backgroundColor: colors.surfaceSecondary,
+              borderColor: colors.borderSubtle,
+            },
+          ]}
+        >
+          <Pointer size={13} color={tasksAccent.primary} strokeWidth={2.4} />
+          <Text style={[styles.hintText, { fontFamily: fonts.medium, color: colors.textSecondary }]}>
+            Tap checkboxes to test task automation
+          </Text>
         </View>
       </View>
     </View>
@@ -258,45 +420,28 @@ const styles = StyleSheet.create({
     marginBottom: OnboardingSpacing.sm,
   },
   badgeText: {
-    fontFamily: Fonts.semiBold,
     fontSize: 11,
     letterSpacing: 1,
     textTransform: 'uppercase',
-    color: OnboardingColors.primaryBlueDark,
   },
   headline: {
-    fontFamily: Fonts.bold,
     fontSize: 26,
     lineHeight: 33,
-    color: OnboardingColors.primaryText,
     letterSpacing: -0.4,
     marginBottom: OnboardingSpacing.xs,
   },
   paragraph: {
-    fontFamily: Fonts.regular,
     fontSize: 14,
     lineHeight: 21,
-    color: OnboardingColors.secondaryText,
   },
   glassModule: {
     width: '100%',
-    borderRadius: OnboardingRadius.xl,
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
     borderWidth: 1,
-    borderColor: OnboardingColors.border,
     padding: OnboardingSpacing.md,
-    shadowColor: OnboardingColors.primaryText,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.05,
-    shadowRadius: 18,
-    elevation: 3,
     gap: OnboardingSpacing.md,
   },
   telemetryCard: {
-    backgroundColor: OnboardingColors.background,
-    borderRadius: OnboardingRadius.lg,
     borderWidth: 1,
-    borderColor: OnboardingColors.borderSubtle,
     padding: OnboardingSpacing.md - 2,
     gap: 10,
   },
@@ -314,29 +459,22 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
-    backgroundColor: OnboardingColors.primaryBlue,
   },
   momentumTitle: {
-    fontFamily: Fonts.semiBold,
     fontSize: 13,
-    color: OnboardingColors.primaryText,
   },
   momentumPercentText: {
-    fontFamily: Fonts.bold,
     fontSize: 15,
-    color: OnboardingColors.primaryBlueDark,
   },
   progressBarTrack: {
     width: '100%',
     height: 8,
     borderRadius: 4,
-    backgroundColor: OnboardingColors.border,
     overflow: 'hidden',
   },
   progressBarFill: {
     height: '100%',
     borderRadius: 4,
-    backgroundColor: OnboardingColors.primaryBlue,
     position: 'relative',
   },
   progressBarCapGlow: {
@@ -346,7 +484,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     width: 6,
     borderRadius: 3,
-    backgroundColor: OnboardingColors.cyanAccent,
   },
   telemetryFooter: {
     flexDirection: 'row',
@@ -360,24 +497,14 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   doneCounterText: {
-    fontFamily: Fonts.regular,
     fontSize: 12,
-    color: OnboardingColors.secondaryText,
-  },
-  doneBold: {
-    fontFamily: Fonts.semiBold,
-    color: OnboardingColors.primaryText,
   },
   remainingPill: {
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: OnboardingRadius.full,
-    backgroundColor: 'rgba(226, 232, 240, 0.7)',
   },
   remainingText: {
-    fontFamily: Fonts.medium,
     fontSize: 10,
-    color: OnboardingColors.secondaryText,
   },
   tasksStack: {
     width: '100%',
@@ -386,17 +513,9 @@ const styles = StyleSheet.create({
   taskCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: OnboardingColors.cardBackground,
-    borderRadius: OnboardingRadius.md,
     borderWidth: 1,
-    borderColor: OnboardingColors.border,
     padding: OnboardingSpacing.md - 3,
     gap: 10,
-    shadowColor: OnboardingColors.primaryText,
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 3,
-    elevation: 1,
   },
   checkbox: {
     width: 24,
@@ -405,33 +524,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkboxChecked: {
-    backgroundColor: OnboardingColors.primaryBlueDark,
-    shadowColor: OnboardingColors.primaryBlue,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.4,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  checkboxUnchecked: {
-    backgroundColor: OnboardingColors.background,
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-  },
   taskDetails: {
     flex: 1,
     minWidth: 0,
   },
   taskTitle: {
-    fontFamily: Fonts.medium,
     fontSize: 13,
     lineHeight: 18,
-    color: OnboardingColors.primaryText,
     marginBottom: 4,
-  },
-  taskTitleCompleted: {
-    color: OnboardingColors.mutedText,
-    textDecorationLine: 'line-through',
   },
   tagsRow: {
     flexDirection: 'row',
@@ -444,51 +544,17 @@ const styles = StyleSheet.create({
     paddingVertical: 1.5,
     borderRadius: OnboardingRadius.full,
   },
-  tagHigh: {
-    backgroundColor: OnboardingColors.urgentSurface,
-    borderWidth: 1,
-    borderColor: OnboardingColors.urgentBorder,
-  },
-  tagHighText: {
-    fontFamily: Fonts.bold,
+  tagPriorityText: {
     fontSize: 9,
-    color: OnboardingColors.urgent,
     textTransform: 'uppercase',
-  },
-  tagMedium: {
-    backgroundColor: OnboardingColors.warningSurface,
-    borderWidth: 1,
-    borderColor: OnboardingColors.warningBorder,
-  },
-  tagMediumText: {
-    fontFamily: Fonts.bold,
-    fontSize: 9,
-    color: OnboardingColors.warning,
-    textTransform: 'uppercase',
-  },
-  tagFinance: {
-    backgroundColor: '#F0F9FF',
-    borderWidth: 1,
-    borderColor: '#E0F2FE',
-  },
-  tagFinanceText: {
-    fontFamily: Fonts.bold,
-    fontSize: 9,
-    color: '#0284C7',
-  },
-  tagNeutral: {
-    backgroundColor: '#F1F5F9',
   },
   tagNeutralWithIcon: {
-    backgroundColor: '#F1F5F9',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
   },
   tagNeutralText: {
-    fontFamily: Fonts.medium,
     fontSize: 10,
-    color: OnboardingColors.secondaryText,
   },
   taskRightSlot: {
     width: 28,
@@ -499,7 +565,6 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: OnboardingColors.secondarySurface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -508,25 +573,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     padding: OnboardingSpacing.sm + 3,
-    borderRadius: OnboardingRadius.md,
-    backgroundColor: OnboardingColors.secondarySurface,
     borderWidth: 1,
-    borderColor: '#DBEAFE',
   },
   suggestionIconBox: {
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: '#DBEAFE',
     alignItems: 'center',
     justifyContent: 'center',
   },
   suggestionText: {
     flex: 1,
-    fontFamily: Fonts.medium,
     fontSize: 11,
     lineHeight: 16,
-    color: '#1E40AF',
   },
   hintWrap: {
     width: '100%',
@@ -539,20 +598,10 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: OnboardingRadius.full,
-    backgroundColor: OnboardingColors.cardBackground,
     borderWidth: 1,
-    borderColor: OnboardingColors.border,
-    shadowColor: OnboardingColors.primaryText,
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
-    elevation: 1,
   },
   hintText: {
-    fontFamily: Fonts.medium,
     fontSize: 11,
-    color: OnboardingColors.secondaryText,
   },
   buttonPressed: {
     opacity: 0.7,
