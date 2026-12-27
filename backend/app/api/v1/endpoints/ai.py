@@ -1,7 +1,7 @@
 import asyncio
 from datetime import datetime, timezone
 import logging
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
@@ -23,9 +23,14 @@ from app.schemas.ai import (
     AIChatRequest,
     AIChatResponse,
     AICompleteTaskPendingActionResponse,
+    AIConversationCreateRequest,
+    AIConversationDetailResponse,
+    AIConversationSummaryResponse,
+    AIConversationUpdateRequest,
     AICreateCalendarEventPendingActionResponse,
     AICreateTaskPendingActionResponse,
     AIDeleteCalendarEventPendingActionResponse,
+    AIMessageItemResponse,
     AIModelCapabilityResponse,
     AIPendingActionResponse,
     AIPermissionsResponse,
@@ -42,7 +47,12 @@ from app.schemas.ai import (
 )
 from app.schemas.calendar_event import CalendarEventResponse
 from app.schemas.task import TaskResponse
-from app.services import ai_action_service, ai_permission_service, user_preference_service
+from app.services import (
+    ai_action_service,
+    ai_conversation_service,
+    ai_permission_service,
+    user_preference_service,
+)
 from app.services.exceptions import DomainValidationError
 
 logger = logging.getLogger("lifeos.ai.endpoint")
@@ -403,6 +413,43 @@ async def ai_chat_endpoint(
             result.task_composer.model_dump(mode="python")
         )
 
+    persisted_conversation_id: Optional[str] = payload.conversation_id
+    if not result.ephemeral_mode:
+        try:
+            card_payload = {
+                "pending_action": (
+                    pending_action_response.model_dump(mode="json")
+                    if pending_action_response is not None
+                    else None
+                ),
+                "task_composer": (
+                    task_composer_response.model_dump(mode="json")
+                    if task_composer_response is not None
+                    else None
+                ),
+                "recommendation": (
+                    result.recommendation.model_dump(mode="json")
+                    if result.recommendation is not None
+                    else None
+                ),
+                "approval_prompt": (
+                    result.approval_prompt.model_dump(mode="json")
+                    if result.approval_prompt is not None
+                    else None
+                ),
+            }
+            conv = ai_conversation_service.append_chat_exchange(
+                db=db,
+                user_id=current_user.id,
+                conversation_id=payload.conversation_id,
+                user_text=payload.message,
+                assistant_text=result.content,
+                assistant_payload=card_payload,
+            )
+            persisted_conversation_id = conv.id
+        except Exception as exc:
+            logger.warning("Failed to persist AI conversation exchange: %s", exc)
+
     return AIChatResponse(
         request_id=result.request_id,
         user_id=current_user.id,
@@ -413,7 +460,7 @@ async def ai_chat_endpoint(
         privacy_level=int(result.privacy_level),
         privacy_sanitized=result.privacy_sanitized,
         ephemeral_mode=result.ephemeral_mode,
-        persisted=result.persisted,
+        persisted=result.persisted or bool(persisted_conversation_id),
         usage=AIUsageResponse(
             prompt_tokens=result.usage.prompt_tokens,
             completion_tokens=result.usage.completion_tokens,
@@ -425,6 +472,7 @@ async def ai_chat_endpoint(
         task_composer=task_composer_response,
         recommendation=result.recommendation,
         approval_prompt=result.approval_prompt,
+        conversation_id=persisted_conversation_id,
         created_at=result.created_at,
     )
 
@@ -714,3 +762,156 @@ def cancel_ai_action(
         action_type=cancelled.action_type,
         status="cancelled",
     )
+
+
+@router.get(
+    "/conversations",
+    response_model=List[AIConversationSummaryResponse],
+    summary="List authenticated user's Copilot conversation threads",
+)
+def list_ai_conversations(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    rows = ai_conversation_service.list_user_conversations(db, current_user.id)
+    return [
+        AIConversationSummaryResponse(
+            id=conv.id,
+            title=conv.title,
+            message_count=count,
+            last_message_preview=preview,
+            created_at=conv.created_at,
+            updated_at=conv.updated_at,
+        )
+        for conv, count, preview in rows
+    ]
+
+
+@router.post(
+    "/conversations",
+    response_model=AIConversationSummaryResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new Copilot conversation thread",
+)
+def create_ai_conversation(
+    payload: Optional[AIConversationCreateRequest] = Body(default=None),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    conv = ai_conversation_service.create_user_conversation(
+        db,
+        current_user.id,
+        title=payload.title if payload else None,
+    )
+    return AIConversationSummaryResponse(
+        id=conv.id,
+        title=conv.title,
+        message_count=0,
+        last_message_preview=None,
+        created_at=conv.created_at,
+        updated_at=conv.updated_at,
+    )
+
+
+@router.get(
+    "/conversations/{conversation_id}",
+    response_model=AIConversationDetailResponse,
+    summary="Get a Copilot conversation thread with all messages",
+)
+def get_ai_conversation_detail(
+    conversation_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    result = ai_conversation_service.get_user_conversation_with_messages(
+        db, current_user.id, conversation_id
+    )
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found.",
+        )
+    conv, messages = result
+    return AIConversationDetailResponse(
+        id=conv.id,
+        title=conv.title,
+        created_at=conv.created_at,
+        updated_at=conv.updated_at,
+        messages=[
+            AIMessageItemResponse(
+                id=m.id,
+                conversation_id=m.conversation_id,
+                sender="user" if m.sender == "user" else "assistant",
+                content=m.content,
+                payload=ai_conversation_service.parse_message_payload(m.payload_json),
+                created_at=m.created_at,
+            )
+            for m in messages
+        ],
+    )
+
+
+@router.patch(
+    "/conversations/{conversation_id}",
+    response_model=AIConversationSummaryResponse,
+    summary="Rename a Copilot conversation thread",
+)
+def rename_ai_conversation(
+    conversation_id: str,
+    payload: AIConversationUpdateRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    conv = ai_conversation_service.rename_user_conversation(
+        db, current_user.id, conversation_id, payload.title
+    )
+    if conv is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found.",
+        )
+    return AIConversationSummaryResponse(
+        id=conv.id,
+        title=conv.title,
+        message_count=len(conv.messages) if conv.messages else 0,
+        last_message_preview=None,
+        created_at=conv.created_at,
+        updated_at=conv.updated_at,
+    )
+
+
+@router.delete(
+    "/conversations/{conversation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a single Copilot conversation thread",
+)
+def delete_ai_conversation(
+    conversation_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    deleted = ai_conversation_service.delete_user_conversation(
+        db, current_user.id, conversation_id
+    )
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found.",
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/conversations",
+    status_code=status.HTTP_200_OK,
+    summary="Clear all Copilot conversation threads for the authenticated user",
+)
+def clear_ai_conversations(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    deleted_count = ai_conversation_service.clear_user_conversations(
+        db, current_user.id
+    )
+    return {"deleted": deleted_count}
+

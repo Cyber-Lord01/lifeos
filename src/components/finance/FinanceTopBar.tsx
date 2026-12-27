@@ -1,187 +1,221 @@
 import React from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-  Image,
-} from 'react-native';
-import { Bell, Infinity as InfinityIcon } from 'lucide-react-native';
-import { Colors, Fonts as FontFamily, BorderRadius } from '../../constants/theme';
-import { useLifeOS } from '../../context/LifeOSContext';
-import { getUserInitials } from '../../utils/userUtils';
+import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { ChevronLeft, ChevronRight, Plus, Wallet } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
+import { FINANCE_MONTH_OPTIONS, FinanceMonthKey } from './FinancePeriodHeader';
 
-interface FinanceTopBarProps {
-  onNotificationPress?: () => void;
+export interface FinanceTopBarProps {
+  selectedMonth?: FinanceMonthKey;
+  onSelectMonth?: (month: FinanceMonthKey) => void;
+  onAddPress?: () => void;
+  addAccessibilityLabel?: string;
   onProfilePress?: () => void;
 }
 
+/**
+ * Compact Apple Studio floating header pill for Finance.
+ * Unifies Finance identity, month switcher (< Oct 2024 >), and contextual + action.
+ */
 export const FinanceTopBar: React.FC<FinanceTopBarProps> = ({
-  onNotificationPress,
-  onProfilePress,
+  selectedMonth = '2024-10',
+  onSelectMonth,
+  onAddPress,
+  addAccessibilityLabel = 'Add transaction',
 }) => {
-  const { user, unreadNotificationsCount, markNotificationsRead } = useLifeOS();
+  const { colors, fonts, radii, shadows } = useTheme();
+  const currentIdx = Math.max(
+    0,
+    FINANCE_MONTH_OPTIONS.findIndex((m) => m.key === selectedMonth)
+  );
+  const currentMeta = FINANCE_MONTH_OPTIONS[currentIdx] || FINANCE_MONTH_OPTIONS[0];
+  const canGoOlder = currentIdx < FINANCE_MONTH_OPTIONS.length - 1;
+  const canGoNewer = currentIdx > 0;
 
-  const handleBellPress = () => {
-    markNotificationsRead();
-    onNotificationPress?.();
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
+
+  const handleOlder = () => {
+    if (canGoOlder && onSelectMonth) {
+      onSelectMonth(FINANCE_MONTH_OPTIONS[currentIdx + 1].key);
+    }
+  };
+
+  const handleNewer = () => {
+    if (canGoNewer && onSelectMonth) {
+      onSelectMonth(FINANCE_MONTH_OPTIONS[currentIdx - 1].key);
+    }
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.leftRow}>
-        <View style={styles.emblemBox}>
-          <InfinityIcon size={18} color={Colors.primary} strokeWidth={2.2} />
-          <Text style={styles.emblemSubtext}>LifeOS</Text>
+    <View
+      testID="finance-top-bar"
+      style={[
+        styles.pillCard,
+        shadows.floating,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+          borderRadius: radii.pill,
+        },
+      ]}
+    >
+      {/* Left: Monochrome Wallet Icon + Active Month */}
+      <View style={styles.leftGroup}>
+        <View style={[styles.iconCircle, { backgroundColor: colors.accentCyan }]}>
+          <Wallet size={16} color={colors.onAccentCyan} strokeWidth={2.2} />
         </View>
-        <View style={styles.titleStack}>
-          <Text style={styles.overlineText}>LIFEOS</Text>
-          <Text style={styles.screenTitle}>Finance</Text>
+        <View style={styles.titleCol}>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.title,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            Finance
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.subtitle,
+              { fontFamily: fonts.regular, color: colors.textMuted },
+            ]}
+          >
+            {currentMeta.label}
+          </Text>
         </View>
       </View>
 
-      <View style={styles.rightRow}>
-        <Pressable
-          onPress={handleBellPress}
-          style={({ pressed }) => [
-            styles.bellButton,
-            pressed && styles.buttonPressed,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={
-            unreadNotificationsCount > 0
-              ? `Notifications, ${unreadNotificationsCount} unread`
-              : 'Notifications, no unread'
-          }
-          hitSlop={10}
-        >
-          <Bell size={20} color="#424846" strokeWidth={2} />
-          {unreadNotificationsCount > 0 && <View style={styles.unreadDot} />}
-        </Pressable>
+      {/* Right: Month Chevrons + Contextual + Add */}
+      <View style={styles.rightGroup}>
+        {onSelectMonth ? (
+          <View style={styles.chevronPair}>
+            <Pressable
+              testID="finance-prev-month-btn"
+              onPress={handleOlder}
+              disabled={!canGoOlder}
+              style={({ pressed }) => [
+                styles.iconBtn,
+                { backgroundColor: colors.surfaceSecondary },
+                !canGoOlder && styles.disabledBtn,
+                webPointer,
+                pressed && canGoOlder ? styles.pressed : null,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Previous month"
+              hitSlop={6}
+            >
+              <ChevronLeft size={16} color={colors.textPrimary} strokeWidth={2.2} />
+            </Pressable>
+            <Pressable
+              testID="finance-next-month-btn"
+              onPress={handleNewer}
+              disabled={!canGoNewer}
+              style={({ pressed }) => [
+                styles.iconBtn,
+                { backgroundColor: colors.surfaceSecondary },
+                !canGoNewer && styles.disabledBtn,
+                webPointer,
+                pressed && canGoNewer ? styles.pressed : null,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Next month"
+              hitSlop={6}
+            >
+              <ChevronRight size={16} color={colors.textPrimary} strokeWidth={2.2} />
+            </Pressable>
+          </View>
+        ) : null}
 
-        <Pressable
-          onPress={onProfilePress}
-          style={({ pressed }) => [
-            styles.avatarButton,
-            pressed && styles.buttonPressed,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={`Profile, ${user.name}`}
-          hitSlop={8}
-        >
-          {user.avatarUrl ? (
-            <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />
-          ) : (
-            <View style={styles.avatarFallback}>
-              <Text style={styles.avatarInitials}>{getUserInitials(user.name)}</Text>
-            </View>
-          )}
-        </Pressable>
+        {onAddPress ? (
+          <Pressable
+            testID="finance-add-btn"
+            onPress={onAddPress}
+            style={({ pressed }) => [
+              styles.addBtn,
+              { backgroundColor: colors.accentCyan },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={addAccessibilityLabel}
+            hitSlop={6}
+          >
+            <Plus size={17} color={colors.onAccentCyan} strokeWidth={2.4} />
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  pillCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 12,
-    backgroundColor: 'rgba(249, 249, 255, 0.88)',
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderWidth: 1,
+    marginBottom: 14,
+    gap: 8,
   },
-  leftRow: {
+  leftGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flex: 1,
+    minWidth: 0,
   },
-  emblemBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: Colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.35)',
+  iconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emblemSubtext: {
-    fontFamily: FontFamily.bold,
-    fontSize: 6.5,
-    color: Colors.primary,
-    marginTop: -2,
-    letterSpacing: 0.2,
+  titleCol: {
+    flex: 1,
+    minWidth: 0,
   },
-  titleStack: {
-    justifyContent: 'center',
-  },
-  overlineText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    lineHeight: 12,
-    letterSpacing: 1.0,
-    color: Colors.secondary,
-    textTransform: 'uppercase',
-  },
-  screenTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 16,
+  title: {
+    fontSize: 15,
     lineHeight: 20,
-    color: Colors.onSurface,
     letterSpacing: -0.2,
   },
-  rightRow: {
+  subtitle: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
+  rightGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  bellButton: {
-    width: 40,
-    height: 40,
-    borderRadius: BorderRadius.full,
+  chevronPair: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  iconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
   },
-  unreadDot: {
-    position: 'absolute',
-    top: 10,
-    right: 11,
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: Colors.primary,
-    borderWidth: 1.5,
-    borderColor: Colors.background,
+  disabledBtn: {
+    opacity: 0.35,
   },
-  avatarButton: {
+  addBtn: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    overflow: 'hidden',
-    borderWidth: 2,
-    borderColor: Colors.surfaceContainerHighest,
-    backgroundColor: Colors.surfaceContainerHigh,
-  },
-  avatarImage: {
-    width: '100%',
-    height: '100%',
-  },
-  avatarFallback: {
-    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.secondaryContainer,
   },
-  avatarInitials: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 12,
-    color: Colors.onSecondaryContainer,
-  },
-  buttonPressed: {
-    opacity: 0.72,
-    transform: [{ scale: 0.97 }],
+  pressed: {
+    opacity: 0.84,
+    transform: [{ scale: 0.94 }],
   },
 });

@@ -7,7 +7,8 @@ import {
   Text,
   View,
 } from 'react-native';
-import { BorderRadius, Colors, Fonts as FontFamily, Spacing } from '../../constants/theme';
+import { BorderRadius, Fonts as FontFamily, Spacing } from '../../constants/theme';
+import { useTheme } from '../../context/ThemeContext';
 import { formatElapsedDuration } from '../../utils/aiActivityTrace';
 
 export { formatElapsedDuration };
@@ -310,10 +311,10 @@ export const AIActivityLoader: React.FC<AIActivityLoaderProps> = ({
   showTimer = true,
   operationKey = 'default',
   startedAtMs,
-  accentColor = Colors.cyanBlue,
-  borderColor = 'rgba(56, 189, 248, 0.34)',
-  badgeBg = 'rgba(56, 189, 248, 0.14)',
-  textColor = '#ECFEFF',
+  accentColor,
+  borderColor,
+  badgeBg,
+  textColor,
   accessibilityRole,
   testID = 'copilot-activity-indicator',
   labelTestID = 'copilot-activity-label',
@@ -321,6 +322,13 @@ export const AIActivityLoader: React.FC<AIActivityLoaderProps> = ({
   gridTestID = 'pixel-grid-matrix',
   reduceMotionOverride,
 }) => {
+  const { colors, fonts, isDark } = useTheme();
+  const resolvedAccent = accentColor ?? colors.accentBlue;
+  const resolvedBorder = borderColor ?? colors.borderSubtle;
+  const resolvedBadgeBg =
+    badgeBg ?? (isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.04)');
+  const resolvedText = textColor ?? colors.textSecondary;
+
   const animatedAvailable = hasNativeAnimatedDriver();
   const [systemReduceMotion, setSystemReduceMotion] = useState<boolean>(false);
 
@@ -428,7 +436,7 @@ export const AIActivityLoader: React.FC<AIActivityLoaderProps> = ({
     }
 
     if (shimmerVal) {
-      shimmerVal.setValue(0.6);
+      shimmerVal.setValue(0.55);
       const shimmerLoop = Animated.loop(
         Animated.sequence([
           Animated.timing(shimmerVal, {
@@ -438,7 +446,7 @@ export const AIActivityLoader: React.FC<AIActivityLoaderProps> = ({
             useNativeDriver: true,
           }),
           Animated.timing(shimmerVal, {
-            toValue: 0.6,
+            toValue: 0.55,
             duration: 1050,
             ...(easeInOut ? { easing: easeInOut } : {}),
             useNativeDriver: true,
@@ -459,7 +467,10 @@ export const AIActivityLoader: React.FC<AIActivityLoaderProps> = ({
 
   const labelContent = (
     <Text
-      style={[styles.labelText, { color: textColor }]}
+      style={[
+        styles.labelText,
+        { fontFamily: fonts.medium, color: resolvedText },
+      ]}
       testID={labelTestID}
       numberOfLines={1}
     >
@@ -477,9 +488,12 @@ export const AIActivityLoader: React.FC<AIActivityLoaderProps> = ({
     >
       <View
         style={[
-          styles.glassPill,
+          styles.inlineRow,
           {
-            borderColor,
+            backgroundColor: isDark
+              ? 'rgba(255, 255, 255, 0.04)'
+              : 'rgba(255, 255, 255, 0.65)',
+            borderColor: resolvedBorder,
           },
         ]}
       >
@@ -487,9 +501,9 @@ export const AIActivityLoader: React.FC<AIActivityLoaderProps> = ({
           variant={variant}
           shouldAnimatePixels={shouldAnimatePixels}
           pixelValues={pixelValues}
-          accentColor={accentColor}
-          borderColor={borderColor}
-          badgeBg={badgeBg}
+          accentColor={resolvedAccent}
+          borderColor={resolvedBorder}
+          badgeBg={resolvedBadgeBg}
           gridTestID={gridTestID}
         />
         {shouldAnimatePixels && shimmerValueRef.current ? (
@@ -509,7 +523,7 @@ export const AIActivityLoader: React.FC<AIActivityLoaderProps> = ({
             active={Boolean(isAnimating)}
             resetKey={operationKey}
             startedAtMs={startedAtMs}
-            textColor={textColor}
+            textColor={colors.textMuted}
             testID={timerTestID}
           />
         ) : null}
@@ -523,27 +537,20 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'flex-start',
   },
-  glassPill: {
+  inlineRow: {
     flexDirection: 'row',
     alignItems: 'center',
     maxWidth: '100%',
-    gap: Spacing.sm + 2,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: BorderRadius.xl,
-    borderTopLeftRadius: BorderRadius.sm,
-    backgroundColor: 'rgba(11, 18, 32, 0.92)',
+    gap: Spacing.sm,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
     borderWidth: 1,
-    shadowColor: Colors.deepNavy,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 14,
-    elevation: 3,
   },
   gridWell: {
-    width: 26,
-    height: 26,
-    borderRadius: BorderRadius.md - 2,
+    width: 22,
+    height: 22,
+    borderRadius: 7,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -568,21 +575,19 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.medium,
     fontSize: 13,
     lineHeight: 18,
-    letterSpacing: 0.1,
+    letterSpacing: -0.1,
   },
   timerChip: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
     borderRadius: BorderRadius.sm,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     flexShrink: 0,
   },
   timerText: {
     fontFamily: FontFamily.medium,
-    fontSize: 11,
+    fontSize: 11.5,
     lineHeight: 15,
-    letterSpacing: 0.2,
-    opacity: 0.78,
+    letterSpacing: 0.1,
     fontVariant: ['tabular-nums'],
   },
 });

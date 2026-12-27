@@ -1,49 +1,73 @@
 import React from 'react';
-import { View, Text, Pressable, Image, StyleSheet } from 'react-native';
-import { Bell, Infinity as InfinityIcon } from 'lucide-react-native';
-import { Colors, Fonts } from '../../constants/theme';
+import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Bell, Pencil, User } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
 import { useLifeOS } from '../../context/LifeOSContext';
-import { getUserInitials } from '../../utils/userUtils';
 
 interface ProfileTopBarProps {
   onEditProfilePress?: () => void;
   onNotificationsPress?: () => void;
 }
 
+/**
+ * Compact Apple Studio floating header pill for Profile & Settings.
+ */
 export const ProfileTopBar: React.FC<ProfileTopBarProps> = ({
   onEditProfilePress,
   onNotificationsPress,
 }) => {
   const { user, unreadNotificationsCount, markNotificationsRead } = useLifeOS();
+  const { colors, fonts, radii, shadows } = useTheme();
 
   const handleBellPress = () => {
     markNotificationsRead();
     onNotificationsPress?.();
   };
 
-  const initials = getUserInitials(user.name);
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
 
   return (
-    <View style={styles.container}>
-      {/* Left: Brand Emblem & Title */}
-      <View style={styles.leftRow}>
-        <View style={styles.logoEmblem}>
-          <InfinityIcon size={16} color={Colors.primary} strokeWidth={2.2} />
-          <Text style={styles.emblemSubtext}>LifeOS</Text>
+    <View
+      testID="profile-top-bar"
+      style={[
+        styles.pillCard,
+        shadows.floating,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+          borderRadius: radii.pill,
+        },
+      ]}
+    >
+      <View style={styles.leftGroup}>
+        <View style={[styles.iconCircle, { backgroundColor: colors.accentCyan }]}>
+          <User size={16} color={colors.onAccentCyan} strokeWidth={2.2} />
         </View>
-        <View style={styles.brandTextCol}>
-          <Text style={styles.brandSubtitle}>LIFEOS</Text>
-          <Text style={styles.screenTitle}>Profile</Text>
+        <View style={styles.titleCol}>
+          <Text
+            numberOfLines={1}
+            style={[styles.title, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}
+          >
+            Profile
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[styles.subtitle, { fontFamily: fonts.regular, color: colors.textMuted }]}
+          >
+            {user.tier || 'LifeOS Studio'}
+          </Text>
         </View>
       </View>
 
-      {/* Right: Notification Bell & User Avatar */}
-      <View style={styles.rightRow}>
+      <View style={styles.rightGroup}>
         <Pressable
           onPress={handleBellPress}
           style={({ pressed }) => [
-            styles.iconButton,
-            pressed && styles.buttonPressed,
+            styles.iconBtn,
+            { backgroundColor: colors.surfaceSecondary },
+            webPointer,
+            pressed && styles.pressed,
           ]}
           accessibilityRole="button"
           accessibilityLabel={
@@ -51,131 +75,118 @@ export const ProfileTopBar: React.FC<ProfileTopBarProps> = ({
               ? `Notifications, ${unreadNotificationsCount} unread`
               : 'Notifications, no unread'
           }
-          hitSlop={10}
-        >
-          <Bell size={21} color={Colors.onSurfaceVariant} strokeWidth={1.9} />
-          {unreadNotificationsCount > 0 && <View style={styles.unreadDot} />}
-        </Pressable>
-
-        <Pressable
-          onPress={onEditProfilePress}
-          style={({ pressed }) => [
-            styles.avatarWrapper,
-            pressed && styles.buttonPressed,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={`Edit Profile, ${user.name}`}
           hitSlop={8}
         >
-          {user.avatarUrl ? (
-            <Image
-              source={{ uri: user.avatarUrl }}
-              style={styles.avatarImage}
-            />
-          ) : (
-            <View style={styles.avatarFallback}>
-              <Text style={styles.avatarInitials}>{initials}</Text>
-            </View>
-          )}
+          <Bell size={16} color={colors.textPrimary} strokeWidth={2} />
+          {unreadNotificationsCount > 0 ? (
+            <View style={[styles.unreadDot, { backgroundColor: colors.accentBlue }]} />
+          ) : null}
         </Pressable>
+
+        {onEditProfilePress ? (
+          <Pressable
+            onPress={onEditProfilePress}
+            style={({ pressed }) => [
+              styles.editPill,
+              {
+                backgroundColor: colors.accentCyan,
+                borderRadius: radii.pill,
+              },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit Profile, ${user.name}`}
+            hitSlop={6}
+          >
+            <Pencil size={12.5} color={colors.onAccentCyan} strokeWidth={2.2} />
+            <Text
+              style={[
+                styles.editPillText,
+                { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+              ]}
+            >
+              Edit
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    height: 56,
+  pillCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderWidth: 1,
+    marginBottom: 14,
+    gap: 8,
   },
-  leftRow: {
+  leftGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flex: 1,
+    minWidth: 0,
   },
-  logoEmblem: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
-    backgroundColor: '#EFF1F5',
+  iconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emblemSubtext: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 6.5,
-    lineHeight: 8,
-    color: Colors.primary,
-    marginTop: 1,
+  titleCol: {
+    flex: 1,
+    minWidth: 0,
   },
-  brandTextCol: {
-    flexDirection: 'column',
-  },
-  brandSubtitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 10,
-    lineHeight: 13,
-    letterSpacing: 0.8,
-    color: Colors.secondary,
-    textTransform: 'uppercase',
-  },
-  screenTitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 16,
+  title: {
+    fontSize: 15,
     lineHeight: 20,
-    color: Colors.onSurface,
+    letterSpacing: -0.2,
   },
-  rightRow: {
+  subtitle: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
+  rightGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  iconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
   unreadDot: {
     position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: Colors.primary,
+    top: 7,
+    right: 7,
+    width: 6.5,
+    height: 6.5,
+    borderRadius: 3.25,
   },
-  avatarWrapper: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 2,
-    borderColor: Colors.surfaceContainerHighest,
-    overflow: 'hidden',
-    backgroundColor: Colors.surfaceContainer,
-  },
-  avatarImage: {
-    width: '100%',
-    height: '100%',
-  },
-  avatarFallback: {
-    flex: 1,
+  editPill: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primaryContainer,
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
   },
-  avatarInitials: {
-    fontFamily: Fonts.semiBold,
+  editPillText: {
     fontSize: 12,
-    color: Colors.onPrimary,
+    lineHeight: 15,
   },
-  buttonPressed: {
-    opacity: 0.75,
-    transform: [{ scale: 0.96 }],
+  pressed: {
+    opacity: 0.84,
+    transform: [{ scale: 0.95 }],
   },
 });

@@ -1,3 +1,6 @@
+export { AmbientHalo } from './AmbientHalo';
+export type { AmbientHaloProps, AmbientHaloTone } from './AmbientHalo';
+
 export { Badge } from './Badge';
 export type { BadgeProps, BadgeSize, BadgeTone } from './Badge';
 
@@ -41,5 +44,26 @@ export type {
   ResponsiveGridProps,
 } from './ResponsiveContainer';
 
+export {
+  AnimatedDisclosure,
+  FloatingUndoToast,
+  OdometerCounter,
+  SegmentedProgressBar,
+  SlidingSegmentedControl,
+  SpringEntrance,
+} from './MotionPrimitives';
+export type {
+  AnimatedDisclosureProps,
+  FloatingUndoToastProps,
+  OdometerCounterProps,
+  SegmentedOption,
+  SegmentedProgressBarProps,
+  SlidingSegmentedControlProps,
+  SpringEntranceProps,
+} from './MotionPrimitives';
+
 export { ScreenHeader } from './ScreenHeader';
 export type { ScreenHeaderProps } from './ScreenHeader';
+
+export * from './SkeletonLoader';
+export * from './ConfirmDialog';

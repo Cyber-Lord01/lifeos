@@ -66,6 +66,7 @@ import {
 } from '../utils/financeUtils';
 import {
   AI_MAX_MESSAGE_LENGTH,
+  AIConversationSummary,
   ClassifiedAiError,
   DEFAULT_AI_PERMISSIONS,
   DEFAULT_AI_PREFERENCES,
@@ -73,12 +74,17 @@ import {
   classifyAiActionError,
   classifyAiChatError,
   classifyTaskComposerError,
+  clearAllAiConversations,
   confirmAiAction,
+  deleteAiConversation,
   deriveCopilotSyncFeedback,
   formatAiSettingsError,
+  getAiConversation,
   getAiPermissions,
   getAiPreferences,
   isPendingActionExpired,
+  listAiConversations,
+  mapBackendMessageToChatMessage,
   parseBackendPendingAction,
   proposeTaskFromComposer,
   sendAiChatMessage,
@@ -443,6 +449,13 @@ interface LifeOSContextType {
   sendChatMessage: (text: string) => Promise<void>;
   cancelActiveChatRequest: () => void;
   clearAssistantError: () => void;
+  conversations: AIConversationSummary[];
+  activeConversationId: string | null;
+  isLoadingConversations: boolean;
+  refreshConversations: () => Promise<void>;
+  startNewConversation: () => void;
+  selectConversation: (conversationId: string) => Promise<void>;
+  deleteConversation: (conversationId: string) => Promise<void>;
   pendingProfileModal: ProfileModalType | null;
   requestOpenProfileModal: (modal: ProfileModalType) => void;
   consumePendingProfileModal: () => ProfileModalType | null;
@@ -504,6 +517,11 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isFinanceSyncing, setIsFinanceSyncing] = useState<boolean>(false);
   const [financeSyncStatus, setFinanceSyncStatus] = useState<TaskSyncState>('idle');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(initialChatMessages);
+  const [conversations, setConversations] = useState<AIConversationSummary[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const activeConversationIdRef = useRef<string | null>(null);
+  activeConversationIdRef.current = activeConversationId;
+  const [isLoadingConversations, setIsLoadingConversations] = useState<boolean>(false);
   const [chatOperationTraces, setChatOperationTraces] = useState<AIOperationTrace[]>([]);
   const [isAssistantThinking, setIsAssistantThinking] = useState<boolean>(false);
   const [assistantError, setAssistantError] = useState<string | null>(null);
@@ -3917,6 +3935,9 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const response = await sendAiChatMessage(trimmed, {
           signal: controller.signal,
           ...(activeTaskDraftPayload ? { activeTaskDraft: activeTaskDraftPayload } : {}),
+          ...(activeConversationIdRef.current
+            ? { conversationId: activeConversationIdRef.current }
+            : {}),
         });
 
         if (
@@ -3925,6 +3946,18 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           currentUserIdRef.current !== opUserId
         ) {
           return { ok: false, cancelled: true };
+        }
+
+        if (response.conversation_id) {
+          activeConversationIdRef.current = response.conversation_id;
+          setActiveConversationId(response.conversation_id);
+          listAiConversations()
+            .then((rows) => {
+              if (currentUserIdRef.current === opUserId) {
+                setConversations(rows);
+              }
+            })
+            .catch(() => {});
         }
 
         const replyTime = new Date().toLocaleTimeString([], {
@@ -4804,8 +4837,84 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
+  const refreshConversations = useCallback(async () => {
+    const opUserId = currentUserIdRef.current;
+    if (!opUserId) return;
+    setIsLoadingConversations(true);
+    try {
+      const rows = await listAiConversations();
+      if (currentUserIdRef.current === opUserId) {
+        setConversations(rows);
+      }
+    } catch {
+      // Keep existing sidebar list on transient network failure
+    } finally {
+      if (currentUserIdRef.current === opUserId) {
+        setIsLoadingConversations(false);
+      }
+    }
+  }, []);
+
+  const startNewConversation = useCallback(() => {
+    abortAndResetChatSession();
+    activeConversationIdRef.current = null;
+    setActiveConversationId(null);
+    setChatMessages([]);
+  }, [abortAndResetChatSession]);
+
+  const selectConversation = useCallback(
+    async (conversationId: string) => {
+      const opUserId = currentUserIdRef.current;
+      if (!conversationId || !opUserId) return;
+      abortAndResetChatSession();
+      activeConversationIdRef.current = conversationId;
+      setActiveConversationId(conversationId);
+      setIsLoadingConversations(true);
+      try {
+        const detail = await getAiConversation(conversationId);
+        if (
+          currentUserIdRef.current !== opUserId ||
+          activeConversationIdRef.current !== conversationId
+        ) {
+          return;
+        }
+        setChatMessages(detail.messages.map(mapBackendMessageToChatMessage));
+      } catch {
+        // Leave current state intact if fetch fails
+      } finally {
+        if (currentUserIdRef.current === opUserId) {
+          setIsLoadingConversations(false);
+        }
+      }
+    },
+    [abortAndResetChatSession]
+  );
+
+  const deleteConversation = useCallback(
+    async (conversationId: string) => {
+      if (!conversationId) return;
+      try {
+        await deleteAiConversation(conversationId);
+      } catch {
+        // Continue removing optimistically if already deleted
+      }
+      setConversations((prev) => prev.filter((c) => c.id !== conversationId));
+      if (activeConversationIdRef.current === conversationId) {
+        abortAndResetChatSession();
+        activeConversationIdRef.current = null;
+        setActiveConversationId(null);
+        setChatMessages([]);
+      }
+    },
+    [abortAndResetChatSession]
+  );
+
   const clearCompanionHistory = useCallback(() => {
     abortAndResetChatSession();
+    activeConversationIdRef.current = null;
+    setActiveConversationId(null);
+    setConversations([]);
+    clearAllAiConversations().catch(() => {});
     setChatMessages([
       {
         id: `msg-reset-${Date.now()}`,
@@ -5207,6 +5316,13 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       sendChatMessage,
       cancelActiveChatRequest,
       clearAssistantError,
+      conversations,
+      activeConversationId,
+      isLoadingConversations,
+      refreshConversations,
+      startNewConversation,
+      selectConversation,
+      deleteConversation,
       pendingProfileModal,
       requestOpenProfileModal,
       consumePendingProfileModal,
@@ -5321,6 +5437,13 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       sendChatMessage,
       cancelActiveChatRequest,
       clearAssistantError,
+      conversations,
+      activeConversationId,
+      isLoadingConversations,
+      refreshConversations,
+      startNewConversation,
+      selectConversation,
+      deleteConversation,
       pendingProfileModal,
       requestOpenProfileModal,
       consumePendingProfileModal,

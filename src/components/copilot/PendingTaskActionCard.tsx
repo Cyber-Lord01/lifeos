@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import {
   AlertCircle,
   Calendar,
@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { Colors, Fonts as FontFamily } from '../../constants/theme';
+import { useTheme } from '../../context/ThemeContext';
 import {
   AIActionType,
   AIPendingCalendarEventUpdateProposal,
@@ -26,6 +27,7 @@ interface PendingTaskActionCardProps {
   action: CopilotPendingActionState;
   onConfirm?: (messageId: string, actionId: string) => void;
   onCancel?: (messageId: string, actionId: string) => void;
+  onAskAgain?: () => void;
 }
 
 function capitalizeWord(value?: string | null): string | null {
@@ -212,7 +214,9 @@ export const PendingTaskActionCard: React.FC<PendingTaskActionCardProps> = ({
   action,
   onConfirm,
   onCancel,
+  onAskAgain,
 }) => {
+  const { colors, isDark } = useTheme();
   const isCompleteAction = action.actionType === 'complete_task';
   const isCalendarCreateAction = action.actionType === 'create_calendar_event';
   const isCalendarUpdateAction = action.actionType === 'update_calendar_event';
@@ -337,14 +341,36 @@ export const PendingTaskActionCard: React.FC<PendingTaskActionCardProps> = ({
       ? proposedCalendarEventUpdate!.after
       : proposedCalendarEvent;
 
+  const webGlassCard: ViewStyle | undefined =
+    Platform.OS === 'web'
+      ? ({
+          backdropFilter: 'blur(24px) saturate(185%)',
+          WebkitBackdropFilter: 'blur(24px) saturate(185%)',
+          boxShadow: isDark
+            ? '0 10px 28px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255,255,255,0.16)'
+            : '0 10px 28px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255,255,255,0.9)',
+        } as unknown as ViewStyle)
+      : undefined;
+
   return (
     <View
-      style={styles.card}
+      style={[
+        styles.card,
+        {
+          backgroundColor: isDark
+            ? 'rgba(21, 23, 27, 0.68)'
+            : 'rgba(251, 251, 253, 0.68)',
+          borderColor: isDark
+            ? 'rgba(255, 255, 255, 0.14)'
+            : 'rgba(255, 255, 255, 0.88)',
+        },
+        webGlassCard,
+      ]}
       testID={`pending-task-action-card-${action.actionId}`}
     >
       {/* Header Row */}
       <View style={styles.headerRow}>
-        <Text style={styles.overline}>
+        <Text style={[styles.overline, { color: colors.accentBlue }]}>
           {isCalendarDeleteAction
             ? 'PROPOSED CALENDAR DELETION'
             : isCalendarUpdateAction
@@ -754,6 +780,22 @@ export const PendingTaskActionCard: React.FC<PendingTaskActionCardProps> = ({
             </Pressable>
           ) : null}
         </View>
+      ) : (effectiveStatus === 'expired' || effectiveStatus === 'unavailable') && onAskAgain ? (
+        <View style={styles.actionsRow}>
+          <Pressable
+            testID="ask-again-pending-action-btn"
+            onPress={onAskAgain}
+            style={({ pressed }) => [
+              styles.confirmBtn,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Ask Copilot again to renew this proposal"
+            hitSlop={6}
+          >
+            <Text style={styles.confirmBtnText}>Ask again</Text>
+          </Pressable>
+        </View>
       ) : null}
     </View>
   );
@@ -761,13 +803,13 @@ export const PendingTaskActionCard: React.FC<PendingTaskActionCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    marginTop: 14,
-    backgroundColor: Colors.surfaceContainerLow,
-    borderRadius: 16,
-    padding: 15,
+    marginTop: 12,
+    backgroundColor: Colors.surfaceContainerLowest,
+    borderRadius: 22,
+    padding: 16,
     gap: 10,
     borderWidth: 1,
-    borderColor: 'rgba(20, 74, 65, 0.14)',
+    borderColor: Colors.border,
   },
   headerRow: {
     flexDirection: 'row',

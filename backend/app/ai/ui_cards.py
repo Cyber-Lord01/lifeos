@@ -25,22 +25,26 @@ _TASK_COMPOSER_EXCLUDE_RE = re.compile(
     re.IGNORECASE,
 )
 _TASK_COMPOSER_INTENT_RE = re.compile(
-    r"\b(?:"
-    r"help\s+me\s+(?:create|add|make|draft|build)\s+(?:a\s+)?(?:new\s+)?task|"
-    r"(?:create|add|make|draft|start|open)\s+(?:a\s+)?(?:new\s+)?(?:[a-z0-9\-]+\s+){0,3}task|"
-    r"new\s+task\s+draft|"
+    r"(?:\b(?:"
+    r"help\s+me\s+(?:create|add|make|draft|build|start|set\s+up)\s+(?:a\s+)?(?:new\s+)?(?:[a-z0-9\-]+\s+){0,3}(?:task|project|goal|routine|habit|reminder|plan|checklist|todo|to-do|item)|"
+    r"(?:create|add|make|draft|start|open|build|set\s+up)\s+(?:a\s+)?(?:new\s+)?(?:[a-z0-9\-]+\s+){0,3}(?:task|project|goal|routine|habit|reminder|checklist|todo|to-do)|"
+    r"new\s+(?:task|project)\s+draft|"
     r"update\s+(?:the\s+)?(?:active\s+)?task\s+draft"
-    r")\b",
+    r")\b|(?:^|\s)/task\b)",
     re.IGNORECASE,
 )
 
 _RECOMMENDATION_INTENT_RE = re.compile(
     r"\b(?:"
-    r"recommend(?:ation|ations)?\s+(?:card|for|on|what|how)|"
+    r"recommend(?:ation|ations)?(?:\s+(?:card|for|on|what|how|me))?|"
     r"give\s+me\s+(?:a\s+)?recommendation(?:s)?|"
     r"show\s+(?:me\s+)?(?:a\s+)?recommendation(?:s)?|"
     r"what\s+do\s+you\s+recommend|"
-    r"prioritize\s+my\s+(?:tasks|day|schedule|work)"
+    r"what\s+should\s+i\s+(?:focus\s+on|prioritize|do\s+first|work\s+on)|"
+    r"prioritize\s+my\s+(?:tasks|day|week|schedule|work)|"
+    r"(?:help\s+me\s+)?(?:organis|organiz)e\s+my\s+(?:week|day|schedule|tasks)|"
+    r"(?:help\s+me\s+)?plan\s+my\s+(?:week|day|schedule)|"
+    r"suggest\s+(?:a\s+)?(?:plan|schedule|focus|routine|way\s+to)"
     r")\b",
     re.IGNORECASE,
 )
@@ -52,7 +56,7 @@ _APPROVAL_INTENT_RE = re.compile(
     r"questionnaire|"
     r"interactive\s+(?:options|questions|choices)|"
     r"approval\s+card|"
-    r"help\s+me\s+(?:decide|choose|pick)\s+with\s+(?:options|questions)|"
+    r"help\s+me\s+(?:decide|choose|pick)(?:\s+with\s+(?:options|questions))?|"
     r"plan\s+my\s+(?:week|day)\s+with\s+(?:options|questions)"
     r")\b",
     re.IGNORECASE,

@@ -1,32 +1,197 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  Modal,
-  Pressable,
-  TextInput,
-  ScrollView,
+  Animated,
   KeyboardAvoidingView,
+  Modal,
   Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  ViewStyle,
 } from 'react-native';
 import {
-  X,
-  Check,
-  Trash2,
   AlertTriangle,
+  Check,
+  Pause,
+  Play,
+  Plus,
+  Trash2,
+  X,
   Zap,
-  ArrowDown,
-  ArrowUp,
 } from 'lucide-react-native';
-import { Colors, Fonts as FontFamily, BorderRadius } from '../../constants/theme';
-import { Transaction, Bill, SubscriptionService } from '../../types';
-import { NewTransactionInput, NewBillInput, NewSubscriptionInput } from '../../context/LifeOSContext';
+import { useTheme } from '../../context/ThemeContext';
+import {
+  NewBillInput,
+  NewSubscriptionInput,
+  NewTransactionInput,
+} from '../../context/LifeOSContext';
+import { Bill, SubscriptionService, Transaction } from '../../types';
 import { formatCurrency } from '../../utils/financeUtils';
+import { SlidingSegmentedControl } from '../ui/MotionPrimitives';
+
+const HAS_ANIMATED = Boolean(Animated && typeof Animated.Value === 'function' && Animated.View);
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 /**
- * 1. Transaction Add / Edit / Delete Modal
+ * Shared sculpted 26px Apple Studio modal shell for Finance modals.
  */
+interface AppleModalShellProps {
+  visible: boolean;
+  title: string;
+  subtitle?: string;
+  testID?: string;
+  onClose: () => void;
+  footer: React.ReactNode;
+  children: React.ReactNode;
+}
+
+const AppleModalShell: React.FC<AppleModalShellProps> = ({
+  visible,
+  title,
+  subtitle,
+  testID,
+  onClose,
+  footer,
+  children,
+}) => {
+  const { colors, fonts, radii, shadows, isDark, prefersReducedMotion } = useTheme();
+  const sheetAnim = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
+
+  useEffect(() => {
+    if (!visible || !HAS_ANIMATED || !sheetAnim.current) return;
+    if (prefersReducedMotion) {
+      sheetAnim.current.setValue(1);
+      return;
+    }
+    sheetAnim.current.setValue(0);
+    Animated.spring(sheetAnim.current, {
+      toValue: 1,
+      stiffness: 260,
+      damping: 24,
+      mass: 0.85,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  }, [visible, prefersReducedMotion]);
+
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
+
+  const inner = (
+    <View
+      testID={testID}
+      style={[
+        styles.sheet,
+        shadows.floating,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+          borderRadius: radii.card,
+        },
+      ]}
+    >
+      <View style={styles.header}>
+        <View>
+          <Text
+            style={[
+              styles.headerTitle,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text
+              style={[
+                styles.headerSub,
+                { fontFamily: fonts.regular, color: colors.textMuted },
+              ]}
+            >
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
+
+        <Pressable
+          onPress={onClose}
+          style={({ pressed }) => [
+            styles.closeBtn,
+            { backgroundColor: colors.surfaceSecondary },
+            webPointer,
+            pressed && styles.pressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Close modal"
+          hitSlop={10}
+        >
+          <X size={17} color={colors.textSecondary} strokeWidth={2.2} />
+        </Pressable>
+      </View>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        style={styles.bodyScroll}
+        contentContainerStyle={styles.formContent}
+      >
+        {children}
+      </ScrollView>
+
+      <View style={[styles.footer, { borderTopColor: colors.borderSubtle }]}>
+        {footer}
+      </View>
+    </View>
+  );
+
+  const animated =
+    HAS_ANIMATED && sheetAnim.current && !prefersReducedMotion ? (
+      <Animated.View
+        style={[
+          styles.sheetMotionWrap,
+          {
+            opacity: sheetAnim.current,
+            transform: [
+              {
+                translateY: sheetAnim.current.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [24, 0],
+                }),
+              },
+              {
+                scale: sheetAnim.current.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.96, 1],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        {inner}
+      </Animated.View>
+    ) : (
+      <View style={styles.sheetMotionWrap}>{inner}</View>
+    );
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <KeyboardAvoidingView
+        style={[
+          styles.backdrop,
+          { backgroundColor: isDark ? 'rgba(0, 0, 0, 0.62)' : 'rgba(17, 18, 20, 0.36)' },
+        ]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        {animated}
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+};
+
+/* ============================================================================
+ * 1. Transaction Add / Edit / Delete Modal
+ * ============================================================================ */
 interface TransactionEditorModalProps {
   visible: boolean;
   editingTx: Transaction | null;
@@ -36,6 +201,11 @@ interface TransactionEditorModalProps {
   onSaveEdit: (id: string, updates: Partial<Transaction>) => void;
   onDelete: (id: string) => void;
 }
+
+const TX_TYPES = [
+  { key: 'debit' as const, label: 'Expense' },
+  { key: 'credit' as const, label: 'Income' },
+];
 
 const TX_CATEGORIES = [
   { label: 'Groceries', iconName: 'cart' as const },
@@ -55,6 +225,7 @@ export const TransactionEditorModal: React.FC<TransactionEditorModalProps> = ({
   onSaveEdit,
   onDelete,
 }) => {
+  const { colors, fonts, radii, isDark } = useTheme();
   const [title, setTitle] = useState('');
   const [amountStr, setAmountStr] = useState('');
   const [transactionType, setTransactionType] = useState<'debit' | 'credit'>('debit');
@@ -81,10 +252,14 @@ export const TransactionEditorModal: React.FC<TransactionEditorModalProps> = ({
     setConfirmingDelete(false);
   }, [editingTx, visible]);
 
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
+  const dangerTint = isDark ? 'rgba(248, 113, 113, 0.14)' : 'rgba(220, 38, 38, 0.08)';
+
   const handleSave = () => {
     const parsedAmount = parseFloat(amountStr);
     if (!title.trim()) {
-      setErrorMsg('Please enter a merchant or transaction title.');
+      setErrorMsg('Please enter a merchant or title.');
       return;
     }
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
@@ -92,8 +267,7 @@ export const TransactionEditorModal: React.FC<TransactionEditorModalProps> = ({
       return;
     }
 
-    const catMeta =
-      TX_CATEGORIES.find((c) => c.label === category) || TX_CATEGORIES[0];
+    const catMeta = TX_CATEGORIES.find((c) => c.label === category) || TX_CATEGORIES[0];
 
     if (editingTx) {
       onSaveEdit(editingTx.id, {
@@ -103,8 +277,7 @@ export const TransactionEditorModal: React.FC<TransactionEditorModalProps> = ({
         transactionType,
         category,
         date: dateLabel.trim() || 'Today',
-        iconName:
-          transactionType === 'credit' ? 'salary' : catMeta.iconName,
+        iconName: transactionType === 'credit' ? 'salary' : catMeta.iconName,
         badgeLabel: transactionType === 'credit' ? 'Salary' : undefined,
       });
     } else {
@@ -117,8 +290,7 @@ export const TransactionEditorModal: React.FC<TransactionEditorModalProps> = ({
         date: dateLabel.trim() || 'Today, Just now',
         monthKey: selectedMonthKey,
         weekBucket: 4,
-        iconName:
-          transactionType === 'credit' ? 'salary' : catMeta.iconName,
+        iconName: transactionType === 'credit' ? 'salary' : catMeta.iconName,
         isToday: selectedMonthKey === '2024-10',
       });
     }
@@ -136,218 +308,180 @@ export const TransactionEditorModal: React.FC<TransactionEditorModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <Pressable style={styles.backdrop} onPress={onClose} />
-
-        <View style={styles.sheet}>
-          <View style={styles.sheetHeader}>
-            <View>
-              <Text style={styles.overline}>
-                {editingTx ? 'EDIT LEDGER ENTRY' : 'NEW LEDGER ENTRY'}
-              </Text>
-              <Text style={styles.sheetTitle}>
-                {editingTx ? 'Update Transaction' : 'Record Transaction'}
-              </Text>
-            </View>
+    <AppleModalShell
+      visible={visible}
+      testID="finance-tx-modal-sheet"
+      title={editingTx ? 'Edit transaction' : 'New transaction'}
+      onClose={onClose}
+      footer={
+        <>
+          {editingTx ? (
             <Pressable
-              onPress={onClose}
-              style={styles.closeBtn}
+              onPress={handleDelete}
+              style={({ pressed }) => [
+                styles.deleteBtn,
+                {
+                  borderRadius: radii.pill,
+                  backgroundColor: confirmingDelete ? colors.danger : dangerTint,
+                },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
               accessibilityRole="button"
-              accessibilityLabel="Close transaction editor"
-              hitSlop={8}
+              accessibilityLabel={confirmingDelete ? 'Confirm delete transaction' : 'Delete transaction'}
             >
-              <X size={18} color={Colors.onSurfaceVariant} strokeWidth={2.2} />
+              <Trash2 size={15} color={confirmingDelete ? '#FFFFFF' : colors.danger} strokeWidth={2} />
+              <Text
+                style={[
+                  styles.deleteText,
+                  { fontFamily: fonts.semiBold, color: confirmingDelete ? '#FFFFFF' : colors.danger },
+                ]}
+              >
+                {confirmingDelete ? 'Confirm' : 'Delete'}
+              </Text>
             </Pressable>
-          </View>
+          ) : null}
 
-          <ScrollView
-            style={styles.bodyScroll}
-            contentContainerStyle={styles.bodyContent}
-            showsVerticalScrollIndicator={false}
+          <Pressable
+            onPress={handleSave}
+            style={({ pressed }) => [
+              styles.saveBtn,
+              { borderRadius: radii.pill, backgroundColor: colors.accentCyan },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={editingTx ? 'Save transaction' : 'Add transaction'}
           >
-            {errorMsg ? (
-              <View style={styles.errorBanner} accessibilityRole="alert">
-                <AlertTriangle size={15} color="#93000A" strokeWidth={2} />
-                <Text style={styles.errorText}>{errorMsg}</Text>
-              </View>
-            ) : null}
-
-            {/* Type Toggle: Expense (Debit) vs Income (Credit) */}
-            <Text style={styles.fieldLabel}>TRANSACTION TYPE</Text>
-            <View style={styles.typeRow}>
-              <Pressable
-                onPress={() => setTransactionType('debit')}
-                style={[
-                  styles.typePill,
-                  transactionType === 'debit' && styles.typePillActive,
-                ]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: transactionType === 'debit' }}
-                accessibilityLabel="Expense debit"
-              >
-                <ArrowUp
-                  size={14}
-                  color={transactionType === 'debit' ? '#FFFFFF' : Colors.onSurfaceVariant}
-                  strokeWidth={2.2}
-                />
-                <Text
-                  style={[
-                    styles.typePillText,
-                    transactionType === 'debit' && styles.typePillTextActive,
-                  ]}
-                >
-                  Expense (Debit)
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  setTransactionType('credit');
-                  setCategory('Direct Deposit');
-                }}
-                style={[
-                  styles.typePill,
-                  transactionType === 'credit' && styles.typePillActive,
-                ]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: transactionType === 'credit' }}
-                accessibilityLabel="Income credit"
-              >
-                <ArrowDown
-                  size={14}
-                  color={transactionType === 'credit' ? '#FFFFFF' : Colors.primary}
-                  strokeWidth={2.2}
-                />
-                <Text
-                  style={[
-                    styles.typePillText,
-                    transactionType === 'credit' && styles.typePillTextActive,
-                  ]}
-                >
-                  Income (Credit)
-                </Text>
-              </Pressable>
-            </View>
-
-            <Text style={styles.fieldLabel}>MERCHANT OR DESCRIPTION</Text>
-            <TextInput
-              value={title}
-              onChangeText={(v) => {
-                setTitle(v);
-                if (errorMsg) setErrorMsg('');
-              }}
-              placeholder="e.g. Whole Foods Market"
-              placeholderTextColor={Colors.outline}
-              style={styles.textInput}
-            />
-
-            <Text style={styles.fieldLabel}>AMOUNT (USD)</Text>
-            <TextInput
-              value={amountStr}
-              onChangeText={(v) => {
-                setAmountStr(v);
-                if (errorMsg) setErrorMsg('');
-              }}
-              placeholder="e.g. 42.50"
-              placeholderTextColor={Colors.outline}
-              keyboardType="decimal-pad"
-              style={styles.textInput}
-            />
-
-            <Text style={styles.fieldLabel}>CATEGORY</Text>
-            <View style={styles.chipsWrap}>
-              {TX_CATEGORIES.map((c) => {
-                const active = category === c.label;
-                return (
-                  <Pressable
-                    key={c.label}
-                    onPress={() => setCategory(c.label)}
-                    style={[styles.chip, active && styles.chipActive]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    accessibilityLabel={`Category: ${c.label}`}
-                    hitSlop={6}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        active && styles.chipTextActive,
-                      ]}
-                    >
-                      {c.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </ScrollView>
-
-          <View style={styles.footerRow}>
-            {editingTx ? (
-              <Pressable
-                onPress={handleDelete}
-                style={[
-                  styles.deleteBtn,
-                  confirmingDelete && styles.deleteBtnConfirm,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  confirmingDelete ? 'Confirm delete transaction' : 'Delete transaction'
-                }
-                hitSlop={8}
-              >
-                <Trash2
-                  size={15}
-                  color={confirmingDelete ? '#FFFFFF' : '#93000A'}
-                  strokeWidth={2}
-                />
-                <Text
-                  style={[
-                    styles.deleteBtnText,
-                    confirmingDelete && styles.deleteBtnTextConfirm,
-                  ]}
-                >
-                  {confirmingDelete ? 'Confirm Delete' : 'Delete'}
-                </Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                onPress={onClose}
-                style={styles.cancelBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel transaction editing"
-                hitSlop={8}
-              >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-            )}
-
-            <Pressable
-              onPress={handleSave}
-              style={styles.saveBtn}
-              accessibilityRole="button"
-              accessibilityLabel={editingTx ? 'Save transaction changes' : 'Record transaction'}
-              hitSlop={8}
-            >
-              <Check size={16} color="#FFFFFF" strokeWidth={2.4} />
-              <Text style={styles.saveBtnText}>
-                {editingTx ? 'Save Changes' : 'Add Transaction'}
-              </Text>
-            </Pressable>
-          </View>
+            {!editingTx ? <Plus size={16} color={colors.onAccentCyan} strokeWidth={2.4} /> : null}
+            <Text style={[styles.saveText, { fontFamily: fonts.semiBold, color: colors.onAccentCyan }]}>
+              {editingTx ? 'Save changes' : 'Add transaction'}
+            </Text>
+          </Pressable>
+        </>
+      }
+    >
+      {errorMsg ? (
+        <View style={[styles.alertBanner, { backgroundColor: dangerTint }]}>
+          <AlertTriangle size={15} color={colors.danger} strokeWidth={2} />
+          <Text style={[styles.alertText, { fontFamily: fonts.medium, color: colors.danger }]}>
+            {errorMsg}
+          </Text>
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      ) : null}
+
+      <View style={styles.fieldGroup}>
+        <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>Type</Text>
+        <SlidingSegmentedControl
+          options={TX_TYPES}
+          value={transactionType}
+          onChange={setTransactionType}
+          style={styles.fullWidthSeg}
+        />
+      </View>
+
+      <View style={styles.fieldGroup}>
+        <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+          Merchant or title
+        </Text>
+        <TextInput
+          value={title}
+          onChangeText={(v) => {
+            setTitle(v);
+            if (errorMsg) setErrorMsg('');
+          }}
+          placeholder="e.g. Whole Foods Market"
+          placeholderTextColor={colors.textMuted}
+          style={[
+            styles.textInput,
+            { backgroundColor: colors.surfaceSecondary, color: colors.textPrimary, fontFamily: fonts.regular },
+          ]}
+        />
+      </View>
+
+      <View style={styles.twoColRow}>
+        <View style={[styles.fieldGroup, { flex: 1 }]}>
+          <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+            Amount ($)
+          </Text>
+          <TextInput
+            value={amountStr}
+            onChangeText={(v) => {
+              setAmountStr(v);
+              if (errorMsg) setErrorMsg('');
+            }}
+            placeholder="0.00"
+            placeholderTextColor={colors.textMuted}
+            keyboardType="decimal-pad"
+            style={[
+              styles.textInput,
+              { backgroundColor: colors.surfaceSecondary, color: colors.textPrimary, fontFamily: fonts.regular },
+            ]}
+          />
+        </View>
+
+        <View style={[styles.fieldGroup, { flex: 1 }]}>
+          <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+            Date label
+          </Text>
+          <TextInput
+            value={dateLabel}
+            onChangeText={setDateLabel}
+            placeholder="Today"
+            placeholderTextColor={colors.textMuted}
+            style={[
+              styles.textInput,
+              { backgroundColor: colors.surfaceSecondary, color: colors.textPrimary, fontFamily: fonts.regular },
+            ]}
+          />
+        </View>
+      </View>
+
+      <View style={styles.fieldGroup}>
+        <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+          Category
+        </Text>
+        <View style={styles.chipRow}>
+          {TX_CATEGORIES.map((c) => {
+            const active = category === c.label;
+            return (
+              <Pressable
+                key={c.label}
+                onPress={() => setCategory(c.label)}
+                style={[
+                  styles.chip,
+                  {
+                    borderRadius: radii.pill,
+                    backgroundColor: active ? colors.accentCyan : colors.surfaceSecondary,
+                  },
+                  webPointer,
+                ]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    {
+                      fontFamily: active ? fonts.semiBold : fonts.medium,
+                      color: active ? colors.onAccentCyan : colors.textSecondary,
+                    },
+                  ]}
+                >
+                  {c.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    </AppleModalShell>
   );
 };
 
-/**
- * 2. Bill Review, Payment Confirmation, Edit & Create Modal
- */
+/* ============================================================================
+ * 2. Bill Add / Edit / Pay / Delete Modal
+ * ============================================================================ */
 interface BillEditorModalProps {
   visible: boolean;
   editingBill: Bill | null;
@@ -358,6 +492,13 @@ interface BillEditorModalProps {
   onPayBill: (id: string) => void;
 }
 
+const BILL_CATEGORIES: readonly { key: Bill['category']; label: string }[] = [
+  { key: 'utilities', label: 'Utilities' },
+  { key: 'software', label: 'Software' },
+  { key: 'fitness', label: 'Fitness' },
+  { key: 'lifestyle', label: 'Lifestyle' },
+];
+
 export const BillEditorModal: React.FC<BillEditorModalProps> = ({
   visible,
   editingBill,
@@ -367,12 +508,12 @@ export const BillEditorModal: React.FC<BillEditorModalProps> = ({
   onDelete,
   onPayBill,
 }) => {
+  const { colors, fonts, radii, isDark } = useTheme();
   const [merchant, setMerchant] = useState('');
   const [amountStr, setAmountStr] = useState('');
-  const [dueDate, setDueDate] = useState('');
+  const [dueDate, setDueDate] = useState('Due Oct 31');
   const [category, setCategory] = useState<Bill['category']>('utilities');
   const [isAutoPay, setIsAutoPay] = useState(false);
-  const [confirmingPay, setConfirmingPay] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -390,10 +531,13 @@ export const BillEditorModal: React.FC<BillEditorModalProps> = ({
       setCategory('utilities');
       setIsAutoPay(false);
     }
-    setConfirmingPay(false);
     setConfirmingDelete(false);
     setErrorMsg('');
   }, [editingBill, visible]);
+
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
+  const dangerTint = isDark ? 'rgba(248, 113, 113, 0.14)' : 'rgba(220, 38, 38, 0.08)';
 
   const handleSave = () => {
     const parsedAmount = parseFloat(amountStr);
@@ -402,7 +546,7 @@ export const BillEditorModal: React.FC<BillEditorModalProps> = ({
       return;
     }
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setErrorMsg('Please enter a valid positive bill amount.');
+      setErrorMsg('Please enter a valid positive amount.');
       return;
     }
 
@@ -427,202 +571,213 @@ export const BillEditorModal: React.FC<BillEditorModalProps> = ({
           category === 'utilities'
             ? 'bolt'
             : category === 'software'
-            ? 'brush'
-            : 'fitness',
+              ? 'brush'
+              : 'home',
       });
     }
     onClose();
   };
 
-  const handlePayPress = () => {
-    if (!editingBill || editingBill.isPaid) return;
-    if (!confirmingPay) {
-      setConfirmingPay(true);
-      return;
-    }
-    onPayBill(editingBill.id);
-    onClose();
-  };
-
-  const handleDeletePress = () => {
-    if (!editingBill) return;
-    if (!confirmingDelete) {
-      setConfirmingDelete(true);
-      return;
-    }
-    onDelete(editingBill.id);
-    onClose();
-  };
-
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <Pressable style={styles.backdrop} onPress={onClose} />
-
-        <View style={styles.sheet}>
-          <View style={styles.sheetHeader}>
-            <View>
-              <Text style={styles.overline}>
-                {editingBill ? 'BILL COMMITMENT REVIEW' : 'NEW UPCOMING BILL'}
-              </Text>
-              <Text style={styles.sheetTitle}>
-                {editingBill ? editingBill.merchant : 'Schedule Bill'}
-              </Text>
-            </View>
+    <AppleModalShell
+      visible={visible}
+      testID="finance-bill-modal-sheet"
+      title={editingBill ? 'Edit bill' : 'New bill'}
+      onClose={onClose}
+      footer={
+        <>
+          {editingBill ? (
             <Pressable
-              onPress={onClose}
-              style={styles.closeBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Close bill editor"
-              hitSlop={8}
-            >
-              <X size={18} color={Colors.onSurfaceVariant} strokeWidth={2.2} />
-            </Pressable>
-          </View>
-
-          <ScrollView
-            style={styles.bodyScroll}
-            contentContainerStyle={styles.bodyContent}
-            showsVerticalScrollIndicator={false}
-          >
-            {errorMsg ? (
-              <View style={styles.errorBanner} accessibilityRole="alert">
-                <AlertTriangle size={15} color="#93000A" strokeWidth={2} />
-                <Text style={styles.errorText}>{errorMsg}</Text>
-              </View>
-            ) : null}
-
-            {/* Payment Action Card for existing unpaid bills */}
-            {editingBill && !editingBill.isPaid && (
-              <View style={styles.payActionBanner}>
-                <View style={styles.payBannerTextCol}>
-                  <Text style={styles.payBannerTitle}>
-                    {confirmingPay
-                      ? `Confirm payment of ${formatCurrency(editingBill.amount)}?`
-                      : `Ready to settle ${formatCurrency(editingBill.amount)}`}
-                  </Text>
-                  <Text style={styles.payBannerSubtitle}>
-                    {confirmingPay
-                      ? 'This marks the bill as Paid and records a single debit entry in your October ledger.'
-                      : editingBill.dueDate}
-                  </Text>
-                </View>
-
-                <Pressable
-                  onPress={handlePayPress}
-                  style={styles.payNowButton}
-                  accessibilityRole="button"
-                  accessibilityLabel={confirmingPay ? 'Confirm bill payment' : 'Pay bill now'}
-                  hitSlop={8}
-                >
-                  <Zap size={14} color="#FFFFFF" strokeWidth={2.2} />
-                  <Text style={styles.payNowButtonText}>
-                    {confirmingPay ? 'Confirm Pay' : 'Pay Bill'}
-                  </Text>
-                </Pressable>
-              </View>
-            )}
-
-            <Text style={styles.fieldLabel}>MERCHANT NAME</Text>
-            <TextInput
-              value={merchant}
-              onChangeText={setMerchant}
-              placeholder="e.g. Nordic Clean Energy"
-              placeholderTextColor={Colors.outline}
-              style={styles.textInput}
-            />
-
-            <Text style={styles.fieldLabel}>AMOUNT (USD)</Text>
-            <TextInput
-              value={amountStr}
-              onChangeText={setAmountStr}
-              placeholder="e.g. 128.40"
-              placeholderTextColor={Colors.outline}
-              keyboardType="decimal-pad"
-              style={styles.textInput}
-            />
-
-            <Text style={styles.fieldLabel}>DUE DATE LABEL</Text>
-            <TextInput
-              value={dueDate}
-              onChangeText={setDueDate}
-              placeholder="e.g. Due Oct 28"
-              placeholderTextColor={Colors.outline}
-              style={styles.textInput}
-            />
-          </ScrollView>
-
-          <View style={styles.footerRow}>
-            {editingBill ? (
-              <Pressable
-                onPress={handleDeletePress}
-                style={[
-                  styles.deleteBtn,
-                  confirmingDelete && styles.deleteBtnConfirm,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  confirmingDelete ? 'Confirm delete bill' : 'Delete bill'
+              onPress={() => {
+                if (!confirmingDelete) {
+                  setConfirmingDelete(true);
+                  return;
                 }
-                hitSlop={8}
-              >
-                <Trash2
-                  size={15}
-                  color={confirmingDelete ? '#FFFFFF' : '#93000A'}
-                  strokeWidth={2}
-                />
-                <Text
-                  style={[
-                    styles.deleteBtnText,
-                    confirmingDelete && styles.deleteBtnTextConfirm,
-                  ]}
-                >
-                  {confirmingDelete ? 'Confirm Delete' : 'Delete'}
-                </Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                onPress={onClose}
-                style={styles.cancelBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel bill editing"
-                hitSlop={8}
-              >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-            )}
-
-            <Pressable
-              onPress={handleSave}
-              style={styles.saveBtn}
+                onDelete(editingBill.id);
+                onClose();
+              }}
+              style={({ pressed }) => [
+                styles.deleteBtn,
+                {
+                  borderRadius: radii.pill,
+                  backgroundColor: confirmingDelete ? colors.danger : dangerTint,
+                },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
               accessibilityRole="button"
-              accessibilityLabel={editingBill ? 'Save bill changes' : 'Add bill'}
-              hitSlop={8}
+              accessibilityLabel={confirmingDelete ? 'Confirm delete bill' : 'Delete bill'}
             >
-              <Check size={16} color="#FFFFFF" strokeWidth={2.4} />
-              <Text style={styles.saveBtnText}>
-                {editingBill ? 'Save Bill' : 'Add Bill'}
+              <Trash2 size={15} color={confirmingDelete ? '#FFFFFF' : colors.danger} strokeWidth={2} />
+              <Text
+                style={[
+                  styles.deleteText,
+                  { fontFamily: fonts.semiBold, color: confirmingDelete ? '#FFFFFF' : colors.danger },
+                ]}
+              >
+                {confirmingDelete ? 'Confirm' : 'Delete'}
               </Text>
             </Pressable>
-          </View>
+          ) : null}
+
+          <Pressable
+            onPress={handleSave}
+            style={({ pressed }) => [
+              styles.saveBtn,
+              { borderRadius: radii.pill, backgroundColor: colors.accentCyan },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={editingBill ? 'Save bill' : 'Add bill'}
+          >
+            {!editingBill ? <Plus size={16} color={colors.onAccentCyan} strokeWidth={2.4} /> : null}
+            <Text style={[styles.saveText, { fontFamily: fonts.semiBold, color: colors.onAccentCyan }]}>
+              {editingBill ? 'Save changes' : 'Add bill'}
+            </Text>
+          </Pressable>
+        </>
+      }
+    >
+      {errorMsg ? (
+        <View style={[styles.alertBanner, { backgroundColor: dangerTint }]}>
+          <AlertTriangle size={15} color={colors.danger} strokeWidth={2} />
+          <Text style={[styles.alertText, { fontFamily: fonts.medium, color: colors.danger }]}>
+            {errorMsg}
+          </Text>
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      ) : null}
+
+      <View style={styles.fieldGroup}>
+        <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+          Merchant
+        </Text>
+        <TextInput
+          value={merchant}
+          onChangeText={(v) => {
+            setMerchant(v);
+            if (errorMsg) setErrorMsg('');
+          }}
+          placeholder="e.g. ConEdison Electric"
+          placeholderTextColor={colors.textMuted}
+          style={[
+            styles.textInput,
+            { backgroundColor: colors.surfaceSecondary, color: colors.textPrimary, fontFamily: fonts.regular },
+          ]}
+        />
+      </View>
+
+      <View style={styles.twoColRow}>
+        <View style={[styles.fieldGroup, { flex: 1 }]}>
+          <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+            Amount ($)
+          </Text>
+          <TextInput
+            value={amountStr}
+            onChangeText={(v) => {
+              setAmountStr(v);
+              if (errorMsg) setErrorMsg('');
+            }}
+            placeholder="0.00"
+            placeholderTextColor={colors.textMuted}
+            keyboardType="decimal-pad"
+            style={[
+              styles.textInput,
+              { backgroundColor: colors.surfaceSecondary, color: colors.textPrimary, fontFamily: fonts.regular },
+            ]}
+          />
+        </View>
+
+        <View style={[styles.fieldGroup, { flex: 1 }]}>
+          <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+            Due label
+          </Text>
+          <TextInput
+            value={dueDate}
+            onChangeText={setDueDate}
+            placeholder="Due Oct 31"
+            placeholderTextColor={colors.textMuted}
+            style={[
+              styles.textInput,
+              { backgroundColor: colors.surfaceSecondary, color: colors.textPrimary, fontFamily: fonts.regular },
+            ]}
+          />
+        </View>
+      </View>
+
+      <View style={styles.fieldGroup}>
+        <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+          Category
+        </Text>
+        <SlidingSegmentedControl
+          options={BILL_CATEGORIES}
+          value={category}
+          onChange={setCategory}
+          style={styles.fullWidthSeg}
+        />
+      </View>
+
+      <View style={styles.togglesRow}>
+        <Pressable
+          onPress={() => setIsAutoPay((p) => !p)}
+          style={[
+            styles.togglePill,
+            {
+              borderRadius: radii.pill,
+              backgroundColor: isAutoPay ? colors.accentCyan : colors.surfaceSecondary,
+            },
+            webPointer,
+          ]}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: isAutoPay }}
+        >
+          <Zap size={13.5} color={isAutoPay ? colors.onAccentCyan : colors.textSecondary} strokeWidth={2} />
+          <Text
+            style={[
+              styles.toggleText,
+              { fontFamily: fonts.medium, color: isAutoPay ? colors.onAccentCyan : colors.textSecondary },
+            ]}
+          >
+            Auto-pay
+          </Text>
+        </Pressable>
+
+        {editingBill && !editingBill.isPaid ? (
+          <Pressable
+            onPress={() => {
+              onPayBill(editingBill.id);
+              onClose();
+            }}
+            style={[
+              styles.togglePill,
+              { borderRadius: radii.pill, backgroundColor: colors.successTint },
+              webPointer,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Mark bill as paid"
+          >
+            <Check size={14} color={colors.success} strokeWidth={2.4} />
+            <Text style={[styles.toggleText, { fontFamily: fonts.semiBold, color: colors.success }]}>
+              Mark paid
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </AppleModalShell>
   );
 };
 
-/**
- * 3. Monthly Budget Target Editor Modal (supports testing $3,800, $2,000 over-budget, or $0 zero-budget edge cases)
- */
+/* ============================================================================
+ * 3. Monthly Budget Target Modal
+ * ============================================================================ */
 interface BudgetTargetModalProps {
   visible: boolean;
   currentBudget: number;
   onClose: () => void;
-  onSaveBudget: (newBudget: number) => void;
+  onSaveBudget: (newLimit: number) => void;
 }
+
+const BUDGET_PRESETS = [2500, 3000, 3500, 4500];
 
 export const BudgetTargetModal: React.FC<BudgetTargetModalProps> = ({
   visible,
@@ -630,115 +785,124 @@ export const BudgetTargetModal: React.FC<BudgetTargetModalProps> = ({
   onClose,
   onSaveBudget,
 }) => {
+  const { colors, fonts, radii, isDark } = useTheme();
   const [budgetStr, setBudgetStr] = useState(String(currentBudget));
+  const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     setBudgetStr(String(currentBudget));
+    setErrorMsg('');
   }, [currentBudget, visible]);
 
-  const handleApply = () => {
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
+  const dangerTint = isDark ? 'rgba(248, 113, 113, 0.14)' : 'rgba(220, 38, 38, 0.08)';
+
+  const handleSave = () => {
     const parsed = parseFloat(budgetStr);
-    onSaveBudget(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
+    if (!Number.isFinite(parsed) || parsed < 100) {
+      setErrorMsg('Please enter a monthly budget of at least $100.');
+      return;
+    }
+    onSaveBudget(Math.round(parsed));
     onClose();
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <Pressable style={styles.backdrop} onPress={onClose} />
-        <View style={styles.sheet}>
-          <View style={styles.sheetHeader}>
-            <View>
-              <Text style={styles.overline}>MONTHLY SPEND TARGET</Text>
-              <Text style={styles.sheetTitle}>Adjust Budget Limit</Text>
-            </View>
-            <Pressable
-              onPress={onClose}
-              style={styles.closeBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Close budget modal"
-              hitSlop={8}
-            >
-              <X size={18} color={Colors.onSurfaceVariant} strokeWidth={2.2} />
-            </Pressable>
-          </View>
-
-          <ScrollView
-            style={styles.bodyScroll}
-            contentContainerStyle={styles.bodyContent}
-            showsVerticalScrollIndicator={false}
-          >
-            <Text style={styles.fieldLabel}>MONTHLY TARGET (USD)</Text>
-            <TextInput
-              value={budgetStr}
-              onChangeText={setBudgetStr}
-              keyboardType="decimal-pad"
-              style={styles.textInput}
-            />
-
-            <View style={[styles.chipsWrap, { marginTop: 16 }]}>
-              {[3800, 3000, 2000, 0].map((preset) => (
-                <Pressable
-                  key={preset}
-                  onPress={() => setBudgetStr(String(preset))}
-                  style={[
-                    styles.chip,
-                    parseFloat(budgetStr) === preset && styles.chipActive,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: parseFloat(budgetStr) === preset }}
-                  accessibilityLabel={`Preset $${preset}`}
-                  hitSlop={6}
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      parseFloat(budgetStr) === preset && styles.chipTextActive,
-                    ]}
-                  >
-                    {formatCurrency(preset, {
-                      minimumFractionDigits: 0,
-                      maximumFractionDigits: 0,
-                    })}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </ScrollView>
-
-          <View style={styles.footerRow}>
-            <Pressable
-              onPress={onClose}
-              style={styles.cancelBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Cancel budget adjustment"
-              hitSlop={8}
-            >
-              <Text style={styles.cancelBtnText}>Cancel</Text>
-            </Pressable>
-            <Pressable
-              onPress={handleApply}
-              style={styles.saveBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Update monthly budget target"
-              hitSlop={8}
-            >
-              <Check size={16} color="#FFFFFF" strokeWidth={2.4} />
-              <Text style={styles.saveBtnText}>Update Target</Text>
-            </Pressable>
-          </View>
+    <AppleModalShell
+      visible={visible}
+      testID="finance-budget-modal-sheet"
+      title="Monthly budget"
+      subtitle={`Current target: ${formatCurrency(currentBudget, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`}
+      onClose={onClose}
+      footer={
+        <Pressable
+          onPress={handleSave}
+          style={({ pressed }) => [
+            styles.saveBtn,
+            { borderRadius: radii.pill, backgroundColor: colors.accentCyan },
+            webPointer,
+            pressed && styles.pressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Save monthly budget"
+        >
+          <Text style={[styles.saveText, { fontFamily: fonts.semiBold, color: colors.onAccentCyan }]}>
+            Save target
+          </Text>
+        </Pressable>
+      }
+    >
+      {errorMsg ? (
+        <View style={[styles.alertBanner, { backgroundColor: dangerTint }]}>
+          <AlertTriangle size={15} color={colors.danger} strokeWidth={2} />
+          <Text style={[styles.alertText, { fontFamily: fonts.medium, color: colors.danger }]}>
+            {errorMsg}
+          </Text>
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      ) : null}
+
+      <View style={styles.fieldGroup}>
+        <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+          Target amount ($)
+        </Text>
+        <TextInput
+          value={budgetStr}
+          onChangeText={(v) => {
+            setBudgetStr(v);
+            if (errorMsg) setErrorMsg('');
+          }}
+          placeholder="3500"
+          placeholderTextColor={colors.textMuted}
+          keyboardType="numeric"
+          style={[
+            styles.textInput,
+            { backgroundColor: colors.surfaceSecondary, color: colors.textPrimary, fontFamily: fonts.regular },
+          ]}
+        />
+      </View>
+
+      <View style={styles.chipRow}>
+        {BUDGET_PRESETS.map((val) => {
+          const active = Number(budgetStr) === val;
+          return (
+            <Pressable
+              key={val}
+              onPress={() => {
+                setBudgetStr(String(val));
+                setErrorMsg('');
+              }}
+              style={[
+                styles.chip,
+                {
+                  borderRadius: radii.pill,
+                  backgroundColor: active ? colors.accentCyan : colors.surfaceSecondary,
+                },
+                webPointer,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  {
+                    fontFamily: active ? fonts.semiBold : fonts.medium,
+                    color: active ? colors.onAccentCyan : colors.textSecondary,
+                  },
+                ]}
+              >
+                {formatCurrency(val, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </AppleModalShell>
   );
 };
 
-/**
- * 4. Subscription Management Modal (Add, Edit, Pause/Resume, Delete)
- */
+/* ============================================================================
+ * 4. Subscription Management Modal
+ * ============================================================================ */
 export interface SubscriptionEditorModalProps {
   visible: boolean;
   editingSub: SubscriptionService | null;
@@ -749,11 +913,16 @@ export interface SubscriptionEditorModalProps {
   onToggleStatus: (id: string) => void;
 }
 
+const CYCLE_OPTIONS = [
+  { key: 'monthly' as const, label: 'Monthly' },
+  { key: 'yearly' as const, label: 'Yearly' },
+];
+
 const SUB_ICON_OPTIONS: Array<{ label: string; iconType: SubscriptionService['iconType'] }> = [
   { label: 'Audio', iconType: 'audio' },
   { label: 'Streaming', iconType: 'movie' },
   { label: 'AI & Bot', iconType: 'bot' },
-  { label: 'Cloud Storage', iconType: 'cloud' },
+  { label: 'Cloud', iconType: 'cloud' },
 ];
 
 export const SubscriptionEditorModal: React.FC<SubscriptionEditorModalProps> = ({
@@ -765,6 +934,7 @@ export const SubscriptionEditorModal: React.FC<SubscriptionEditorModalProps> = (
   onDelete,
   onToggleStatus,
 }) => {
+  const { colors, fonts, radii, isDark } = useTheme();
   const [name, setName] = useState('');
   const [costStr, setCostStr] = useState('');
   const [cycleInterval, setCycleInterval] = useState<'monthly' | 'yearly'>('monthly');
@@ -790,6 +960,10 @@ export const SubscriptionEditorModal: React.FC<SubscriptionEditorModalProps> = (
     setConfirmingDelete(false);
     setErrorMsg('');
   }, [editingSub, visible]);
+
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
+  const dangerTint = isDark ? 'rgba(248, 113, 113, 0.14)' : 'rgba(220, 38, 38, 0.08)';
 
   const handleSave = () => {
     const parsedCost = parseFloat(costStr);
@@ -829,479 +1003,342 @@ export const SubscriptionEditorModal: React.FC<SubscriptionEditorModalProps> = (
     onClose();
   };
 
-  const handleDelete = () => {
-    if (!editingSub) return;
-    if (!confirmingDelete) {
-      setConfirmingDelete(true);
-      return;
-    }
-    onDelete(editingSub.id);
-    onClose();
-  };
-
-  const handleToggle = () => {
-    if (editingSub) {
-      onToggleStatus(editingSub.id);
-      setIsActive((prev) => !prev);
-    } else {
-      setIsActive((prev) => !prev);
-    }
-  };
-
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <Pressable style={styles.backdrop} onPress={onClose} />
-
-        <View style={styles.sheet}>
-          <View style={styles.sheetHeader}>
-            <View>
-              <Text style={styles.overline}>
-                {editingSub ? 'MANAGE SUBSCRIPTION' : 'ADD RECURRING SERVICE'}
-              </Text>
-              <Text style={styles.sheetTitle}>
-                {editingSub ? editingSub.name : 'New Subscription'}
-              </Text>
-            </View>
+    <AppleModalShell
+      visible={visible}
+      testID="finance-sub-modal-sheet"
+      title={editingSub ? 'Edit subscription' : 'New subscription'}
+      onClose={onClose}
+      footer={
+        <>
+          {editingSub ? (
             <Pressable
-              onPress={onClose}
-              style={styles.closeBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Close subscription editor"
-              hitSlop={8}
-            >
-              <X size={18} color={Colors.onSurfaceVariant} strokeWidth={2.2} />
-            </Pressable>
-          </View>
-
-          <ScrollView
-            style={styles.bodyScroll}
-            contentContainerStyle={styles.bodyContent}
-            showsVerticalScrollIndicator={false}
-          >
-            {errorMsg ? (
-              <View style={styles.errorBanner} accessibilityRole="alert">
-                <AlertTriangle size={15} color="#93000A" strokeWidth={2} />
-                <Text style={styles.errorText}>{errorMsg}</Text>
-              </View>
-            ) : null}
-
-            {/* Service Name */}
-            <Text style={styles.fieldLabel}>SERVICE NAME</Text>
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              placeholder="e.g. Spotify, Notion, Figma"
-              placeholderTextColor={Colors.outline}
-              style={styles.textInput}
-            />
-
-            {/* Cost & Cycle Row */}
-            <View style={styles.typeRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.fieldLabel}>MONTHLY COST ($)</Text>
-                <TextInput
-                  value={costStr}
-                  onChangeText={setCostStr}
-                  placeholder="12.99"
-                  placeholderTextColor={Colors.outline}
-                  keyboardType="decimal-pad"
-                  style={styles.textInput}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.fieldLabel}>CYCLE</Text>
-                <View style={styles.typeRow}>
-                  <Pressable
-                    onPress={() => setCycleInterval('monthly')}
-                    style={[
-                      styles.typePill,
-                      cycleInterval === 'monthly' && styles.typePillActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.typePillText,
-                        cycleInterval === 'monthly' && styles.typePillTextActive,
-                      ]}
-                    >
-                      Monthly
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setCycleInterval('yearly')}
-                    style={[
-                      styles.typePill,
-                      cycleInterval === 'yearly' && styles.typePillActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.typePillText,
-                        cycleInterval === 'yearly' && styles.typePillTextActive,
-                      ]}
-                    >
-                      Yearly
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-            </View>
-
-            {/* Status: Active vs Paused */}
-            <Text style={styles.fieldLabel}>SUBSCRIPTION STATUS</Text>
-            <View style={styles.typeRow}>
-              <Pressable
-                onPress={() => setIsActive(true)}
-                style={[styles.typePill, isActive && styles.typePillActive]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isActive }}
-                accessibilityLabel="Active recurring subscription"
-                hitSlop={6}
-              >
-                <Text style={[styles.typePillText, isActive && styles.typePillTextActive]}>
-                  Active (Recurring)
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setIsActive(false)}
-                style={[styles.typePill, !isActive && styles.typePillActive]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: !isActive }}
-                accessibilityLabel="Paused subscription"
-                hitSlop={6}
-              >
-                <Text style={[styles.typePillText, !isActive && styles.typePillTextActive]}>
-                  Paused (Excluded)
-                </Text>
-              </Pressable>
-            </View>
-
-            {/* Icon Category */}
-            <Text style={styles.fieldLabel}>ICON TYPE</Text>
-            <View style={styles.chipsWrap}>
-              {SUB_ICON_OPTIONS.map((opt) => (
-                <Pressable
-                  key={opt.iconType}
-                  onPress={() => setIconType(opt.iconType)}
-                  style={[
-                    styles.chip,
-                    iconType === opt.iconType && styles.chipActive,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: iconType === opt.iconType }}
-                  accessibilityLabel={`Icon type: ${opt.label}`}
-                  hitSlop={6}
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      iconType === opt.iconType && styles.chipTextActive,
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </ScrollView>
-
-          <View style={styles.footerRow}>
-            {editingSub ? (
-              <Pressable
-                onPress={handleDelete}
-                style={[styles.deleteBtn, confirmingDelete && styles.deleteBtnConfirm]}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  confirmingDelete ? 'Confirm delete subscription' : 'Delete subscription'
+              onPress={() => {
+                if (!confirmingDelete) {
+                  setConfirmingDelete(true);
+                  return;
                 }
-                hitSlop={8}
+                onDelete(editingSub.id);
+                onClose();
+              }}
+              style={({ pressed }) => [
+                styles.deleteBtn,
+                {
+                  borderRadius: radii.pill,
+                  backgroundColor: confirmingDelete ? colors.danger : dangerTint,
+                },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={confirmingDelete ? 'Confirm delete subscription' : 'Delete subscription'}
+            >
+              <Trash2 size={15} color={confirmingDelete ? '#FFFFFF' : colors.danger} strokeWidth={2} />
+              <Text
+                style={[
+                  styles.deleteText,
+                  { fontFamily: fonts.semiBold, color: confirmingDelete ? '#FFFFFF' : colors.danger },
+                ]}
               >
-                <Trash2
-                  size={15}
-                  color={confirmingDelete ? '#FFFFFF' : '#93000A'}
-                  strokeWidth={2}
-                />
+                {confirmingDelete ? 'Confirm' : 'Delete'}
+              </Text>
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            onPress={handleSave}
+            style={({ pressed }) => [
+              styles.saveBtn,
+              { borderRadius: radii.pill, backgroundColor: colors.accentCyan },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={editingSub ? 'Save subscription' : 'Add subscription'}
+          >
+            {!editingSub ? <Plus size={16} color={colors.onAccentCyan} strokeWidth={2.4} /> : null}
+            <Text style={[styles.saveText, { fontFamily: fonts.semiBold, color: colors.onAccentCyan }]}>
+              {editingSub ? 'Save changes' : 'Add subscription'}
+            </Text>
+          </Pressable>
+        </>
+      }
+    >
+      {errorMsg ? (
+        <View style={[styles.alertBanner, { backgroundColor: dangerTint }]}>
+          <AlertTriangle size={15} color={colors.danger} strokeWidth={2} />
+          <Text style={[styles.alertText, { fontFamily: fonts.medium, color: colors.danger }]}>
+            {errorMsg}
+          </Text>
+        </View>
+      ) : null}
+
+      <View style={styles.fieldGroup}>
+        <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+          Service name
+        </Text>
+        <TextInput
+          value={name}
+          onChangeText={(v) => {
+            setName(v);
+            if (errorMsg) setErrorMsg('');
+          }}
+          placeholder="e.g. Spotify Family"
+          placeholderTextColor={colors.textMuted}
+          style={[
+            styles.textInput,
+            { backgroundColor: colors.surfaceSecondary, color: colors.textPrimary, fontFamily: fonts.regular },
+          ]}
+        />
+      </View>
+
+      <View style={styles.fieldGroup}>
+        <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+          Monthly cost ($)
+        </Text>
+        <TextInput
+          value={costStr}
+          onChangeText={(v) => {
+            setCostStr(v);
+            if (errorMsg) setErrorMsg('');
+          }}
+          placeholder="14.99"
+          placeholderTextColor={colors.textMuted}
+          keyboardType="decimal-pad"
+          style={[
+            styles.textInput,
+            { backgroundColor: colors.surfaceSecondary, color: colors.textPrimary, fontFamily: fonts.regular },
+          ]}
+        />
+      </View>
+
+      <View style={styles.fieldGroup}>
+        <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+          Billing cycle
+        </Text>
+        <SlidingSegmentedControl
+          options={CYCLE_OPTIONS}
+          value={cycleInterval}
+          onChange={setCycleInterval}
+          style={styles.fullWidthSeg}
+        />
+      </View>
+
+      <View style={styles.fieldGroup}>
+        <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+          Type
+        </Text>
+        <View style={styles.chipRow}>
+          {SUB_ICON_OPTIONS.map((opt) => {
+            const active = iconType === opt.iconType;
+            return (
+              <Pressable
+                key={opt.iconType}
+                onPress={() => setIconType(opt.iconType)}
+                style={[
+                  styles.chip,
+                  {
+                    borderRadius: radii.pill,
+                    backgroundColor: active ? colors.accentCyan : colors.surfaceSecondary,
+                  },
+                  webPointer,
+                ]}
+              >
                 <Text
                   style={[
-                    styles.deleteBtnText,
-                    confirmingDelete && styles.deleteBtnTextConfirm,
+                    styles.chipText,
+                    {
+                      fontFamily: active ? fonts.semiBold : fonts.medium,
+                      color: active ? colors.onAccentCyan : colors.textSecondary,
+                    },
                   ]}
                 >
-                  {confirmingDelete ? 'Confirm' : 'Delete'}
+                  {opt.label}
                 </Text>
               </Pressable>
-            ) : (
-              <Pressable
-                onPress={onClose}
-                style={styles.cancelBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel subscription editing"
-                hitSlop={8}
-              >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-            )}
-
-            <Pressable
-              onPress={handleSave}
-              style={styles.saveBtn}
-              accessibilityRole="button"
-              accessibilityLabel={editingSub ? 'Save subscription changes' : 'Add subscription'}
-              hitSlop={8}
-            >
-              <Check size={16} color="#FFFFFF" strokeWidth={2.4} />
-              <Text style={styles.saveBtnText}>
-                {editingSub ? 'Save Subscription' : 'Add Subscription'}
-              </Text>
-            </Pressable>
-          </View>
+            );
+          })}
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      </View>
+
+      {editingSub ? (
+        <Pressable
+          onPress={() => {
+            onToggleStatus(editingSub.id);
+            setIsActive((p) => !p);
+          }}
+          style={[
+            styles.togglePill,
+            { borderRadius: radii.pill, backgroundColor: colors.surfaceSecondary },
+            webPointer,
+          ]}
+        >
+          {isActive ? (
+            <Pause size={14} color={colors.textPrimary} strokeWidth={2} />
+          ) : (
+            <Play size={14} color={colors.success} strokeWidth={2} />
+          )}
+          <Text
+            style={[
+              styles.toggleText,
+              { fontFamily: fonts.medium, color: isActive ? colors.textPrimary : colors.success },
+            ]}
+          >
+            {isActive ? 'Pause subscription' : 'Resume subscription'}
+          </Text>
+        </Pressable>
+      ) : null}
+    </AppleModalShell>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
   backdrop: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(24, 28, 35, 0.42)',
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 18,
+  },
+  sheetMotionWrap: {
+    width: '100%',
+    maxWidth: 430,
+    maxHeight: '90%',
   },
   sheet: {
-    backgroundColor: Colors.background,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: 24,
-    paddingTop: 24,
-    paddingBottom: 34,
-    minHeight: '72%',
-    maxHeight: '92%',
+    width: '100%',
+    maxHeight: '100%',
     borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.3)',
+    padding: 22,
   },
-  bodyScroll: {
-    flexGrow: 1,
-    flexShrink: 1,
-  },
-  bodyContent: {
-    paddingTop: 6,
-    paddingBottom: 28,
-    gap: 4,
-  },
-  sheetHeader: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 20,
+    marginBottom: 16,
   },
-  overline: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    letterSpacing: 1.0,
-    color: Colors.secondary,
-    textTransform: 'uppercase',
+  headerTitle: {
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.3,
   },
-  sheetTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 20,
-    color: Colors.onSurface,
-    marginTop: 2,
+  headerSub: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 1,
   },
   closeBtn: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: Colors.surfaceContainerLow,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  errorBanner: {
+  bodyScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  formContent: {
+    gap: 15,
+    paddingBottom: 18,
+  },
+  alertBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#FFDAD6',
     padding: 12,
-    borderRadius: 10,
-    marginBottom: 14,
+    borderRadius: 14,
   },
-  errorText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12,
-    color: '#93000A',
+  alertText: {
     flex: 1,
+    fontSize: 12.5,
+    lineHeight: 17,
   },
-  fieldLabel: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    letterSpacing: 0.8,
-    color: Colors.secondary,
-    marginTop: 18,
-    marginBottom: 8,
+  fieldGroup: {
+    gap: 7,
   },
-  typeRow: {
+  label: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  textInput: {
+    height: 44,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    fontSize: 14,
+  },
+  fullWidthSeg: {
+    alignSelf: 'stretch',
+    justifyContent: 'space-between',
+  },
+  twoColRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
   },
-  typePill: {
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  chipText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  togglesRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  togglePill: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.surfaceContainerLow,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
   },
-  typePillActive: {
-    backgroundColor: Colors.primary,
+  toggleText: {
+    fontSize: 12.5,
+    lineHeight: 16,
   },
-  typePillText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12,
-    color: Colors.onSurface,
-  },
-  typePillTextActive: {
-    fontFamily: FontFamily.semiBold,
-    color: '#FFFFFF',
-  },
-  textInput: {
-    backgroundColor: Colors.surfaceContainerLowest,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    fontFamily: FontFamily.medium,
-    fontSize: 14,
-    color: Colors.onSurface,
-    borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.35)',
-  },
-  chipsWrap: {
+  footer: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
     gap: 10,
-  },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.surfaceContainerLow,
-  },
-  chipActive: {
-    backgroundColor: Colors.secondaryContainer,
-  },
-  chipText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12,
-    color: Colors.onSurfaceVariant,
-  },
-  chipTextActive: {
-    fontFamily: FontFamily.semiBold,
-    color: Colors.onSurface,
-  },
-  payActionBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    padding: 16,
-    borderRadius: 14,
-    backgroundColor: Colors.secondaryContainer,
-    marginBottom: 14,
-  },
-  payBannerTextCol: {
-    flex: 1,
-  },
-  payBannerTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 13,
-    color: Colors.onSurface,
-  },
-  payBannerSubtitle: {
-    fontFamily: FontFamily.regular,
-    fontSize: 11,
-    color: Colors.onSecondaryContainer,
-    marginTop: 2,
-  },
-  payNowButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: BorderRadius.full,
-  },
-  payNowButtonText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 12,
-    color: '#FFFFFF',
-  },
-  footerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    marginTop: 20,
-    paddingTop: 16,
+    marginTop: 14,
+    paddingTop: 14,
     borderTopWidth: 1,
-    borderTopColor: Colors.surfaceContainerLow,
-  },
-  cancelBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.surfaceContainerLow,
-  },
-  cancelBtnText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 13,
-    color: Colors.secondary,
   },
   deleteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: '#FFDAD6',
+    paddingVertical: 11,
   },
-  deleteBtnConfirm: {
-    backgroundColor: Colors.error,
-  },
-  deleteBtnText: {
-    fontFamily: FontFamily.semiBold,
+  deleteText: {
     fontSize: 13,
-    color: '#93000A',
-  },
-  deleteBtnTextConfirm: {
-    color: '#FFFFFF',
+    lineHeight: 17,
   },
   saveBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Colors.primary,
+    gap: 6,
+    paddingHorizontal: 18,
     paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 12,
   },
-  saveBtnText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 13,
-    color: '#FFFFFF',
+  saveText: {
+    fontSize: 14,
+    lineHeight: 18,
+  },
+  pressed: {
+    opacity: 0.84,
+    transform: [{ scale: 0.96 }],
   },
 });

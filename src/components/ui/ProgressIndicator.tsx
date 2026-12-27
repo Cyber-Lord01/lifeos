@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import * as SvgModule from 'react-native-svg';
 import Svg, { Circle } from 'react-native-svg';
+import { LinearGradient as ExpoLinearGradient } from 'expo-linear-gradient';
 import { ThemeColors } from '../../constants/designTokens';
 import { useTheme } from '../../context/ThemeContext';
 
@@ -18,6 +20,18 @@ function resolveProgressColor(colors: ThemeColors, tone: ProgressTone): string {
   return map[tone];
 }
 
+function resolveProgressGradient(colors: ThemeColors, tone: ProgressTone): readonly [string, string] {
+  const map: Record<ProgressTone, readonly [string, string]> = {
+    cyan: [colors.accentCyan, colors.accentTeal],
+    teal: [colors.accentTeal, colors.accentBlue],
+    violet: [colors.accentViolet, colors.accentCyan],
+    success: [colors.success, colors.accentTeal],
+    warning: [colors.warning, '#F59E0B'],
+    danger: [colors.danger, '#EF4444'],
+  };
+  return map[tone];
+}
+
 function clampProgress(value: number): number {
   if (!Number.isFinite(value)) {
     return 0;
@@ -31,12 +45,14 @@ export interface LinearProgressProps {
   height?: number;
   label?: string;
   showPercentage?: boolean;
+  /** Enables subtle gradient fill across the active bar. */
+  gradient?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
 
 /**
- * Horizontal theme-aware progress bar with tabular percentage readout.
+ * Horizontal theme-aware progress bar with optional gradient fill and tabular percentage readout.
  */
 export function LinearProgress({
   progress,
@@ -44,6 +60,7 @@ export function LinearProgress({
   height = 8,
   label,
   showPercentage = false,
+  gradient = true,
   style,
   testID,
 }: LinearProgressProps) {
@@ -51,6 +68,7 @@ export function LinearProgress({
   const clamped = clampProgress(progress);
   const pct = Math.round(clamped * 100);
   const fillColor = resolveProgressColor(colors, tone);
+  const gradientColors = resolveProgressGradient(colors, tone);
 
   return (
     <View
@@ -85,8 +103,18 @@ export function LinearProgress({
             height: '100%',
             borderRadius: radii.pill,
             backgroundColor: fillColor,
+            overflow: 'hidden',
           }}
-        />
+        >
+          {gradient && ExpoLinearGradient && pct > 0 ? (
+            <ExpoLinearGradient
+              colors={gradientColors as [string, string]}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={SAFE_ABSOLUTE_FILL}
+            />
+          ) : null}
+        </View>
       </View>
     </View>
   );
@@ -98,13 +126,18 @@ export interface CircularProgressProps {
   strokeWidth?: number;
   tone?: ProgressTone;
   centerLabel?: string;
+  /** Optional custom center content overriding the default percentage label. */
+  centerContent?: React.ReactNode;
   caption?: string;
+  /** Enables glowing outer halo stroke and SVG LinearGradient progress arc. */
+  glow?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
 
 /**
- * Circular SVG progress ring with Obsidian track and tabular numeric center label.
+ * Circular SVG progress ring with Obsidian track, glowing gradient arc,
+ * and tabular numeric center label.
  */
 export function CircularProgress({
   progress,
@@ -112,17 +145,28 @@ export function CircularProgress({
   strokeWidth = 6,
   tone = 'cyan',
   centerLabel,
+  centerContent,
   caption,
+  glow = true,
   style,
   testID,
 }: CircularProgressProps) {
-  const { colors, typography, fonts } = useTheme();
+  const { colors, typography, fonts, isDark } = useTheme();
+  const rawId = useId();
+  const gradId = `ring-grad-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+
   const clamped = clampProgress(progress);
   const pct = Math.round(clamped * 100);
   const radius = Math.max(1, (size - strokeWidth) / 2);
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference * (1 - clamped);
   const fillColor = resolveProgressColor(colors, tone);
+  const [gradStart, gradEnd] = resolveProgressGradient(colors, tone);
+
+  const DefsComp = (SvgModule as any).Defs;
+  const SvgLinearGradientComp = (SvgModule as any).LinearGradient;
+  const StopComp = (SvgModule as any).Stop;
+  const hasSvgGradient = Boolean(glow && DefsComp && SvgLinearGradientComp && StopComp);
 
   return (
     <View
@@ -133,6 +177,16 @@ export function CircularProgress({
     >
       <View style={[styles.ringContainer, { width: size, height: size }]}>
         <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+          {hasSvgGradient ? (
+            <DefsComp>
+              <SvgLinearGradientComp id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                <StopComp offset="0%" stopColor={gradStart} />
+                <StopComp offset="100%" stopColor={gradEnd} />
+              </SvgLinearGradientComp>
+            </DefsComp>
+          ) : null}
+
+          {/* Track Circle */}
           <Circle
             cx={size / 2}
             cy={size / 2}
@@ -141,11 +195,31 @@ export function CircularProgress({
             strokeWidth={strokeWidth}
             fill="transparent"
           />
+
+          {/* Soft Glow Halo Arc */}
+          {glow && clamped > 0 ? (
+            <Circle
+              cx={size / 2}
+              cy={size / 2}
+              r={radius}
+              stroke={fillColor}
+              strokeWidth={strokeWidth + 4}
+              strokeOpacity={isDark ? 0.24 : 0.16}
+              strokeDasharray={`${circumference} ${circumference}`}
+              strokeDashoffset={strokeDashoffset}
+              strokeLinecap="round"
+              rotation={-90}
+              origin={`${size / 2}, ${size / 2}`}
+              fill="transparent"
+            />
+          ) : null}
+
+          {/* Active Progress Arc */}
           <Circle
             cx={size / 2}
             cy={size / 2}
             r={radius}
-            stroke={fillColor}
+            stroke={hasSvgGradient ? `url(#${gradId})` : fillColor}
             strokeWidth={strokeWidth}
             strokeDasharray={`${circumference} ${circumference}`}
             strokeDashoffset={strokeDashoffset}
@@ -156,15 +230,17 @@ export function CircularProgress({
           />
         </Svg>
         <View style={styles.ringCenter}>
-          <Text
-            style={[
-              typography.bodySmall,
-              typography.tabular,
-              { color: colors.textPrimary, fontFamily: fonts.semiBold },
-            ]}
-          >
-            {centerLabel ?? `${pct}%`}
-          </Text>
+          {centerContent ?? (
+            <Text
+              style={[
+                typography.bodySmall,
+                typography.tabular,
+                { color: colors.textPrimary, fontFamily: fonts.semiBold },
+              ]}
+            >
+              {centerLabel ?? `${pct}%`}
+            </Text>
+          )}
         </View>
       </View>
       {caption ? <Text style={[typography.caption, { marginTop: 6 }]}>{caption}</Text> : null}

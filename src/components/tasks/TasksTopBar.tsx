@@ -1,170 +1,207 @@
 import React from 'react';
-import { View, Text, Pressable, Image, StyleSheet } from 'react-native';
-import { useRouter } from 'expo-router';
-import { Bell, Infinity as InfinityIcon } from 'lucide-react-native';
-import { Colors, Fonts, Spacing } from '../../constants/theme';
+import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { CheckCircle2, Plus, Search, X } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
 import { useLifeOS } from '../../context/LifeOSContext';
-import { getUserInitials } from '../../utils/userUtils';
 
-export const TasksTopBar: React.FC = () => {
-  const router = useRouter();
-  const { user, unreadNotificationsCount, markNotificationsRead } = useLifeOS();
+export interface TasksTopBarProps {
+  searchOpen?: boolean;
+  hasActiveFilter?: boolean;
+  onToggleSearch?: () => void;
+  onAddTask?: () => void;
+}
+
+/**
+ * Compact Apple-style floating header pill for Tasks & Routines.
+ * Unifies screen title, live completion progress, expandable search toggle,
+ * and desktop quick-add CTA without stacking multiple header rows.
+ */
+export const TasksTopBar: React.FC<TasksTopBarProps> = ({
+  searchOpen = false,
+  hasActiveFilter = false,
+  onToggleSearch,
+  onAddTask,
+}) => {
+  const { completedTasksCount, totalTasksCount } = useLifeOS();
+  const { colors, fonts, radii, shadows, typography, isDesktop } = useTheme();
+
+  const allDone = totalTasksCount > 0 && completedTasksCount >= totalTasksCount;
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
 
   return (
-    <View style={styles.container}>
-      {/* Left: Brand Logo & Title */}
+    <View
+      testID="tasks-top-bar"
+      style={[
+        styles.pillCard,
+        shadows.floating,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+          borderRadius: radii.pill,
+        },
+      ]}
+    >
+      {/* Left: Clean Monochrome Icon + Title & Progress */}
       <View style={styles.leftRow}>
-        <View style={styles.logoEmblem}>
-          <InfinityIcon size={16} color={Colors.primary} strokeWidth={2.2} />
-          <Text style={styles.emblemSubtext}>LifeOS</Text>
+        <View
+          style={[
+            styles.iconCircle,
+            { backgroundColor: allDone ? colors.success : colors.accentCyan },
+          ]}
+        >
+          <CheckCircle2
+            size={18}
+            color={allDone ? '#FFFFFF' : colors.onAccentCyan}
+            strokeWidth={2.2}
+          />
         </View>
-        <View style={styles.brandTextCol}>
-          <Text style={styles.brandSubtitle}>LIFEOS</Text>
-          <Text style={styles.screenTitle}>Tasks</Text>
+        <View style={styles.titleCol}>
+          <Text
+            numberOfLines={1}
+            style={[styles.title, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}
+          >
+            Tasks & Routines
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.subtitle,
+              typography.tabular,
+              { fontFamily: fonts.regular, color: colors.textMuted },
+            ]}
+          >
+            {completedTasksCount} of {totalTasksCount} complete today
+          </Text>
         </View>
       </View>
 
-      {/* Right: Notifications & Profile Avatar */}
+      {/* Right: Search Toggle + Desktop New Task Pill */}
       <View style={styles.rightRow}>
-        <Pressable
-          onPress={markNotificationsRead}
-          style={({ pressed }) => [
-            styles.iconButton,
-            pressed && styles.buttonPressed,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={
-            unreadNotificationsCount > 0
-              ? `Notifications, ${unreadNotificationsCount} unread`
-              : 'Notifications, no unread'
-          }
-          hitSlop={10}
-        >
-          <Bell size={21} color={Colors.onSurfaceVariant} strokeWidth={1.9} />
-          {unreadNotificationsCount > 0 && <View style={styles.unreadDot} />}
-        </Pressable>
+        {onToggleSearch ? (
+          <Pressable
+            testID="tasks-search-toggle"
+            onPress={onToggleSearch}
+            style={({ pressed }) => [
+              styles.searchBtn,
+              {
+                backgroundColor:
+                  searchOpen || hasActiveFilter ? colors.accentCyan : colors.surfaceSecondary,
+              },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={searchOpen ? 'Close search and filters' : 'Search and filter tasks'}
+            hitSlop={8}
+          >
+            {searchOpen ? (
+              <X size={16} color={colors.onAccentCyan} strokeWidth={2.2} />
+            ) : (
+              <Search
+                size={16}
+                color={hasActiveFilter ? colors.onAccentCyan : colors.textPrimary}
+                strokeWidth={2}
+              />
+            )}
+          </Pressable>
+        ) : null}
 
-        <Pressable
-          onPress={() => router.push('/(tabs)/profile' as any)}
-          style={({ pressed }) => [
-            styles.avatarWrapper,
-            pressed && styles.buttonPressed,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={`Profile, ${user.name}`}
-          hitSlop={8}
-        >
-          {user.avatarUrl ? (
-            <Image
-              source={{ uri: user.avatarUrl }}
-              style={styles.avatarImage}
-            />
-          ) : (
-            <View style={styles.avatarFallback}>
-              <Text style={styles.avatarInitials}>
-                {getUserInitials(user.name)}
-              </Text>
-            </View>
-          )}
-        </Pressable>
+        {isDesktop && onAddTask ? (
+          <Pressable
+            testID="tasks-desktop-add-btn"
+            onPress={onAddTask}
+            style={({ pressed }) => [
+              styles.desktopAddBtn,
+              {
+                backgroundColor: colors.accentCyan,
+                borderRadius: radii.pill,
+              },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Add new task"
+          >
+            <Plus size={15} color={colors.onAccentCyan} strokeWidth={2.4} />
+            <Text
+              style={[
+                styles.desktopAddLabel,
+                { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+              ]}
+            >
+              New task
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    height: 56,
+  pillCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.xs,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    marginBottom: 14,
+    gap: 10,
   },
   leftRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flex: 1,
+    minWidth: 0,
   },
-  logoEmblem: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
-    backgroundColor: '#EFF1F5',
+  iconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emblemSubtext: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 6.5,
-    lineHeight: 8,
-    color: Colors.primary,
-    marginTop: 1,
+  titleCol: {
+    flex: 1,
+    minWidth: 0,
   },
-  brandTextCol: {
-    flexDirection: 'column',
-  },
-  brandSubtitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 10,
-    lineHeight: 13,
-    letterSpacing: 0.8,
-    color: Colors.secondary,
-    textTransform: 'uppercase',
-  },
-  screenTitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 16,
+  title: {
+    fontSize: 15,
     lineHeight: 20,
-    color: Colors.onSurface,
+    letterSpacing: -0.2,
+  },
+  subtitle: {
+    fontSize: 11.5,
+    lineHeight: 15,
   },
   rightRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  searchBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
   },
-  unreadDot: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: Colors.primary,
-  },
-  avatarWrapper: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 2,
-    borderColor: Colors.surfaceContainerHighest,
-    overflow: 'hidden',
-    backgroundColor: Colors.surfaceContainer,
-  },
-  avatarImage: {
-    width: '100%',
-    height: '100%',
-  },
-  avatarFallback: {
-    flex: 1,
+  desktopAddBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primaryContainer,
+    gap: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
-  avatarInitials: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 12,
-    color: Colors.onPrimary,
+  desktopAddLabel: {
+    fontSize: 12.5,
+    lineHeight: 16,
   },
-  buttonPressed: {
-    opacity: 0.75,
-    transform: [{ scale: 0.96 }],
+  pressed: {
+    opacity: 0.84,
+    transform: [{ scale: 0.95 }],
   },
 });

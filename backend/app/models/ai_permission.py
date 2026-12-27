@@ -35,25 +35,25 @@ class UserAIPermission(Base):
     )
 
     allow_tasks_context: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=sa.false(), nullable=False
+        Boolean, default=True, server_default=sa.true(), nullable=False
     )
     allow_tasks_write: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=sa.false(), nullable=False
+        Boolean, default=True, server_default=sa.true(), nullable=False
     )
     allow_calendar_context: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=sa.false(), nullable=False
+        Boolean, default=True, server_default=sa.true(), nullable=False
     )
     allow_calendar_write: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=sa.false(), nullable=False
+        Boolean, default=True, server_default=sa.true(), nullable=False
     )
     allow_finance_context: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=sa.false(), nullable=False
     )
     allow_private_notes: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=sa.false(), nullable=False
+        Boolean, default=True, server_default=sa.true(), nullable=False
     )
     allow_personal_context: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=sa.false(), nullable=False
+        Boolean, default=True, server_default=sa.true(), nullable=False
     )
 
     created_at: Mapped[datetime] = mapped_column(

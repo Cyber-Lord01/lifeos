@@ -1,36 +1,159 @@
 import React from 'react';
-import { View, Text, Pressable, Image, StyleSheet } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Bell, Infinity as InfinityIcon } from 'lucide-react-native';
-import { Colors, Fonts, Spacing } from '../../constants/theme';
+import { Bell, Search } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { formatGreetingDate } from '../../utils/dateUtils';
 import { getUserInitials } from '../../utils/userUtils';
 
-export const DashboardTopBar: React.FC = () => {
+export interface DashboardTopBarProps {
+  onNotificationsCleared?: () => void;
+  onSearchPress?: () => void;
+}
+
+/**
+ * Compact Apple-style floating top header pill unifying Greeting, Date, Today progress,
+ * Profile avatar, Quick Search, and the single authoritative notification bell.
+ */
+export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
+  onNotificationsCleared,
+  onSearchPress,
+}) => {
   const router = useRouter();
-  const { user, unreadNotificationsCount, markNotificationsRead } = useLifeOS();
+  const {
+    user,
+    completedTasksCount,
+    totalTasksCount,
+    unreadNotificationsCount,
+    markNotificationsRead,
+  } = useLifeOS();
+  const { colors, fonts, radii, shadows, typography } = useTheme();
+
+  const firstName = user.name.split(' ')[0] || 'Alex';
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
+
+  const handleBellPress = () => {
+    markNotificationsRead();
+    onNotificationsCleared?.();
+  };
 
   return (
-    <View style={styles.container}>
-      {/* Left: Brand Logo & Title */}
-      <View style={styles.leftRow}>
-        <View style={styles.logoEmblem}>
-          <InfinityIcon size={16} color={Colors.primary} strokeWidth={2.2} />
-          <Text style={styles.emblemSubtext}>LifeOS</Text>
+    <View
+      testID="dashboard-top-bar"
+      style={[
+        styles.pillCard,
+        shadows.floating,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+          borderRadius: radii.pill,
+        },
+      ]}
+    >
+      {/* Left: Profile Avatar + Greeting & Date */}
+      <Pressable
+        testID="dashboard-profile-button"
+        onPress={() => router.push('/(tabs)/profile' as any)}
+        style={({ pressed }) => [
+          styles.leftRow,
+          webPointer,
+          pressed && styles.pressed,
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel={`Profile, ${user.name}`}
+      >
+        <View
+          style={[
+            styles.avatarCircle,
+            { backgroundColor: colors.accentCyan },
+          ]}
+        >
+          {user.avatarUrl ? (
+            <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />
+          ) : (
+            <Text
+              style={[
+                styles.avatarInitials,
+                { fontFamily: fonts.bold, color: colors.onAccentCyan },
+              ]}
+            >
+              {getUserInitials(user.name)}
+            </Text>
+          )}
         </View>
-        <View style={styles.brandTextCol}>
-          <Text style={styles.brandSubtitle}>LIFEOS</Text>
-          <Text style={styles.screenTitle}>Home</Text>
-        </View>
-      </View>
 
-      {/* Right: Notifications & Profile Avatar */}
+        <View style={styles.greetingCol}>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.greetingName,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            Good morning, {firstName}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.dateSubtitle,
+              { fontFamily: fonts.regular, color: colors.textMuted },
+            ]}
+          >
+            {formatGreetingDate()}
+          </Text>
+        </View>
+      </Pressable>
+
+      {/* Right: Today Progress + Quick Search + Single Authoritative Notification Bell */}
       <View style={styles.rightRow}>
+        <View style={styles.todayProgressCol}>
+          <Text
+            style={[
+              styles.todayEyebrow,
+              { fontFamily: fonts.semiBold, color: colors.textMuted },
+            ]}
+          >
+            TODAY
+          </Text>
+          <Text
+            style={[
+              styles.todayCount,
+              typography.tabular,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            {completedTasksCount} of {totalTasksCount} done
+          </Text>
+        </View>
+
+        {onSearchPress ? (
+          <Pressable
+            testID="dashboard-search-button"
+            onPress={onSearchPress}
+            style={({ pressed }) => [
+              styles.bellButton,
+              { backgroundColor: colors.surfaceSecondary },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Search LifeOS"
+            hitSlop={8}
+          >
+            <Search size={15.5} color={colors.textPrimary} strokeWidth={2.1} />
+          </Pressable>
+        ) : null}
+
         <Pressable
-          onPress={markNotificationsRead}
+          testID="dashboard-notifications-button"
+          onPress={handleBellPress}
           style={({ pressed }) => [
-            styles.iconButton,
-            pressed && styles.buttonPressed,
+            styles.bellButton,
+            { backgroundColor: colors.surfaceSecondary },
+            webPointer,
+            pressed && styles.pressed,
           ]}
           accessibilityRole="button"
           accessibilityLabel={
@@ -38,34 +161,15 @@ export const DashboardTopBar: React.FC = () => {
               ? `Notifications, ${unreadNotificationsCount} unread`
               : 'Notifications, no unread'
           }
-          hitSlop={10}
-        >
-          <Bell size={21} color={Colors.onSurfaceVariant} strokeWidth={1.9} />
-          {unreadNotificationsCount > 0 && <View style={styles.unreadDot} />}
-        </Pressable>
-
-        <Pressable
-          onPress={() => router.push('/(tabs)/profile' as any)}
-          style={({ pressed }) => [
-            styles.avatarWrapper,
-            pressed && styles.buttonPressed,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={`Profile, ${user.name}`}
           hitSlop={8}
         >
-          {user.avatarUrl ? (
-            <Image
-              source={{ uri: user.avatarUrl }}
-              style={styles.avatarImage}
+          <Bell size={16} color={colors.textPrimary} strokeWidth={2} />
+          {unreadNotificationsCount > 0 ? (
+            <View
+              testID="dashboard-notifications-unread-dot"
+              style={[styles.unreadDot, { backgroundColor: colors.accentBlue }]}
             />
-          ) : (
-            <View style={styles.avatarFallback}>
-              <Text style={styles.avatarInitials}>
-                {getUserInitials(user.name)}
-              </Text>
-            </View>
-          )}
+          ) : null}
         </Pressable>
       </View>
     </View>
@@ -73,59 +177,73 @@ export const DashboardTopBar: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    height: 56,
+  pillCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.base,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    marginBottom: 16,
+    gap: 10,
   },
   leftRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flex: 1,
+    minWidth: 0,
   },
-  logoEmblem: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
-    backgroundColor: '#EFF1F5',
+  avatarCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
-  emblemSubtext: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 6.5,
-    lineHeight: 8,
-    color: Colors.primary,
-    marginTop: 1,
+  avatarImage: {
+    width: '100%',
+    height: '100%',
   },
-  brandTextCol: {
-    flexDirection: 'column',
+  avatarInitials: {
+    fontSize: 12,
+    letterSpacing: 0.2,
   },
-  brandSubtitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 10,
-    lineHeight: 13,
-    letterSpacing: 0.8,
-    color: Colors.secondary,
-    textTransform: 'uppercase',
+  greetingCol: {
+    flex: 1,
+    minWidth: 0,
   },
-  screenTitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 16,
-    lineHeight: 20,
-    color: Colors.onSurface,
+  greetingName: {
+    fontSize: 14,
+    lineHeight: 19,
+    letterSpacing: -0.2,
+  },
+  dateSubtitle: {
+    fontSize: 11.5,
+    lineHeight: 15,
   },
   rightRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
-  iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  todayProgressCol: {
+    alignItems: 'flex-end',
+  },
+  todayEyebrow: {
+    fontSize: 9.5,
+    lineHeight: 12,
+    letterSpacing: 0.8,
+  },
+  todayCount: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  bellButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -137,34 +255,9 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
-    backgroundColor: Colors.primary,
   },
-  avatarWrapper: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 2,
-    borderColor: Colors.surfaceContainerHighest,
-    overflow: 'hidden',
-    backgroundColor: Colors.surfaceContainer,
-  },
-  avatarImage: {
-    width: '100%',
-    height: '100%',
-  },
-  avatarFallback: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primaryContainer,
-  },
-  avatarInitials: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 12,
-    color: Colors.onPrimary,
-  },
-  buttonPressed: {
-    opacity: 0.75,
-    transform: [{ scale: 0.96 }],
+  pressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.95 }],
   },
 });

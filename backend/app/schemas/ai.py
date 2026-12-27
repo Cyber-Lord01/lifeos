@@ -104,6 +104,7 @@ class AIChatRequest(BaseModel):
         Literal["general", "tasks", "calendar", "habits", "preferences", "finance"]
     ] = Field(default_factory=list)
     active_task_draft: Optional[AIActiveTaskDraftInput] = None
+    conversation_id: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("message")
     @classmethod
@@ -290,6 +291,7 @@ class AIChatResponse(BaseModel):
     task_composer: Optional[AITaskComposerResponse] = None
     recommendation: Optional[AIRecommendationResponse] = None
     approval_prompt: Optional[AIApprovalPromptResponse] = None
+    conversation_id: Optional[str] = None
     created_at: datetime
 
 
@@ -301,13 +303,13 @@ class AIPermissionsResponse(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    allow_tasks_context: bool = False
-    allow_tasks_write: bool = False
-    allow_calendar_context: bool = False
-    allow_calendar_write: bool = False
+    allow_tasks_context: bool = True
+    allow_tasks_write: bool = True
+    allow_calendar_context: bool = True
+    allow_calendar_write: bool = True
     allow_finance_context: bool = False
-    allow_private_notes: bool = False
-    allow_personal_context: bool = False
+    allow_private_notes: bool = True
+    allow_personal_context: bool = True
     updated_at: Optional[datetime] = None
 
 
@@ -427,3 +429,42 @@ class AIActionCancelResponse(BaseModel):
         "delete_calendar_event",
     ]
     status: Literal["cancelled"]
+
+
+class AIConversationCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Optional[str] = Field(default=None, max_length=120)
+
+
+class AIConversationUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., min_length=1, max_length=120)
+
+
+class AIConversationSummaryResponse(BaseModel):
+    id: str
+    title: str
+    message_count: int = 0
+    last_message_preview: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AIMessageItemResponse(BaseModel):
+    id: str
+    conversation_id: str
+    sender: Literal["user", "assistant"]
+    content: str
+    payload: Optional[Dict[str, Any]] = None
+    created_at: datetime
+
+
+class AIConversationDetailResponse(BaseModel):
+    id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+    messages: List[AIMessageItemResponse] = Field(default_factory=list)
+

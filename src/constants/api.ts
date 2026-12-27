@@ -326,7 +326,7 @@ export function validateReleaseApiUrl(
   return cleanPath && cleanPath !== '/' ? `${parsed.origin}${cleanPath}` : parsed.origin;
 }
 
-function getWebLocationInfo(): { protocol: string; hostname: string } | null {
+function getWebLocationInfo(): { protocol: string; hostname: string; origin: string | null } | null {
   try {
     if (Platform.OS !== 'web') {
       return null;
@@ -338,13 +338,42 @@ function getWebLocationInfo(): { protocol: string; hostname: string } | null {
       typeof loc.hostname === 'string' &&
       loc.hostname.trim().length > 0
     ) {
+      const protocol = loc.protocol.toLowerCase();
+      const hostname = loc.hostname.trim();
+      let origin: string | null = null;
+      if (typeof loc.origin === 'string' && loc.origin.trim().length > 0 && loc.origin !== 'null') {
+        origin = loc.origin.trim().replace(/\/+$/, '');
+      } else {
+        const host =
+          typeof loc.host === 'string' && loc.host.trim().length > 0
+            ? loc.host.trim()
+            : `${hostname}${typeof loc.port === 'string' && loc.port.trim().length > 0 ? `:${loc.port.trim()}` : ''}`;
+        if (host) {
+          origin = `${protocol}//${host}`.replace(/\/+$/, '');
+        }
+      }
       return {
-        protocol: loc.protocol.toLowerCase(),
-        hostname: loc.hostname.trim(),
+        protocol,
+        hostname,
+        origin,
       };
     }
   } catch {
     // Location access may fail in restricted browser contexts
+  }
+  return null;
+}
+
+function getWebSameOriginBackendUrl(isDevMode: boolean): string | null {
+  if (Platform.OS !== 'web' || !isDevMode) {
+    return null;
+  }
+  if (process.env.EXPO_PUBLIC_WEB_SAME_ORIGIN_API !== 'true') {
+    return null;
+  }
+  const loc = getWebLocationInfo();
+  if (loc?.origin && (loc.protocol === 'http:' || loc.protocol === 'https:')) {
+    return loc.origin;
   }
   return null;
 }
@@ -379,7 +408,7 @@ function pushUniqueUrl(list: string[], candidate: string | null | undefined): vo
  * device type (emulator vs physical device), and operating platform.
  *
  * Precedence:
- * 1. Web runtime: same-host :8000 over plain HTTP dev / explicit HTTPS URL in prod
+ * 1. Web runtime: optional same-origin dev proxy -> same-host :8000 over plain HTTP dev / explicit HTTPS URL in prod
  * 2. Native release mode (__DEV__ === false): strict validated HTTPS EXPO_PUBLIC_API_URL (fail-closed; no fallback)
  * 3. Physical Android / iOS device (dev): EXPO_PUBLIC_API_URL -> http://<laptop-lan-ip>:8000 (from hostUri)
  * 4. Android Emulator (dev): EXPO_PUBLIC_API_URL -> hostUri -> http://10.0.2.2:8000 -> http://localhost:8000
@@ -402,6 +431,9 @@ export function getApiBaseUrlCandidates(): string[] {
   // 1. Web runtime: when served over plain HTTP (e.g. http://10.94.109.1:8081 or http://localhost:8081),
   // prefer the same-host :8000 backend over ephemeral quick tunnels that expire unpredictably.
   if (Platform.OS === 'web') {
+    const webSameOriginUrl = getWebSameOriginBackendUrl(isDevMode);
+    pushUniqueUrl(candidates, webSameOriginUrl);
+
     if (webSameHostUrl) {
       if (rawEnvUrl && !isEphemeralTunnelUrl(rawEnvUrl)) {
         pushUniqueUrl(candidates, rawEnvUrl);
@@ -534,6 +566,7 @@ export const API_ENDPOINTS = {
 
   // AI endpoints
   AI_CHAT: '/api/v1/ai/chat',
+  AI_CONVERSATIONS: '/api/v1/ai/conversations',
   AI_ACTION_PROPOSE_TASK: '/api/v1/ai/actions/propose-task',
   AI_ACTION_CONFIRM: (actionId: string) =>
     `/api/v1/ai/actions/${encodeURIComponent(actionId)}/confirm`,

@@ -1,19 +1,25 @@
-import React, { useMemo } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Video, MapPin, Flower2, CalendarCheck } from 'lucide-react-native';
-import { Colors, Fonts, Spacing, BorderRadius } from '../../constants/theme';
+import { CalendarCheck, ChevronDown } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
 import { useLifeOS } from '../../context/LifeOSContext';
 import {
   deriveUpcomingDashboardEvents,
-  getMonthShort,
-  getDayNumber,
   getTodayIsoDate,
 } from '../../utils/dateUtils';
+import { AnimatedChevron, AnimatedDisclosure } from '../ui/MotionPrimitives';
 
-export const UpNextSection: React.FC = () => {
+export interface UpNextSectionProps {
+  /** Renders without outer card chrome when embedded inside Home's Up next / Spending switcher card. */
+  embedded?: boolean;
+}
+
+export const UpNextSection: React.FC<UpNextSectionProps> = ({ embedded = false }) => {
   const router = useRouter();
   const { events } = useLifeOS();
+  const { colors, fonts, radii, shadows, typography } = useTheme();
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const { nextMeeting, focusBlock } = useMemo(() => {
     const todayStr = getTodayIsoDate();
@@ -22,331 +28,307 @@ export const UpNextSection: React.FC = () => {
     return deriveUpcomingDashboardEvents(events, todayStr, currentMinutes);
   }, [events]);
 
-  return (
-    <View style={styles.section}>
-      {/* Section Header */}
-      <View style={styles.headerRow}>
-        <Text style={styles.sectionTitle}>Up Next</Text>
-        <Text style={styles.subtitleRight}>Next 6 hours</Text>
-      </View>
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
 
-      <View style={styles.cardsList}>
-        {/* Calendar Item 1: Meeting Card */}
-        {nextMeeting && (
+  const toggleExpand = (id: string) => {
+    setExpandedId((prev) => (prev === id ? null : id));
+  };
+
+  const content = (
+    <View testID="dashboard-up-next-section">
+      {/* Meeting Row with Inline Expandable Disclosure */}
+      {nextMeeting ? (
+        <View
+          testID="up-next-meeting-card"
+          style={[
+            styles.eventBlock,
+            focusBlock ? { borderBottomWidth: 1, borderBottomColor: colors.borderSubtle } : null,
+          ]}
+        >
           <Pressable
-            onPress={() => router.push('/(tabs)/calendar' as any)}
-            style={({ pressed }) => [
-              styles.meetingCard,
-              pressed && styles.pressed,
-            ]}
+            onPress={() => toggleExpand('meeting')}
+            style={({ pressed }) => [styles.eventRow, webPointer, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel={`Upcoming event: ${nextMeeting.title}`}
           >
-            {/* Date Badge */}
-            <View style={styles.dateBadge}>
-              <Text style={styles.dateMonth}>
-                {nextMeeting.monthShort || getMonthShort(nextMeeting.date)}
-              </Text>
-              <Text style={styles.dateDay}>
-                {nextMeeting.dayNumber || getDayNumber(nextMeeting.date)}
+            <View style={styles.timeCol}>
+              <View style={[styles.liveDot, { backgroundColor: colors.accentBlue }]} />
+              <Text
+                style={[
+                  styles.timeText,
+                  typography.tabular,
+                  { fontFamily: fonts.semiBold, color: colors.accentBlue },
+                ]}
+              >
+                {nextMeeting.startTime}
               </Text>
             </View>
 
-            {/* Meeting Details */}
-            <View style={styles.meetingContent}>
-              <View style={styles.meetingTopRow}>
-                <Text style={styles.meetingTime}>
-                  {nextMeeting.startTime} – {nextMeeting.endTime}
-                </Text>
-
-                {nextMeeting.hasVideoCall && (
-                  <View style={styles.joinPill}>
-                    <Video
-                      size={11}
-                      color={Colors.onSecondaryContainer}
-                      strokeWidth={2.3}
-                    />
-                    <Text style={styles.joinPillText}>Join</Text>
-                  </View>
-                )}
-              </View>
-
-              <Text style={styles.meetingTitle} numberOfLines={1}>
+            <View style={styles.detailCol}>
+              <Text
+                numberOfLines={1}
+                style={[styles.eventTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}
+              >
                 {nextMeeting.title}
               </Text>
-
-              {nextMeeting.location && (
-                <View style={styles.locationRow}>
-                  <MapPin
-                    size={13}
-                    color={Colors.onSurfaceVariant}
-                    strokeWidth={2}
-                  />
-                  <Text style={styles.locationText} numberOfLines={1}>
-                    {nextMeeting.location}
-                  </Text>
-                </View>
-              )}
+              <Text
+                numberOfLines={1}
+                style={[styles.eventMeta, { fontFamily: fonts.regular, color: colors.textMuted }]}
+              >
+                {nextMeeting.location || 'Calendar event'} · {nextMeeting.endTime}
+              </Text>
             </View>
-          </Pressable>
-        )}
 
-        {/* Calendar Item 2: Deep Work Block Card */}
-        {focusBlock && (
+            <AnimatedChevron open={expandedId === 'meeting'}>
+              <ChevronDown size={15} color={colors.textMuted} strokeWidth={2} />
+            </AnimatedChevron>
+          </Pressable>
+
+          <AnimatedDisclosure open={expandedId === 'meeting'}>
+            <View style={[styles.disclosureBox, { backgroundColor: colors.surfaceSecondary }]}>
+              <Text
+                style={[styles.disclosureText, { fontFamily: fonts.regular, color: colors.textSecondary }]}
+              >
+                {nextMeeting.description ||
+                  `${nextMeeting.startTime} – ${nextMeeting.endTime}${nextMeeting.location ? ` · ${nextMeeting.location}` : ''}`}
+              </Text>
+              <Pressable
+                onPress={() => router.push('/(tabs)/calendar' as any)}
+                style={({ pressed }) => [
+                  styles.joinPill,
+                  { backgroundColor: colors.accentCyan, borderRadius: radii.pill },
+                  webPointer,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Open event in Calendar"
+              >
+                <Text
+                  style={[styles.joinText, { fontFamily: fonts.semiBold, color: colors.onAccentCyan }]}
+                >
+                  {nextMeeting.hasVideoCall ? 'Join' : 'Open'}
+                </Text>
+              </Pressable>
+            </View>
+          </AnimatedDisclosure>
+        </View>
+      ) : null}
+
+      {/* Deep Work Focus Block Row with Inline Expandable Disclosure */}
+      {focusBlock ? (
+        <View testID="up-next-focus-card" style={styles.eventBlock}>
           <Pressable
-            onPress={() => router.push('/(tabs)/calendar' as any)}
-            style={({ pressed }) => [
-              styles.focusCard,
-              pressed && styles.pressed,
-            ]}
+            onPress={() => toggleExpand('focus')}
+            style={({ pressed }) => [styles.eventRow, webPointer, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel={`Upcoming focus block: ${focusBlock.title}`}
           >
-            <View style={styles.focusIconBox}>
-              <Flower2 size={20} color={Colors.primary} strokeWidth={2} />
-            </View>
-
-            <View style={styles.focusContent}>
-              <View style={styles.focusTopRow}>
-                <Text style={styles.focusTitle} numberOfLines={1}>
-                  {focusBlock.title}
-                </Text>
-                <Text style={styles.focusTime}>{focusBlock.startTime}</Text>
-              </View>
-              <Text style={styles.focusSubtitle} numberOfLines={1}>
-                {focusBlock.description || 'Do Not Disturb activated automatically'}
+            <View style={styles.timeCol}>
+              <View style={[styles.liveDot, { backgroundColor: colors.borderActive }]} />
+              <Text
+                style={[
+                  styles.timeText,
+                  typography.tabular,
+                  { fontFamily: fonts.semiBold, color: colors.textMuted },
+                ]}
+              >
+                {focusBlock.startTime}
               </Text>
             </View>
+
+            <View style={styles.detailCol}>
+              <Text
+                numberOfLines={1}
+                style={[styles.eventTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}
+              >
+                {focusBlock.title}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[styles.eventMeta, { fontFamily: fonts.regular, color: colors.textMuted }]}
+              >
+                {focusBlock.description || 'Do Not Disturb activated'}
+              </Text>
+            </View>
+
+            <AnimatedChevron open={expandedId === 'focus'}>
+              <ChevronDown size={15} color={colors.textMuted} strokeWidth={2} />
+            </AnimatedChevron>
           </Pressable>
-        )}
 
-        {/* Empty State when schedule is completely clear */}
-        {!nextMeeting && !focusBlock && (
-          <View style={styles.emptyCard}>
-            <View style={styles.emptyIconBox}>
-              <CalendarCheck size={20} color={Colors.primary} strokeWidth={2} />
-            </View>
-            <View style={styles.emptyContent}>
-              <Text style={styles.emptyTitle}>No upcoming events scheduled</Text>
-              <Text style={styles.emptySubtitle}>
-                Your calendar is open for deep focus and personal time.
+          <AnimatedDisclosure open={expandedId === 'focus'}>
+            <View style={[styles.disclosureBox, { backgroundColor: colors.surfaceSecondary }]}>
+              <Text
+                style={[styles.disclosureText, { fontFamily: fonts.regular, color: colors.textSecondary }]}
+              >
+                Protected focus session · Notifications silenced automatically.
               </Text>
+              <View
+                style={[
+                  styles.dndBadge,
+                  { backgroundColor: colors.blueTint, borderRadius: radii.pill },
+                ]}
+              >
+                <Text style={[styles.dndText, { fontFamily: fonts.semiBold, color: colors.accentBlue }]}>
+                  DND On
+                </Text>
+              </View>
             </View>
+          </AnimatedDisclosure>
+        </View>
+      ) : null}
+
+      {/* Empty State */}
+      {!nextMeeting && !focusBlock ? (
+        <View testID="up-next-empty-card" style={styles.emptyRow}>
+          <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceSecondary }]}>
+            <CalendarCheck size={17} color={colors.textSecondary} strokeWidth={2} />
           </View>
-        )}
+          <View style={styles.detailCol}>
+            <Text style={[styles.eventTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
+              Clear schedule ahead
+            </Text>
+            <Text style={[styles.eventMeta, { fontFamily: fonts.regular, color: colors.textMuted }]}>
+              Your calendar is open for deep work and personal time.
+            </Text>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <View
+      style={[
+        styles.standaloneCard,
+        shadows.floating,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+        },
+      ]}
+    >
+      <View style={styles.standaloneHeader}>
+        <Text style={[styles.standaloneTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
+          Up next
+        </Text>
+        <Text style={[styles.standaloneSub, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+          Next 6 hrs
+        </Text>
       </View>
+      {content}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  section: {
-    marginBottom: 42,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 2,
-    marginBottom: 14,
-  },
-  sectionTitle: {
-    fontFamily: Fonts.medium,
-    fontSize: 18,
-    lineHeight: 24,
-    color: Colors.onSurface,
-    letterSpacing: -0.1,
-  },
-  subtitleRight: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 10,
-    lineHeight: 14,
-    color: Colors.secondary,
-    letterSpacing: 0.3,
-  },
-  cardsList: {
-    gap: 18,
-  },
-  meetingCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 14,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+  standaloneCard: {
+    borderRadius: 26,
     borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 16,
-    shadowColor: '#20242C',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 8,
-    elevation: 1,
+    padding: 20,
+    marginBottom: 16,
   },
-  dateBadge: {
-    minWidth: 50,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderRadius: 12,
-    backgroundColor: Colors.surfaceContainerHigh,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dateMonth: {
-    fontFamily: Fonts.bold,
-    fontSize: 10,
-    lineHeight: 13,
-    color: Colors.primary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  dateDay: {
-    fontFamily: Fonts.bold,
-    fontSize: 18,
-    lineHeight: 22,
-    color: Colors.onSurface,
-  },
-  meetingContent: {
-    flex: 1,
-    gap: 4,
-  },
-  meetingTopRow: {
+  standaloneHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginBottom: 10,
   },
-  meetingTime: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 10,
-    lineHeight: 14,
-    color: Colors.primary,
-    letterSpacing: 0.3,
-  },
-  joinPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.secondaryContainer,
-  },
-  joinPillText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 10,
-    lineHeight: 14,
-    color: Colors.onSecondaryContainer,
-  },
-  meetingTitle: {
-    fontFamily: Fonts.semiBold,
+  standaloneTitle: {
     fontSize: 15,
     lineHeight: 20,
-    color: Colors.onSurface,
   },
-  locationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 1,
-  },
-  locationText: {
-    fontFamily: Fonts.regular,
+  standaloneSub: {
     fontSize: 12,
     lineHeight: 16,
-    color: Colors.onSurfaceVariant,
   },
-  focusCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 16,
-    shadowColor: '#20242C',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 8,
-    elevation: 1,
+  eventBlock: {
+    paddingVertical: 4,
   },
-  focusIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: 'rgba(228, 225, 239, 0.65)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  focusContent: {
-    flex: 1,
-  },
-  focusTopRow: {
+  eventRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 2,
+    paddingVertical: 10,
+    gap: 12,
   },
-  focusTitle: {
-    fontFamily: Fonts.medium,
-    fontSize: 14,
-    lineHeight: 19,
-    color: Colors.onSurface,
-    flex: 1,
-    paddingRight: 8,
-  },
-  focusTime: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 10,
-    lineHeight: 14,
-    color: Colors.secondary,
-  },
-  focusSubtitle: {
-    fontFamily: Fonts.regular,
-    fontSize: 12,
-    lineHeight: 16,
-    color: Colors.onSurfaceVariant,
-  },
-  emptyCard: {
+  timeCol: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 16,
-    shadowColor: '#20242C',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 8,
-    elevation: 1,
+    gap: 6,
+    width: 78,
   },
-  emptyIconBox: {
-    width: 40,
-    height: 40,
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  timeText: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
+  detailCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  eventTitle: {
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  eventMeta: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    marginTop: 2,
+  },
+  disclosureBox: {
+    borderRadius: 16,
+    padding: 13,
+    marginBottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  disclosureText: {
+    fontSize: 12,
+    lineHeight: 17,
+    flex: 1,
+  },
+  joinPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  joinText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  dndBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  dndText: {
+    fontSize: 11,
+    lineHeight: 14,
+  },
+  emptyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+  },
+  emptyIcon: {
+    width: 36,
+    height: 36,
     borderRadius: 12,
-    backgroundColor: 'rgba(228, 225, 239, 0.5)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emptyContent: {
-    flex: 1,
-  },
-  emptyTitle: {
-    fontFamily: Fonts.medium,
-    fontSize: 14,
-    lineHeight: 19,
-    color: Colors.onSurface,
-  },
-  emptySubtitle: {
-    fontFamily: Fonts.regular,
-    fontSize: 12,
-    lineHeight: 16,
-    color: Colors.onSurfaceVariant,
-    marginTop: 2,
-  },
   pressed: {
-    transform: [{ scale: 0.99 }],
-    opacity: 0.92,
+    opacity: 0.84,
   },
 });

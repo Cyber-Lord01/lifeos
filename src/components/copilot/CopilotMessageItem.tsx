@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { Sprout, CheckCircle2, Check } from 'lucide-react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { CheckCircle2, Check } from 'lucide-react-native';
 import { Colors, Fonts as FontFamily } from '../../constants/theme';
+import { useTheme } from '../../context/ThemeContext';
+import { LifeOSLogoMark } from '../common/LifeOSLogoMark';
 import { ChatMessage } from '../../types';
 import {
   PROGRESSIVE_REVEAL_INTERVAL_MS,
@@ -14,15 +16,34 @@ import { AIThinkingTrace } from './AIThinkingTrace';
 import { AIRecommendationCard } from './AIRecommendationCard';
 import { AIApprovalCard } from './AIApprovalCard';
 import { AITaskComposerCard } from './AITaskComposerCard';
+import { LiquidGlassCardChip } from './LiquidGlassCardOverlay';
+import { CopilotReplyActions } from './CopilotReplyActions';
+import { SpringEntrance } from '../ui/MotionPrimitives';
 import { AIOperationTrace } from '../../utils/aiActivityTrace';
 import { AIApprovalAnswersMap } from '../../utils/aiCards';
 import { AITaskComposerEditableFields } from '../../utils/aiTaskComposer';
+
+const HAS_ANIMATED = Boolean(
+  Animated &&
+    typeof Animated.Value === 'function' &&
+    typeof Animated.Value.prototype?.interpolate === 'function' &&
+    typeof Animated.spring === 'function' &&
+    Animated.View
+);
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 interface CopilotMessageItemProps {
   message: ChatMessage;
   activityTrace?: AIOperationTrace | null;
   isStreaming?: boolean;
   isAssistantBusy?: boolean;
+  isLatestAssistant?: boolean;
+  useLiquidGlassPopup?: boolean;
+  hasExtractedPlan?: boolean;
+  onOpenCardPopup?: (messageId: string) => void;
+  onRegenerate?: () => void;
+  onSelectFollowUp?: (prompt: string) => void;
+  onAskAgainPendingAction?: () => void;
   onStreamProgress?: (messageId: string, revealedLength: number) => void;
   onStreamComplete?: (messageId: string) => void;
   onApplyBentoAction: (actionId: string) => void;
@@ -60,6 +81,13 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
   activityTrace = null,
   isStreaming = false,
   isAssistantBusy = false,
+  isLatestAssistant = false,
+  useLiquidGlassPopup = false,
+  hasExtractedPlan = false,
+  onOpenCardPopup,
+  onRegenerate,
+  onSelectFollowUp,
+  onAskAgainPendingAction,
   onStreamProgress,
   onStreamComplete,
   onApplyBentoAction,
@@ -75,6 +103,22 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
   onSubmitTaskComposer,
   onCancelTaskComposer,
 }) => {
+  const { colors, fonts, shadows, prefersReducedMotion } = useTheme();
+  const entranceAnim = useRef(
+    HAS_ANIMATED ? new Animated.Value(prefersReducedMotion ? 1 : 0) : null
+  );
+
+  useEffect(() => {
+    if (!HAS_ANIMATED || !entranceAnim.current || prefersReducedMotion) return;
+    Animated.spring(entranceAnim.current, {
+      toValue: 1,
+      stiffness: 260,
+      damping: 21,
+      mass: 0.85,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  }, [prefersReducedMotion]);
+
   const canStream =
     Boolean(isStreaming) &&
     message.sender === 'assistant' &&
@@ -155,13 +199,65 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
   }, [canStream, message.id, message.text]);
 
   if (message.sender === 'user') {
-    return (
+    const userBubbleNode = (
       <View style={styles.userRowWrap}>
-        <View style={styles.userBubble}>
-          <Text style={styles.userBubbleText}>{message.text}</Text>
+        <View
+          style={[
+            styles.userBubble,
+            shadows.subtle,
+            {
+              backgroundColor: colors.accentCyan,
+              borderRadius: 22,
+              borderBottomRightRadius: 6,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.userBubbleText,
+              { fontFamily: fonts.regular, color: colors.onAccentCyan },
+            ]}
+          >
+            {message.text}
+          </Text>
         </View>
-        <Text style={styles.userTimestamp}>{message.timestamp}</Text>
+        <Text
+          style={[
+            styles.userTimestamp,
+            { fontFamily: fonts.regular, color: colors.textMuted },
+          ]}
+        >
+          {message.timestamp}
+        </Text>
       </View>
+    );
+
+    if (!HAS_ANIMATED || !entranceAnim.current || prefersReducedMotion) {
+      return userBubbleNode;
+    }
+
+    return (
+      <Animated.View
+        style={{
+          opacity: entranceAnim.current,
+          transform: [
+            {
+              translateY: entranceAnim.current.interpolate({
+                inputRange: [0, 1],
+                outputRange: [34, 0],
+              }),
+            },
+            {
+              scale: entranceAnim.current.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0.88, 1],
+              }),
+            },
+          ],
+        }}
+      >
+        {userBubbleNode}
+      </Animated.View>
     );
   }
 
@@ -170,41 +266,60 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
     ? Math.max(0, Math.min(message.text.length, revealedLength))
     : message.text.length;
   const isActivelyRevealing = canStream && safeRevealedLength < message.text.length;
+  const showInteractiveCards = !isActivelyRevealing;
   const displayedText = isActivelyRevealing
     ? message.text.slice(0, safeRevealedLength)
     : message.text;
 
-  return (
+  const assistantBubbleNode = (
     <View style={styles.assistantRowWrap}>
-      {/* Compact Header & Full-Width Message Card */}
+      {/* Beautiful UI Open Editorial Assistant Column */}
       <View style={styles.assistantCol}>
         <View style={styles.assistantHeaderRow}>
-          <View style={styles.botAvatarCircle}>
-            <Sprout size={12} color={Colors.primary} strokeWidth={2.2} />
-          </View>
-          <Text style={styles.assistantSenderLabel}>LifeOS</Text>
+          <LifeOSLogoMark size={20} />
+          <Text
+            style={[
+              styles.assistantSenderLabel,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            LifeOS
+          </Text>
           {isActivelyRevealing ? (
-            <View style={styles.streamingBadge} testID="copilot-streaming-badge">
-              <View style={styles.streamingBadgeDot} />
-              <Text style={styles.streamingBadgeText}>Responding</Text>
+            <View
+              style={styles.streamingQuietWrap}
+              testID="copilot-streaming-badge"
+            >
+              <View
+                style={[
+                  styles.streamingBadgeDot,
+                  { backgroundColor: colors.accentBlue },
+                ]}
+              />
+              <Text
+                style={[
+                  styles.streamingBadgeText,
+                  { fontFamily: fonts.medium, color: colors.textMuted },
+                ]}
+              >
+                Responding
+              </Text>
             </View>
           ) : null}
         </View>
 
-        {activityTrace ? (
-          <AIThinkingTrace
-            trace={activityTrace}
-            testID={`ai-thinking-trace-${message.id}`}
-          />
-        ) : null}
-
-        <View style={styles.assistantCard}>
-          {/* Main Body Text (Markdown-rendered for general messages; preserves highlighted seed spans) */}
+        <View style={styles.assistantEditorialBody}>
+          {/* Main Body Text (Markdown-rendered directly on canvas; preserves highlighted seed spans) */}
           {message.highlightedSpan || message.trailingText ? (
-            <Text style={styles.assistantBodyText}>
+            <Text
+              style={[
+                styles.assistantBodyText,
+                { fontFamily: fonts.regular, color: colors.textPrimary },
+              ]}
+            >
               {message.text}
               {message.highlightedSpan ? (
-                <Text style={styles.highlightedSpanText}>
+                <Text style={[styles.highlightedSpanText, { color: colors.accentBlue }]}>
                   {message.highlightedSpan}
                 </Text>
               ) : null}
@@ -214,68 +329,170 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
             <MarkdownMessageText text={displayedText} />
           )}
 
-          {/* Optional Synced Pill Badge */}
-          {message.syncedBadgeText ? (
-            <View style={styles.syncedPill}>
-              <CheckCircle2
-                size={15}
-                color={Colors.primary}
-                strokeWidth={2.2}
+          {/* Optional Synced Pill Badge (revealed after text finishes streaming) */}
+          {showInteractiveCards && message.syncedBadgeText ? (
+            <SpringEntrance delayMs={40} offsetY={10}>
+              <View style={styles.syncedPill}>
+                <CheckCircle2
+                  size={15}
+                  color={Colors.primary}
+                  strokeWidth={2.2}
+                />
+                <Text style={styles.syncedPillText}>
+                  {message.syncedBadgeText}
+                </Text>
+              </View>
+            </SpringEntrance>
+          ) : null}
+
+          {/* Liquid Glass Popup Mode: Compact inline Liquid Glass chip to reopen or view status */}
+          {showInteractiveCards &&
+          useLiquidGlassPopup &&
+          onOpenCardPopup &&
+          message.pendingAction?.status !== 'executed' &&
+          message.pendingAction?.status !== 'cancelled' &&
+          (message.pendingAction ||
+            message.recommendation ||
+            message.approvalPrompt ||
+            message.taskComposer ||
+            hasExtractedPlan) ? (
+            <SpringEntrance delayMs={50} offsetY={12}>
+              <LiquidGlassCardChip
+                testID={`copilot-glass-chip-${message.id}`}
+                label={
+                  message.taskComposer
+                    ? `Task Draft · ${message.taskComposer.title || 'New Task'}`
+                    : message.pendingAction
+                      ? message.pendingAction.proposedTask?.title ||
+                        message.pendingAction.proposedCalendarEvent?.title ||
+                        message.pendingAction.proposedCompletion?.title ||
+                        'Action Confirmation'
+                      : message.recommendation
+                        ? message.recommendation.title || 'Recommendation'
+                        : message.approvalPrompt
+                          ? message.approvalPrompt.title || 'Quick Questions'
+                          : 'Editable Step-by-Step Plan'
+                }
+                statusText={
+                  message.taskComposer
+                    ? message.taskComposer.status === 'submitted'
+                      ? 'Submitted for confirmation'
+                      : message.taskComposer.status === 'cancelled'
+                        ? 'Draft cancelled'
+                        : 'Tap to edit fields & create'
+                    : message.pendingAction
+                      ? message.pendingAction.status === 'expired'
+                        ? 'Expired · Tap to ask again'
+                        : 'Awaiting your confirmation'
+                      : message.recommendation
+                        ? message.recommendation.status === 'proposed'
+                          ? 'Accepted'
+                          : message.recommendation.status === 'dismissed'
+                            ? 'Dismissed'
+                            : 'Tap to review recommendation'
+                        : message.approvalPrompt
+                          ? message.approvalPrompt.status === 'submitted'
+                            ? 'Answers submitted'
+                            : 'Tap to answer questions'
+                          : 'Tap to edit & run plan'
+                }
+                isCompleted={
+                  message.recommendation?.status === 'proposed' ||
+                  message.approvalPrompt?.status === 'submitted' ||
+                  message.taskComposer?.status === 'submitted'
+                }
+                onPress={() => onOpenCardPopup(message.id)}
               />
-              <Text style={styles.syncedPillText}>
-                {message.syncedBadgeText}
-              </Text>
-            </View>
+            </SpringEntrance>
           ) : null}
 
-          {/* Optional Server-Mediated Pending AI Task Confirmation Card (Stage 5.0-M3) */}
-          {message.pendingAction ? (
-            <PendingTaskActionCard
-              messageId={message.id}
-              action={message.pendingAction}
-              onConfirm={onConfirmPendingAction}
-              onCancel={onCancelPendingAction}
-            />
+          {/* Inline Mode OR Completed/Terminal Status Receipt in Chat History */}
+          {showInteractiveCards &&
+          message.pendingAction &&
+          (!useLiquidGlassPopup ||
+            message.pendingAction.status === 'executed' ||
+            message.pendingAction.status === 'cancelled') ? (
+            <SpringEntrance delayMs={60} offsetY={14}>
+              <PendingTaskActionCard
+                messageId={message.id}
+                action={message.pendingAction}
+                onConfirm={onConfirmPendingAction}
+                onCancel={onCancelPendingAction}
+                onAskAgain={onAskAgainPendingAction}
+              />
+            </SpringEntrance>
           ) : null}
 
-          {/* Optional AI Recommendation Card (Stage 5.2D) */}
-          {message.recommendation ? (
-            <AIRecommendationCard
+          {showInteractiveCards &&
+          message.recommendation &&
+          (!useLiquidGlassPopup ||
+            message.recommendation.status === 'proposed' ||
+            message.recommendation.status === 'dismissed') ? (
+            <SpringEntrance delayMs={60} offsetY={14}>
+              <AIRecommendationCard
+                messageId={message.id}
+                recommendation={message.recommendation}
+                isBusy={isAssistantBusy}
+                onAccept={onAcceptRecommendation}
+                onSelectAlternative={onSelectRecommendationAlternative}
+                onDismiss={onDismissRecommendation}
+              />
+            </SpringEntrance>
+          ) : null}
+
+          {showInteractiveCards &&
+          message.approvalPrompt &&
+          (!useLiquidGlassPopup ||
+            message.approvalPrompt.status === 'submitted' ||
+            message.approvalPrompt.status === 'dismissed') ? (
+            <SpringEntrance delayMs={60} offsetY={14}>
+              <AIApprovalCard
+                messageId={message.id}
+                approvalPrompt={message.approvalPrompt}
+                isBusy={isAssistantBusy}
+                onSubmit={onSubmitApprovalAnswers}
+                onDismiss={onDismissApprovalPrompt}
+              />
+            </SpringEntrance>
+          ) : null}
+
+          {showInteractiveCards &&
+          message.taskComposer &&
+          (!useLiquidGlassPopup ||
+            (message.taskComposer.status === 'submitted' && !message.pendingAction) ||
+            message.taskComposer.status === 'cancelled') ? (
+            <SpringEntrance delayMs={60} offsetY={14}>
+              <AITaskComposerCard
+                messageId={message.id}
+                composer={message.taskComposer}
+                isBusy={isAssistantBusy}
+                onUpdateDraft={onUpdateTaskComposer}
+                onSubmitDraft={onSubmitTaskComposer}
+                onCancelDraft={onCancelTaskComposer}
+              />
+            </SpringEntrance>
+          ) : null}
+
+          {/* Quiet Reply Action Bar + Contextual Follow-Up Chips (#03) */}
+          {showInteractiveCards && message.text.trim().length > 0 ? (
+            <CopilotReplyActions
               messageId={message.id}
-              recommendation={message.recommendation}
+              messageText={message.text}
+              showFollowUps={
+                isLatestAssistant &&
+                message.pendingAction?.status !== 'executed' &&
+                message.pendingAction?.status !== 'cancelled'
+              }
               isBusy={isAssistantBusy}
-              onAccept={onAcceptRecommendation}
-              onSelectAlternative={onSelectRecommendationAlternative}
-              onDismiss={onDismissRecommendation}
-            />
-          ) : null}
-
-          {/* Optional Multi-Step AI Approval / Input Prompt Card (Stage 5.2D) */}
-          {message.approvalPrompt ? (
-            <AIApprovalCard
-              messageId={message.id}
-              approvalPrompt={message.approvalPrompt}
-              isBusy={isAssistantBusy}
-              onSubmit={onSubmitApprovalAnswers}
-              onDismiss={onDismissApprovalPrompt}
-            />
-          ) : null}
-
-          {/* Optional Editable AI Task Composer Card (Stage 5.2E-C) */}
-          {message.taskComposer ? (
-            <AITaskComposerCard
-              messageId={message.id}
-              composer={message.taskComposer}
-              isBusy={isAssistantBusy}
-              onUpdateDraft={onUpdateTaskComposer}
-              onSubmitDraft={onSubmitTaskComposer}
-              onCancelDraft={onCancelTaskComposer}
+              onRegenerate={onRegenerate}
+              onSelectFollowUp={onSelectFollowUp}
             />
           ) : null}
 
           {/* Optional Interactive Proposed Adjustment Bento Mini-Card */}
-          {bento && !bento.cancelled ? (
-            <View style={styles.bentoCard}>
+          {showInteractiveCards && bento && !bento.cancelled ? (
+            <SpringEntrance delayMs={60} offsetY={14}>
+              <View style={styles.bentoCard}>
               {/* Bento Header */}
               <View style={styles.bentoHeaderRow}>
                 <Text style={styles.bentoOverline}>
@@ -366,12 +583,54 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
                 )}
               </View>
             </View>
+            </SpringEntrance>
           ) : null}
         </View>
 
-        <Text style={styles.assistantTimestamp}>{message.timestamp}</Text>
+        <Text
+          style={[
+            styles.assistantTimestamp,
+            { fontFamily: fonts.regular, color: colors.textMuted },
+          ]}
+        >
+          {message.timestamp}
+        </Text>
       </View>
     </View>
+  );
+
+  if (!HAS_ANIMATED || !entranceAnim.current || prefersReducedMotion) {
+    return assistantBubbleNode;
+  }
+
+  return (
+    <Animated.View
+      style={{
+        opacity: entranceAnim.current,
+        transform: [
+          {
+            translateY: entranceAnim.current.interpolate({
+              inputRange: [0, 1],
+              outputRange: [18, 0],
+            }),
+          },
+          {
+            translateX: entranceAnim.current.interpolate({
+              inputRange: [0, 1],
+              outputRange: [-14, 0],
+            }),
+          },
+          {
+            scale: entranceAnim.current.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0.93, 1],
+            }),
+          },
+        ],
+      }}
+    >
+      {assistantBubbleNode}
+    </Animated.View>
   );
 };
 
@@ -456,7 +715,19 @@ const styles = StyleSheet.create({
   assistantCol: {
     width: '100%',
     minWidth: 0,
-    gap: 4,
+    gap: 8,
+  },
+  streamingQuietWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginLeft: 4,
+  },
+  assistantEditorialBody: {
+    width: '100%',
+    paddingHorizontal: 2,
+    paddingVertical: 2,
+    gap: 10,
   },
   assistantCard: {
     width: '100%',

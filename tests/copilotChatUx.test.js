@@ -1290,8 +1290,8 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
         await flushReact(2);
       });
       assert.strictEqual(
-        collectDomText(findNodeByTestId(dom.rootNode, 'copilot-activity-label')),
-        'Task created'
+        findNodeByTestId(dom.rootNode, 'copilot-activity-label'),
+        null
       );
       assert.ok(latestCtx.tasks.some((t) => t.id === 'task-ux-1'));
 

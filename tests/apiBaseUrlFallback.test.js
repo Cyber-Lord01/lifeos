@@ -51,6 +51,7 @@ Module.prototype.require = previousRequire;
 test('API Base URL Resolution & Failover Suite', async (suite) => {
   const originalFetch = global.fetch;
   const originalEnvUrl = process.env.EXPO_PUBLIC_API_URL;
+  const originalWebSameOriginEnv = process.env.EXPO_PUBLIC_WEB_SAME_ORIGIN_API;
   const originalWindow = globalThis.window;
   const hasOriginalDev = Object.prototype.hasOwnProperty.call(globalThis, '__DEV__');
   const originalDev = globalThis.__DEV__;
@@ -61,6 +62,11 @@ test('API Base URL Resolution & Failover Suite', async (suite) => {
       delete process.env.EXPO_PUBLIC_API_URL;
     } else {
       process.env.EXPO_PUBLIC_API_URL = originalEnvUrl;
+    }
+    if (originalWebSameOriginEnv === undefined) {
+      delete process.env.EXPO_PUBLIC_WEB_SAME_ORIGIN_API;
+    } else {
+      process.env.EXPO_PUBLIC_WEB_SAME_ORIGIN_API = originalWebSameOriginEnv;
     }
     if (hasOriginalDev) {
       globalThis.__DEV__ = originalDev;
@@ -79,6 +85,7 @@ test('API Base URL Resolution & Failover Suite', async (suite) => {
 
   suite.beforeEach(() => {
     delete process.env.EXPO_PUBLIC_API_URL;
+    delete process.env.EXPO_PUBLIC_WEB_SAME_ORIGIN_API;
     delete globalThis.__DEV__;
     mockPlatform.OS = 'ios';
     mockConstants.isDevice = false;
@@ -693,5 +700,51 @@ test('API Base URL Resolution & Failover Suite', async (suite) => {
     } finally {
       globalThis.URL = prevUrl;
     }
+  });
+
+  await suite.test('19. Opt-in EXPO_PUBLIC_WEB_SAME_ORIGIN_API puts window.location.origin first in Web dev and is ignored in native release mode', () => {
+    mockPlatform.OS = 'web';
+    process.env.EXPO_PUBLIC_WEB_SAME_ORIGIN_API = 'true';
+    process.env.EXPO_PUBLIC_API_URL = 'https://live-tunnel.trycloudflare.com';
+
+    // HTTP localhost preview origin (constructed when origin property is absent)
+    globalThis.window = {
+      location: { protocol: 'http:', hostname: 'localhost', port: '8081' },
+    };
+    const httpCandidates = getApiBaseUrlCandidates();
+    assert.deepStrictEqual(httpCandidates, [
+      'http://localhost:8081',
+      'http://localhost:8000',
+      'https://live-tunnel.trycloudflare.com',
+    ]);
+    assert.strictEqual(getApiBaseUrl(), 'http://localhost:8081');
+
+    // HTTPS proxied preview origin (explicit origin property)
+    globalThis.window = {
+      location: {
+        protocol: 'https:',
+        hostname: 'preview.example.com',
+        port: '',
+        origin: 'https://preview.example.com/',
+      },
+    };
+    const httpsCandidates = getApiBaseUrlCandidates();
+    assert.deepStrictEqual(httpsCandidates, [
+      'https://preview.example.com',
+      'https://live-tunnel.trycloudflare.com',
+    ]);
+    assert.strictEqual(getApiBaseUrl(), 'https://preview.example.com');
+
+    // Native release mode ignores EXPO_PUBLIC_WEB_SAME_ORIGIN_API and still fails closed
+    globalThis.__DEV__ = false;
+    mockPlatform.OS = 'android';
+    mockConstants.isDevice = true;
+    delete process.env.EXPO_PUBLIC_API_URL;
+    assert.throws(
+      () => getApiBaseUrlCandidates(),
+      /Release builds require an explicit HTTPS EXPO_PUBLIC_API_URL/
+    );
+    process.env.EXPO_PUBLIC_API_URL = 'https://api.lifeos.app';
+    assert.deepStrictEqual(getApiBaseUrlCandidates(), ['https://api.lifeos.app']);
   });
 });

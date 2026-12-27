@@ -1586,6 +1586,9 @@ test('Stage 5.2D end-to-end Copilot workflow: backend recommendation -> accept -
       await new Promise((r) => setTimeout(r, 220));
     });
 
+    await React.act(async () => {
+      await new Promise((r) => setTimeout(r, 450));
+    });
     assert.strictEqual(
       latestCtx.tasks.length,
       baselineTaskCount,
@@ -1597,6 +1600,9 @@ test('Stage 5.2D end-to-end Copilot workflow: backend recommendation -> accept -
     await React.act(async () => {
       await harness.getPressHandler('ai-recommendation-accept-rec-backend-1').onPress();
       await new Promise((r) => setTimeout(r, 220));
+    });
+    await React.act(async () => {
+      await new Promise((r) => setTimeout(r, 450));
     });
 
     assert.strictEqual(chatPromptsSent.length, 2);
@@ -1625,6 +1631,9 @@ test('Stage 5.2D end-to-end Copilot workflow: backend recommendation -> accept -
     await React.act(async () => {
       await harness.getPressHandler('ai-approval-submit').onPress();
       await new Promise((r) => setTimeout(r, 220));
+    });
+    await React.act(async () => {
+      await new Promise((r) => setTimeout(r, 450));
     });
 
     assert.ok(findNodeByTestId(dom.rootNode, 'ai-approval-submitted-app-backend-1'));

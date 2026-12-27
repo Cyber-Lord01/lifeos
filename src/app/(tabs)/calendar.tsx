@@ -1,17 +1,16 @@
-import React, { useState, useMemo } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
+  Animated,
+  Platform,
   Pressable,
+  StyleSheet,
+  Text,
+  View,
+  ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { Hourglass, CalendarPlus, Sparkles } from 'lucide-react-native';
-import { Colors, Fonts as FontFamily, Spacing } from '../../constants/theme';
-import { useLifeOS } from '../../context/LifeOSContext';
-import { CalendarEvent } from '../../types';
+import { StatusBar } from 'expo-status-bar';
+import { Plus } from 'lucide-react-native';
+import { ScreenContainer } from '../../components/common/ScreenContainer';
 import { FloatingCopilotPill } from '../../components/common/FloatingCopilotPill';
 import { CalendarTopBar } from '../../components/calendar/CalendarTopBar';
 import {
@@ -20,73 +19,155 @@ import {
 } from '../../components/calendar/CalendarHeaderControls';
 import { CalendarMonthCard } from '../../components/calendar/CalendarMonthCard';
 import { CalendarWeekScheduleView } from '../../components/calendar/CalendarWeekScheduleView';
-import {
-  TimelineEventItem,
-  FreeTimeLunchBlock,
-} from '../../components/calendar/TimelineEventItem';
-import { EveningReflectionBanner } from '../../components/calendar/EveningReflectionBanner';
+import { TimelineEventItem } from '../../components/calendar/TimelineEventItem';
 import { CalendarEventModal } from '../../components/calendar/CalendarEventModal';
+import { SpringEntrance } from '../../components/ui/MotionPrimitives';
+import { Spacing } from '../../constants/theme';
+import { useLifeOS } from '../../context/LifeOSContext';
+import { useTheme } from '../../context/ThemeContext';
+import { CalendarEvent } from '../../types';
 import {
-  getTodayIsoDate,
+  calculateBookedAndFreeHours,
+  formatFullDateHeading,
   formatMonthLabel,
-  getPrevMonthKey,
+  formatSelectedDateHeading,
+  formatWeekRangeHeading,
+  getNextDayDate,
   getNextMonthKey,
-  getPrevWeekDate,
   getNextWeekDate,
   getPrevDayDate,
-  getNextDayDate,
-  formatSelectedDateHeading,
-  formatFullDateHeading,
-  formatWeekRangeHeading,
+  getPrevMonthKey,
+  getPrevWeekDate,
+  getTodayIsoDate,
   getWeekDaysForDate,
-  parseTimeToMinutes,
-  calculateBookedAndFreeHours,
   sortEventsChronologically,
 } from '../../utils/dateUtils';
 
+const HAS_ANIMATED = Boolean(Animated && typeof Animated.Value === 'function' && Animated.View);
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
+const MODE_ORDER: readonly CalendarViewMode[] = ['day', 'week', 'month'];
+
 export default function CalendarScreen() {
-  const router = useRouter();
+  const { colors, fonts, radii, shadows, typography, isDark, isDesktop, prefersReducedMotion } =
+    useTheme();
   const { events, addEvent, updateEvent, deleteEvent } = useLifeOS();
 
-  // Initialize with actual current system date per requirement
   const systemToday = getTodayIsoDate();
   const [selectedDate, setSelectedDate] = useState<string>(systemToday);
   const [monthKey, setMonthKey] = useState<string>(systemToday.slice(0, 7));
-  const [viewMode, setViewMode] = useState<CalendarViewMode>('month');
+  const [viewMode, setViewMode] = useState<CalendarViewMode>('day');
   const [modalVisible, setModalVisible] = useState<boolean>(false);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
 
-  // Weekdays (Monday to Sunday) for the selected week
+  // Directional slide + scale animation for day / week / month transitions
+  const slideX = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
+  const contentOpacity = useRef(HAS_ANIMATED ? new Animated.Value(1) : null);
+  const contentScale = useRef(HAS_ANIMATED ? new Animated.Value(1) : null);
+
+  const triggerDirectionalSlide = (direction: 1 | -1) => {
+    if (
+      !HAS_ANIMATED ||
+      !slideX.current ||
+      !contentOpacity.current ||
+      !contentScale.current ||
+      prefersReducedMotion
+    ) {
+      return;
+    }
+    slideX.current.setValue(direction * 34);
+    contentOpacity.current.setValue(0.2);
+    contentScale.current.setValue(0.975);
+    Animated.parallel([
+      Animated.spring(slideX.current, {
+        toValue: 0,
+        stiffness: 240,
+        damping: 23,
+        mass: 0.9,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+      Animated.spring(contentScale.current, {
+        toValue: 1,
+        stiffness: 240,
+        damping: 23,
+        mass: 0.9,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+      Animated.timing(contentOpacity.current, {
+        toValue: 1,
+        duration: 240,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+    ]).start();
+  };
+
+  const animateViewModeTransition = (nextMode: CalendarViewMode, direction: 1 | -1) => {
+    if (
+      !HAS_ANIMATED ||
+      !slideX.current ||
+      !contentOpacity.current ||
+      !contentScale.current ||
+      prefersReducedMotion
+    ) {
+      setViewMode(nextMode);
+      return;
+    }
+
+    Animated.parallel([
+      Animated.timing(slideX.current, {
+        toValue: direction * -28,
+        duration: 110,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+      Animated.timing(contentOpacity.current, {
+        toValue: 0,
+        duration: 105,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+      Animated.timing(contentScale.current, {
+        toValue: 0.97,
+        duration: 110,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+    ]).start(() => {
+      setViewMode(nextMode);
+      slideX.current!.setValue(direction * 38);
+      contentScale.current!.setValue(0.97);
+      Animated.parallel([
+        Animated.spring(slideX.current!, {
+          toValue: 0,
+          stiffness: 230,
+          damping: 23,
+          mass: 0.9,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.spring(contentScale.current!, {
+          toValue: 1,
+          stiffness: 230,
+          damping: 23,
+          mass: 0.9,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(contentOpacity.current!, {
+          toValue: 1,
+          duration: 240,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]).start();
+    });
+  };
+
   const weekDays = useMemo(() => getWeekDaysForDate(selectedDate), [selectedDate]);
 
-  // Events for the selected date sorted chronologically
-  const selectedDateEvents = useMemo(() => {
-    return sortEventsChronologically(events.filter((e) => e.date === selectedDate));
-  }, [events, selectedDate]);
+  const selectedDateEvents = useMemo(
+    () => sortEventsChronologically(events.filter((e) => e.date === selectedDate)),
+    [events, selectedDate]
+  );
 
-  // Split events into morning/midday (< 13:15) and afternoon/evening (>= 13:15) so the 01:15 PM Free Time & Lunch Block sits naturally between them
-  const morningMiddayEvents = useMemo(
-    () =>
-      selectedDateEvents.filter(
-        (e) => parseTimeToMinutes(e.startTime) < 13 * 60 + 15
-      ),
+  const { bookedHoursFormatted, freeHoursFormatted } = useMemo(
+    () => calculateBookedAndFreeHours(selectedDateEvents),
     [selectedDateEvents]
   );
 
-  const afternoonEveningEvents = useMemo(
-    () =>
-      selectedDateEvents.filter(
-        (e) => parseTimeToMinutes(e.startTime) >= 13 * 60 + 15
-      ),
-    [selectedDateEvents]
-  );
-
-  // Calculate booked & free hours dynamically without double-counting overlapping events (MED-04)
-  const { bookedHoursFormatted, freeHoursFormatted } = useMemo(() => {
-    return calculateBookedAndFreeHours(selectedDateEvents);
-  }, [selectedDateEvents]);
-
-  // Header Title based on active view mode
   const headerTitle = useMemo(() => {
     if (viewMode === 'month') {
       return formatMonthLabel(monthKey);
@@ -97,8 +178,8 @@ export default function CalendarScreen() {
     return formatFullDateHeading(selectedDate);
   }, [viewMode, monthKey, weekDays, selectedDate]);
 
-  // Navigation handlers for chevrons
   const handlePrev = () => {
+    triggerDirectionalSlide(-1);
     if (viewMode === 'month') {
       const prevKey = getPrevMonthKey(monthKey);
       setMonthKey(prevKey);
@@ -115,6 +196,7 @@ export default function CalendarScreen() {
   };
 
   const handleNext = () => {
+    triggerDirectionalSlide(1);
     if (viewMode === 'month') {
       const nextKey = getNextMonthKey(monthKey);
       setMonthKey(nextKey);
@@ -130,16 +212,28 @@ export default function CalendarScreen() {
     }
   };
 
-  // Jump to actual current system date
   const handleTodayPress = () => {
     const today = getTodayIsoDate();
+    if (today !== selectedDate) {
+      triggerDirectionalSlide(today > selectedDate ? 1 : -1);
+    }
     setSelectedDate(today);
     setMonthKey(today.slice(0, 7));
   };
 
   const handleSelectDate = (dateStr: string) => {
+    if (dateStr !== selectedDate) {
+      triggerDirectionalSlide(dateStr > selectedDate ? 1 : -1);
+    }
     setSelectedDate(dateStr);
     setMonthKey(dateStr.slice(0, 7));
+  };
+
+  const handleSelectViewMode = (nextMode: CalendarViewMode) => {
+    if (nextMode === viewMode) return;
+    const prevIdx = MODE_ORDER.indexOf(viewMode);
+    const nextIdx = MODE_ORDER.indexOf(nextMode);
+    animateViewModeTransition(nextMode, nextIdx >= prevIdx ? 1 : -1);
   };
 
   const handleOpenCreateModal = () => {
@@ -152,300 +246,387 @@ export default function CalendarScreen() {
     setModalVisible(true);
   };
 
-  const isSelectedToday = selectedDate === systemToday || selectedDate === '2024-10-24';
+  const isSelectedToday = selectedDate === systemToday;
   const dateHeading = formatSelectedDateHeading(selectedDate);
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
+
+  // Sculpted 26px Day Schedule Card (used in Day & Month views)
+  const dayScheduleCard = (
+    <View
+      testID="calendar-day-schedule-card"
+      style={[
+        styles.scheduleCard,
+        shadows.subtle,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+          borderRadius: radii.card,
+        },
+      ]}
+    >
+      {/* Card Header */}
+      <View style={[styles.scheduleHeader, { borderBottomColor: colors.borderSubtle }]}>
+        <View style={styles.scheduleTitleCol}>
+          <View style={styles.scheduleDateRow}>
+            <Text
+              style={[
+                styles.scheduleDateTitle,
+                { fontFamily: fonts.semiBold, color: colors.textPrimary },
+              ]}
+            >
+              {dateHeading}
+            </Text>
+            {isSelectedToday ? (
+              <View
+                style={[
+                  styles.todayPill,
+                  { backgroundColor: colors.blueTint, borderRadius: radii.pill },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.todayPillText,
+                    { fontFamily: fonts.semiBold, color: colors.accentBlue },
+                  ]}
+                >
+                  Today
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          <Text
+            style={[
+              styles.scheduleSub,
+              typography.tabular,
+              { fontFamily: fonts.regular, color: colors.textMuted },
+            ]}
+          >
+            {selectedDateEvents.length}{' '}
+            {selectedDateEvents.length === 1 ? 'event' : 'events'} · {freeHoursFormatted}h free
+          </Text>
+        </View>
+
+        <View
+          style={[
+            styles.bookedPill,
+            { backgroundColor: colors.surfaceSecondary, borderRadius: radii.pill },
+          ]}
+        >
+          <Text
+            style={[
+              styles.bookedText,
+              typography.tabular,
+              { fontFamily: fonts.medium, color: colors.textSecondary },
+            ]}
+          >
+            {bookedHoursFormatted}h booked
+          </Text>
+        </View>
+      </View>
+
+      {/* Hairline Event Rows or Calm Empty State */}
+      {selectedDateEvents.length > 0 ? (
+        <View style={styles.scheduleRows}>
+          {selectedDateEvents.map((ev, idx) => (
+            <TimelineEventItem
+              key={ev.id}
+              event={ev}
+              onPress={handleOpenEditModal}
+              onDelete={deleteEvent}
+              isLast={idx === selectedDateEvents.length - 1}
+            />
+          ))}
+        </View>
+      ) : (
+        <View testID="calendar-empty-state" style={styles.emptyState}>
+          <Text
+            style={[
+              styles.emptyTitle,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            Open schedule
+          </Text>
+          <Text
+            style={[
+              styles.emptySub,
+              { fontFamily: fonts.regular, color: colors.textSecondary },
+            ]}
+          >
+            No events booked for this day yet.
+          </Text>
+          <Pressable
+            onPress={handleOpenCreateModal}
+            style={({ pressed }) => [
+              styles.emptyAddBtn,
+              {
+                backgroundColor: colors.accentCyan,
+                borderRadius: radii.pill,
+              },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Schedule new event"
+          >
+            <Plus size={14} color={colors.onAccentCyan} strokeWidth={2.4} />
+            <Text
+              style={[
+                styles.emptyAddText,
+                { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+              ]}
+            >
+              Schedule event
+            </Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  );
+
+  const scheduleContent =
+    viewMode === 'week' ? (
+      <CalendarWeekScheduleView
+        weekDays={weekDays}
+        selectedDate={selectedDate}
+        events={events}
+        onSelectDate={handleSelectDate}
+        onPressEvent={handleOpenEditModal}
+        onAddEventOnDate={(dateStr) => {
+          setSelectedDate(dateStr);
+          handleOpenCreateModal();
+        }}
+      />
+    ) : (
+      dayScheduleCard
+    );
+
+  const animatedSchedule =
+    HAS_ANIMATED &&
+    slideX.current &&
+    contentOpacity.current &&
+    contentScale.current &&
+    !prefersReducedMotion ? (
+      <Animated.View
+        style={{
+          opacity: contentOpacity.current,
+          transform: [
+            { translateX: slideX.current },
+            { scale: contentScale.current },
+          ],
+        }}
+      >
+        {scheduleContent}
+      </Animated.View>
+    ) : (
+      scheduleContent
+    );
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.rootContainer}>
-        {/* Sticky Top App Bar */}
-        <CalendarTopBar
-          onProfilePress={() => router.push('/(tabs)/profile')}
-        />
-
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Calendar Header Controls with dynamic title & navigation */}
-          <CalendarHeaderControls
+    <View style={[styles.root, { backgroundColor: colors.backgroundPrimary }]}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <ScreenContainer themed contentContainerStyle={styles.scrollContent}>
+        {/* 1. Compact Floating Header Pill */}
+        <SpringEntrance delayMs={0} offsetY={12}>
+          <CalendarTopBar
             headerTitle={headerTitle}
-            viewMode={viewMode}
-            onPrevMonth={handlePrev}
-            onNextMonth={handleNext}
+            onPrev={handlePrev}
+            onNext={handleNext}
             onTodayPress={handleTodayPress}
             onAddEventPress={handleOpenCreateModal}
-            onSelectViewMode={setViewMode}
           />
+        </SpringEntrance>
 
-          {/* Interactive Monthly / Weekly Strip Grid Card */}
-          <CalendarMonthCard
-            monthKey={monthKey}
-            selectedDate={selectedDate}
+        {/* 2. Spring Sliding View Switcher (Day | Week | Month) */}
+        <SpringEntrance delayMs={45} offsetY={12}>
+          <CalendarHeaderControls
             viewMode={viewMode}
-            events={events}
-            onSelectDate={handleSelectDate}
+            onSelectViewMode={handleSelectViewMode}
           />
+        </SpringEntrance>
 
-          {/* VIEW MODE 1: WEEK VIEW (7-Day Schedule) */}
-          {viewMode === 'week' && (
-            <CalendarWeekScheduleView
-              weekDays={weekDays}
+        {/* 3. Responsive Content: 2-Column Split on Desktop, Animated Stack on Mobile */}
+        {isDesktop ? (
+          <View testID="calendar-desktop-split" style={styles.desktopGrid}>
+            <View style={styles.desktopLeftCol}>
+              <SpringEntrance delayMs={90} offsetY={16}>
+                <CalendarMonthCard
+                  monthKey={monthKey}
+                  selectedDate={selectedDate}
+                  viewMode="month"
+                  events={events}
+                  onSelectDate={handleSelectDate}
+                />
+              </SpringEntrance>
+            </View>
+
+            <View style={styles.desktopRightCol}>
+              <SpringEntrance delayMs={135} offsetY={16}>
+                {animatedSchedule}
+              </SpringEntrance>
+            </View>
+          </View>
+        ) : HAS_ANIMATED &&
+          slideX.current &&
+          contentOpacity.current &&
+          contentScale.current &&
+          !prefersReducedMotion ? (
+          <Animated.View
+            style={[
+              styles.mobileStack,
+              {
+                opacity: contentOpacity.current,
+                transform: [
+                  { translateX: slideX.current },
+                  { scale: contentScale.current },
+                ],
+              },
+            ]}
+          >
+            <CalendarMonthCard
+              monthKey={monthKey}
               selectedDate={selectedDate}
+              viewMode={viewMode}
               events={events}
               onSelectDate={handleSelectDate}
-              onPressEvent={handleOpenEditModal}
-              onAddEventOnDate={(dateStr) => {
-                setSelectedDate(dateStr);
-                handleOpenCreateModal();
-              }}
             />
-          )}
+            {scheduleContent}
+          </Animated.View>
+        ) : (
+          <View style={styles.mobileStack}>
+            <CalendarMonthCard
+              monthKey={monthKey}
+              selectedDate={selectedDate}
+              viewMode={viewMode}
+              events={events}
+              onSelectDate={handleSelectDate}
+            />
+            {scheduleContent}
+          </View>
+        )}
+      </ScreenContainer>
 
-          {/* VIEW MODE 2 & 3: MONTH & DAY VIEWS (Selected Date Agenda / Single-Day Timeline) */}
-          {viewMode !== 'week' && (
-            <View style={styles.agendaSection}>
-              {/* Agenda Subheader */}
-              <View style={styles.agendaHeaderRow}>
-                <View style={styles.agendaTitleCol}>
-                  <View style={styles.agendaDateRow}>
-                    <Text style={styles.agendaDateTitle}>{dateHeading}</Text>
-                    {isSelectedToday && (
-                      <View style={styles.todayBadge}>
-                        <Text style={styles.todayBadgeText}>Today</Text>
-                      </View>
-                    )}
-                  </View>
-                  <Text style={styles.agendaSubtitle}>
-                    {selectedDateEvents.length}{' '}
-                    {selectedDateEvents.length === 1 ? 'event' : 'events'}{' '}
-                    scheduled · {freeHoursFormatted} hrs free
-                  </Text>
-                </View>
+      {/* Floating Copilot Trigger */}
+      <FloatingCopilotPill />
 
-                <View style={styles.bookedBadge}>
-                  <Hourglass size={13} color={Colors.primary} strokeWidth={2.2} />
-                  <Text style={styles.bookedBadgeText}>
-                    {bookedHoursFormatted}h Booked
-                  </Text>
-                </View>
-              </View>
-
-              {/* Timeline Schedule Flow */}
-              {selectedDateEvents.length > 0 ? (
-                <View style={styles.timelineStack}>
-                  {morningMiddayEvents.map((ev) => (
-                    <TimelineEventItem
-                      key={ev.id}
-                      event={ev}
-                      onPress={handleOpenEditModal}
-                    />
-                  ))}
-
-                  {/* Stitch Decompression / Free Time & Lunch Block */}
-                  <FreeTimeLunchBlock onPress={handleOpenCreateModal} />
-
-                  {afternoonEveningEvents.map((ev) => (
-                    <TimelineEventItem
-                      key={ev.id}
-                      event={ev}
-                      onPress={handleOpenEditModal}
-                    />
-                  ))}
-                </View>
-              ) : (
-                <View style={styles.emptyAgendaCard}>
-                  <View style={styles.emptyIconCircle}>
-                    <Sparkles size={20} color={Colors.primary} strokeWidth={2} />
-                  </View>
-                  <Text style={styles.emptyTitle}>Open Day for Mindful Focus</Text>
-                  <Text style={styles.emptySubtitle}>
-                    No commitments scheduled on {dateHeading}. Enjoy unstructured
-                    recovery or block dedicated focus time.
-                  </Text>
-                  <Pressable
-                    onPress={handleOpenCreateModal}
-                    style={({ pressed }) => [
-                      styles.emptyAddButton,
-                      pressed && styles.buttonPressed,
-                    ]}
-                  >
-                    <CalendarPlus size={15} color="#FFFFFF" strokeWidth={2.2} />
-                    <Text style={styles.emptyAddButtonText}>
-                      Schedule Event on {dateHeading.split(',')[1]?.trim() || 'Day'}
-                    </Text>
-                  </Pressable>
-                </View>
-              )}
-            </View>
-          )}
-
-          {/* Evening Wind-Down Card Preview */}
-          <EveningReflectionBanner
-            onPress={() => router.push('/copilot')}
-          />
-        </ScrollView>
-
-        {/* Floating Copilot Trigger Pill */}
-        <FloatingCopilotPill />
-
-        {/* Add / Edit / Delete Event Modal */}
-        <CalendarEventModal
-          visible={modalVisible}
-          editingEvent={editingEvent}
-          selectedDate={selectedDate}
-          existingEventsOnDate={selectedDateEvents}
-          onClose={() => setModalVisible(false)}
-          onSaveNew={addEvent}
-          onSaveEdit={updateEvent}
-          onDelete={deleteEvent}
-        />
-      </View>
-    </SafeAreaView>
+      {/* Sculpted Apple Studio Event Modal */}
+      <CalendarEventModal
+        visible={modalVisible}
+        editingEvent={editingEvent}
+        selectedDate={selectedDate}
+        existingEventsOnDate={selectedDateEvents}
+        onClose={() => setModalVisible(false)}
+        onSaveNew={addEvent}
+        onSaveEdit={updateEvent}
+        onDelete={deleteEvent}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background, // #FAF9FE
-  },
-  rootContainer: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  scrollView: {
+  root: {
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: Spacing.bottomDockOffset + 76,
+    paddingBottom: Spacing.bottomDockOffset + 64,
   },
-  agendaSection: {
-    paddingHorizontal: 20,
-    marginTop: 28,
+  mobileStack: {
+    gap: 16,
   },
-  agendaHeaderRow: {
+  desktopGrid: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 20,
+  },
+  desktopLeftCol: {
+    flex: 5,
+    minWidth: 0,
+  },
+  desktopRightCol: {
+    flex: 7,
+    minWidth: 0,
+  },
+  scheduleCard: {
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  scheduleHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    gap: 10,
   },
-  agendaTitleCol: {
+  scheduleTitleCol: {
     flex: 1,
-    paddingRight: 8,
+    minWidth: 0,
   },
-  agendaDateRow: {
+  scheduleDateRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  agendaDateTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 20,
-    lineHeight: 26,
+  scheduleDateTitle: {
+    fontSize: 15.5,
+    lineHeight: 21,
     letterSpacing: -0.2,
-    color: Colors.onSurface,
   },
-  todayBadge: {
-    backgroundColor: Colors.secondaryContainer,
+  todayPill: {
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 9999,
   },
-  todayBadgeText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    color: Colors.onSecondaryContainer,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+  todayPillText: {
+    fontSize: 10.5,
+    lineHeight: 14,
   },
-  agendaSubtitle: {
-    fontFamily: FontFamily.regular,
+  scheduleSub: {
     fontSize: 12,
     lineHeight: 16,
-    color: Colors.onSurfaceVariant,
     marginTop: 2,
   },
-  bookedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.surfaceContainerHighest,
+  bookedPill: {
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 9999,
+    paddingVertical: 5,
   },
-  bookedBadgeText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 11,
-    color: Colors.primary,
+  bookedText: {
+    fontSize: 11.5,
+    lineHeight: 15,
   },
-  timelineStack: {
-    gap: 18,
+  scheduleRows: {
+    paddingVertical: 2,
   },
-  emptyAgendaCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.16)',
-    padding: 24,
+  emptyState: {
+    padding: 28,
     alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 8,
-    shadowColor: '#181C23',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 8,
-    elevation: 1,
-  },
-  emptyIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: Colors.tertiaryFixed,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
+    gap: 6,
   },
   emptyTitle: {
-    fontFamily: FontFamily.medium,
     fontSize: 15,
     lineHeight: 20,
-    color: Colors.onSurface,
-    textAlign: 'center',
   },
-  emptySubtitle: {
-    fontFamily: FontFamily.regular,
+  emptySub: {
     fontSize: 12.5,
     lineHeight: 18,
-    color: Colors.onSurfaceVariant,
     textAlign: 'center',
-    marginTop: 6,
-    maxWidth: 280,
   },
-  emptyAddButton: {
+  emptyAddBtn: {
+    marginTop: 8,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: Colors.primary,
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 9999,
-    marginTop: 18,
-    shadowColor: '#181C23',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
+    paddingVertical: 9,
   },
-  emptyAddButtonText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12.5,
-    color: '#FFFFFF',
+  emptyAddText: {
+    fontSize: 13,
+    lineHeight: 17,
   },
-  buttonPressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.98 }],
+  pressed: {
+    opacity: 0.84,
+    transform: [{ scale: 0.96 }],
   },
 });

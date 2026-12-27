@@ -10,7 +10,7 @@ import { FloatingBottomDock } from './FloatingBottomDock';
  * floating bottom dock (`< 900px`) without remounting active tab screens.
  */
 export function ApplicationShell() {
-  const { isDesktop } = useTheme();
+  const { isDesktop, prefersReducedMotion } = useTheme();
 
   return (
     <Tabs
@@ -19,6 +19,7 @@ export function ApplicationShell() {
       }
       screenOptions={{
         headerShown: false,
+        animation: prefersReducedMotion ? 'none' : 'fade',
         tabBarPosition: isDesktop ? 'left' : 'bottom',
         tabBarStyle: isDesktop
           ? undefined

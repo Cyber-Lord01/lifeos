@@ -16,24 +16,129 @@ import { useRouter, Redirect } from 'expo-router';
 import { AlertCircle, Clock, Shield, Sprout, X } from 'lucide-react-native';
 import { Colors, Fonts as FontFamily } from '../constants/theme';
 import { useLifeOS } from '../context/LifeOSContext';
+import { useTheme } from '../context/ThemeContext';
 import {
   deriveCopilotActivity,
   selectRelevantPendingAction,
 } from '../utils/chatStreaming';
 import { CopilotTopBar } from '../components/copilot/CopilotTopBar';
+import { CopilotSidebar } from '../components/copilot/CopilotSidebar';
 import { CopilotHeroSection } from '../components/copilot/CopilotHeroSection';
 import { CopilotMessageItem } from '../components/copilot/CopilotMessageItem';
 import { CopilotActivityIndicator } from '../components/copilot/CopilotActivityIndicator';
 import { AIThinkingTrace } from '../components/copilot/AIThinkingTrace';
 import { ProactiveInsightBanner } from '../components/copilot/ProactiveInsightBanner';
 import { CopilotInputDock } from '../components/copilot/CopilotInputDock';
+import { LiquidGlassCardOverlay } from '../components/copilot/LiquidGlassCardOverlay';
+import { PendingTaskActionCard } from '../components/copilot/PendingTaskActionCard';
+import { AIRecommendationCard } from '../components/copilot/AIRecommendationCard';
+import { AIApprovalCard } from '../components/copilot/AIApprovalCard';
+import { AITaskComposerCard } from '../components/copilot/AITaskComposerCard';
+import { AITaskPlanCard } from '../components/copilot/AITaskPlanCard';
 import { AIOperationTrace } from '../utils/aiActivityTrace';
+import { ChatMessage } from '../types';
+import { getTodayIsoDate } from '../utils/dateUtils';
 
 export const NEAR_BOTTOM_THRESHOLD_PX = 80;
+
+function extractPlanSteps(text: string): string[] {
+  if (!text) return [];
+  const lines = text.split('\n');
+  const steps: string[] = [];
+  for (const raw of lines) {
+    const match = raw.trim().match(/^(?:\d+[.)]\s+|[-*•]\s+)(.{6,110})$/);
+    if (match) {
+      const cleaned = match[1].replace(/\*\*/g, '').replace(/`/g, '').trim();
+      if (cleaned.length >= 6) {
+        steps.push(cleaned);
+      }
+    }
+    if (steps.length >= 6) break;
+  }
+  return steps.length >= 3 ? steps : [];
+}
+
+function hasPopupCard(msg: ChatMessage | undefined | null): boolean {
+  if (!msg) return false;
+  return Boolean(
+    msg.pendingAction ||
+      msg.recommendation ||
+      msg.approvalPrompt ||
+      msg.taskComposer
+  );
+}
+
+function ComposerFooter({
+  composer,
+  busy,
+  onSubmit,
+  onCancel,
+  children,
+}: {
+  composer: { draftId: string; status: string; title: string };
+  busy?: boolean;
+  onSubmit: () => void;
+  onCancel: () => void;
+  children?: React.ReactNode;
+}) {
+  const { colors, fonts, radii } = useTheme();
+  const submitting = composer.status === 'submitting';
+  const disabled = submitting || !!busy || !composer.title.trim();
+  return (
+    <>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Pressable
+          testID={`task-composer-submit-${composer.draftId}`}
+          onPress={onSubmit}
+          disabled={disabled}
+          accessibilityRole="button"
+          accessibilityLabel="Review Task"
+          style={({ pressed }) => ({
+            flex: 1.4,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingVertical: 13,
+            borderRadius: radii.pill,
+            backgroundColor: colors.accentBlue,
+            opacity: disabled ? 0.45 : pressed ? 0.85 : 1,
+          })}
+        >
+          <Text style={{ fontFamily: fonts.semiBold, fontSize: 14.5, color: '#FFFFFF' }}>
+            {submitting ? 'Submitting...' : 'Review Task'}
+          </Text>
+        </Pressable>
+        <Pressable
+          testID={`task-composer-cancel-${composer.draftId}`}
+          onPress={onCancel}
+          disabled={submitting}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel task draft"
+          style={({ pressed }) => ({
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingVertical: 13,
+            borderRadius: radii.pill,
+            borderWidth: 1,
+            borderColor: colors.borderSubtle,
+            backgroundColor: 'rgba(255,255,255,0.35)',
+            opacity: pressed ? 0.75 : 1,
+          })}
+        >
+          <Text style={{ fontFamily: fonts.semiBold, fontSize: 14.5, color: colors.textPrimary }}>
+            Cancel
+          </Text>
+        </Pressable>
+      </View>
+      {children}
+    </>
+  );
+}
 
 export default function CopilotModal() {
   const router = useRouter();
   const scrollRef = useRef<ScrollView>(null);
+  const { colors, fonts, radii, isDark, isDesktop } = useTheme();
 
   const {
     user,
@@ -61,10 +166,33 @@ export default function CopilotModal() {
     updateTaskComposerDraft,
     submitTaskComposerDraft,
     cancelTaskComposerDraft,
+    clearCompanionHistory,
+    conversations = [],
+    activeConversationId = null,
+    isLoadingConversations = false,
+    refreshConversations,
+    startNewConversation,
+    selectConversation,
+    deleteConversation,
+    addTask,
+    addEvent,
     payBill,
     isAuthenticated,
     isLoading,
   } = useLifeOS();
+
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => Boolean(isDesktop));
+  const [activePopupMessageId, setActivePopupMessageId] = useState<string | null>(null);
+  const [eventModeSavedId, setEventModeSavedId] = useState<string | null>(null);
+  const skipStreamNextLoadRef = useRef<boolean>(false);
+  const chatMessagesLatestRef = useRef<ChatMessage[]>(chatMessages);
+  chatMessagesLatestRef.current = chatMessages;
+
+  useEffect(() => {
+    if (isAuthenticated && typeof refreshConversations === 'function') {
+      void refreshConversations();
+    }
+  }, [isAuthenticated, refreshConversations]);
 
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const seenMessageIdsRef = useRef<Set<string>>(
@@ -278,12 +406,17 @@ export default function CopilotModal() {
 
   const handleStreamComplete = useCallback((completedId: string) => {
     setStreamingMessageId((current) => (current === completedId ? null : current));
+    const finishedMsg = chatMessagesLatestRef.current.find((m) => m.id === completedId);
+    if (hasPopupCard(finishedMsg)) {
+      setActivePopupMessageId(completedId);
+    }
   }, []);
 
   useEffect(() => {
     if (!isAuthenticated || chatMessages.length === 0) {
       seenMessageIdsRef.current.clear();
       setStreamingMessageId(null);
+      setActivePopupMessageId(null);
       return;
     }
 
@@ -304,6 +437,9 @@ export default function CopilotModal() {
         setStreamingMessageId(latest.id);
       } else {
         setStreamingMessageId(null);
+        if (latest.sender === 'assistant' && latest.isEphemeral === true && hasPopupCard(latest)) {
+          setActivePopupMessageId(latest.id);
+        }
       }
     }
   }, [chatMessages, isAuthenticated]);
@@ -361,6 +497,14 @@ export default function CopilotModal() {
   }, [chatMessages, scheduleScrollToEnd]);
 
   useEffect(() => {
+    if (skipStreamNextLoadRef.current && chatMessages.length > 0) {
+      seenMessageIdsRef.current = new Set(chatMessages.map((m) => m.id));
+      setStreamingMessageId(null);
+      skipStreamNextLoadRef.current = false;
+    }
+  }, [chatMessages]);
+
+  useEffect(() => {
     return () => {
       cancelScheduledScroll();
       setStreamingMessageId(null);
@@ -396,27 +540,74 @@ export default function CopilotModal() {
 
   const handleSendMessage = (queryText: string) => {
     if (isAssistantThinking || !queryText.trim()) return;
+    skipStreamNextLoadRef.current = false;
     scheduleScrollToEnd({ animated: true, force: true });
     void sendChatMessage(queryText);
   };
 
+  const handleNewChat = () => {
+    setStreamingMessageId(null);
+    if (typeof startNewConversation === 'function') {
+      startNewConversation();
+    } else {
+      clearCompanionHistory();
+    }
+  };
+
+  const handleSelectConversation = async (conversationId: string) => {
+    skipStreamNextLoadRef.current = true;
+    setStreamingMessageId(null);
+    if (typeof selectConversation === 'function') {
+      await selectConversation(conversationId);
+    }
+  };
+
+  const handleDeleteConversation = (conversationId: string) => {
+    if (typeof deleteConversation === 'function') {
+      void deleteConversation(conversationId);
+    }
+  };
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      <KeyboardAvoidingView
-        style={styles.keyboardContainer}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        {/* 1. Sticky Top App Bar */}
-        <CopilotTopBar
-          onBackPress={handleBack}
-          onProfilePress={() => router.push('/(tabs)/profile' as any)}
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: colors.backgroundPrimary }]}
+      edges={['top', 'bottom']}
+    >
+      <View style={styles.shellRow}>
+        {/* ChatGPT-style Conversation History Sidebar */}
+        <CopilotSidebar
+          open={sidebarOpen}
+          isDesktop={isDesktop}
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          isLoading={isLoadingConversations}
+          onClose={() => setSidebarOpen(false)}
+          onNewChat={handleNewChat}
+          onSelectConversation={handleSelectConversation}
+          onDeleteConversation={handleDeleteConversation}
         />
+
+        <KeyboardAvoidingView
+          style={[styles.keyboardContainer, { backgroundColor: colors.backgroundPrimary }]}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          {/* 1. Minimal Transparent Top Bar */}
+          <CopilotTopBar
+            onBackPress={handleBack}
+            onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
+            isSidebarOpen={sidebarOpen}
+            onProfilePress={() => router.push('/(tabs)/profile' as any)}
+            onNewChatPress={handleNewChat}
+          />
 
         {/* 2. Scrollable Conversational Stream */}
         <ScrollView
           ref={scrollRef}
           style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            chatMessages.length === 0 && !isAssistantThinking && styles.scrollContentEmpty,
+          ]}
           showsVerticalScrollIndicator={false}
           onScroll={handleScroll}
           onScrollBeginDrag={handleScrollBeginDrag}
@@ -425,81 +616,115 @@ export default function CopilotModal() {
           scrollEventThrottle={16}
           onContentSizeChange={handleContentSizeChange}
         >
-          {/* Status Context Bar, Warm Greeting Hero Card & Suggested Prompts Carousel */}
-          <CopilotHeroSection
-            firstName={firstName}
-            timezone={aiPreferences.timezone}
-            onSelectPrompt={handleSendMessage}
-          />
+          {/* Centered AI Welcome Canvas (visible when conversation is empty) */}
+          {chatMessages.length === 0 && !isAssistantThinking ? (
+            <View style={styles.emptyCanvasWrap}>
+              <CopilotHeroSection
+                firstName={firstName}
+                timezone={aiPreferences.timezone}
+                onSelectPrompt={handleSendMessage}
+              />
+              <View
+                testID="copilot-empty-state"
+                accessibilityRole="summary"
+                style={styles.emptyWhisperRow}
+              >
+                <Text
+                  style={[
+                    styles.emptyWhisperText,
+                    { fontFamily: fonts.regular, color: colors.textMuted },
+                  ]}
+                >
+                  Start a new conversation · Session only
+                </Text>
+              </View>
+            </View>
+          ) : null}
 
           {/* Chronological Conversation Stream */}
           <View style={styles.streamContainer}>
-            {chatMessages.length === 0 && !isAssistantThinking && (
-              <View
-                style={styles.emptyStateCard}
-                accessibilityRole="summary"
-                testID="copilot-empty-state"
-              >
-                <View style={styles.emptyStateIconBadge}>
-                  <Sprout size={18} color={Colors.primary} strokeWidth={2.1} />
-                </View>
-                <View style={styles.emptyStateContent}>
-                  <Text style={styles.emptyStateTitle}>
-                    Start a new conversation
-                  </Text>
-                  <Text style={styles.emptyStateDescription}>
-                    Ask a question below or pick a prompt above. Conversations stay in your active session and are not saved on this device.
-                  </Text>
-                </View>
-              </View>
-            )}
 
-            {chatMessages.map((msg) => {
-              const attachedTrace =
-                msg.sender === 'assistant'
-                  ? traceByMessageId.get(msg.id) ??
-                    (msg.operationId ? traceByOperationId.get(msg.operationId) : undefined) ??
-                    null
-                  : null;
-              const unattachedTraces =
-                msg.sender === 'user'
-                  ? unattachedTracesByUserMessageId.get(msg.id) ?? []
-                  : [];
+            {(() => {
+              let latestAssistantId: string | null = null;
+              for (let i = chatMessages.length - 1; i >= 0; i -= 1) {
+                if (chatMessages[i]?.sender === 'assistant') {
+                  latestAssistantId = chatMessages[i].id;
+                  break;
+                }
+              }
 
-              return (
-                <React.Fragment key={msg.id}>
-                  <CopilotMessageItem
-                    message={msg}
-                    activityTrace={attachedTrace}
-                    isStreaming={msg.id === streamingMessageId}
-                    isAssistantBusy={isAssistantThinking}
-                    onStreamComplete={handleStreamComplete}
-                    onApplyBentoAction={applyBentoAction}
-                    onCancelBentoAction={cancelBentoAction}
-                    onConfirmPendingAction={confirmPendingAction}
-                    onCancelPendingAction={cancelPendingAction}
-                    onAcceptRecommendation={acceptRecommendation}
-                    onSelectRecommendationAlternative={selectRecommendationAlternative}
-                    onDismissRecommendation={dismissRecommendation}
-                    onSubmitApprovalAnswers={submitApprovalAnswers}
-                    onDismissApprovalPrompt={dismissApprovalPrompt}
-                    onUpdateTaskComposer={updateTaskComposerDraft}
-                    onSubmitTaskComposer={submitTaskComposerDraft}
-                    onCancelTaskComposer={cancelTaskComposerDraft}
-                  />
-                  {unattachedTraces.map((trace) => (
-                    <AIThinkingTrace
-                      key={trace.operationId}
-                      trace={trace}
-                      testID={`ai-thinking-trace-${trace.operationId}`}
+              return chatMessages.map((msg, msgIdx) => {
+                const attachedTrace =
+                  msg.sender === 'assistant'
+                    ? traceByMessageId.get(msg.id) ??
+                      (msg.operationId ? traceByOperationId.get(msg.operationId) : undefined) ??
+                      null
+                    : null;
+                const unattachedTraces =
+                  msg.sender === 'user'
+                    ? unattachedTracesByUserMessageId.get(msg.id) ?? []
+                    : [];
+                let precedingUserText: string | null = null;
+                if (msg.sender === 'assistant') {
+                  for (let j = msgIdx - 1; j >= 0; j -= 1) {
+                    if (chatMessages[j]?.sender === 'user') {
+                      precedingUserText = chatMessages[j].text;
+                      break;
+                    }
+                  }
+                }
+                const extractedSteps =
+                  msg.sender === 'assistant' && !hasPopupCard(msg)
+                    ? extractPlanSteps(msg.text)
+                    : [];
+
+                return (
+                  <React.Fragment key={msg.id}>
+                    <CopilotMessageItem
+                      message={msg}
+                      activityTrace={attachedTrace}
+                      isStreaming={msg.id === streamingMessageId}
+                      isAssistantBusy={isAssistantThinking}
+                      isLatestAssistant={msg.id === latestAssistantId}
+                      useLiquidGlassPopup
+                      hasExtractedPlan={extractedSteps.length >= 3}
+                      onOpenCardPopup={(id) => {
+                        setEventModeSavedId(null);
+                        setActivePopupMessageId(id);
+                      }}
+                      onRegenerate={
+                        precedingUserText
+                          ? () => handleSendMessage(precedingUserText!)
+                          : undefined
+                      }
+                      onSelectFollowUp={handleSendMessage}
+                      onAskAgainPendingAction={
+                        precedingUserText
+                          ? () => handleSendMessage(precedingUserText!)
+                          : undefined
+                      }
+                      onStreamComplete={handleStreamComplete}
+                      onApplyBentoAction={applyBentoAction}
+                      onCancelBentoAction={cancelBentoAction}
+                      onConfirmPendingAction={confirmPendingAction}
+                      onCancelPendingAction={cancelPendingAction}
+                      onAcceptRecommendation={acceptRecommendation}
+                      onSelectRecommendationAlternative={selectRecommendationAlternative}
+                      onDismissRecommendation={dismissRecommendation}
+                      onSubmitApprovalAnswers={submitApprovalAnswers}
+                      onDismissApprovalPrompt={dismissApprovalPrompt}
+                      onUpdateTaskComposer={updateTaskComposerDraft}
+                      onSubmitTaskComposer={submitTaskComposerDraft}
+                      onCancelTaskComposer={cancelTaskComposerDraft}
                     />
-                  ))}
-                </React.Fragment>
-              );
-            })}
+                  </React.Fragment>
+                );
+              });
+            })()}
 
-            {/* Animated 3x3 pixel-grid activity indicator (Thinking..., action states, etc.) */}
-            {activityPresentation.stage !== 'idle' && (
+            {/* Animated 3x3 pixel-grid activity indicator (only while actively working) */}
+            {activityPresentation.stage !== 'idle' &&
+              activityPresentation.stage !== 'completed_task' && (
               <CopilotActivityIndicator
                 activity={
                   activityPresentation.label
@@ -513,15 +738,6 @@ export default function CopilotModal() {
                 }
               />
             )}
-
-            {/* Proactive Intelligence Hint Card */}
-            {user.smartBillWarnings &&
-              user.companionInsightFrequency !== 'Paused' && (
-                <ProactiveInsightBanner
-                  primaryBill={primaryUtilityBill}
-                  onConfirmPreauthorize={payBill}
-                />
-              )}
           </View>
         </ScrollView>
 
@@ -674,6 +890,16 @@ export default function CopilotModal() {
           </View>
         )}
 
+        {/* Compact 1-Line Expandable Bill Pill anchored above composer */}
+        {chatMessages.length === 0 &&
+          user.smartBillWarnings &&
+          user.companionInsightFrequency !== 'Paused' && (
+            <ProactiveInsightBanner
+              primaryBill={primaryUtilityBill}
+              onConfirmPreauthorize={payBill}
+            />
+          )}
+
         {/* 3. Fixed Bottom Message Input Dock */}
         <CopilotInputDock
           onSendMessage={handleSendMessage}
@@ -682,7 +908,227 @@ export default function CopilotModal() {
           }
           isThinking={isAssistantThinking}
         />
-      </KeyboardAvoidingView>
+        </KeyboardAvoidingView>
+
+        {/* 4. Ultra-Transparent Liquid Glass Floating Card Pop-Up */}
+        {(() => {
+          const popupMessage = activePopupMessageId
+            ? chatMessages.find((m) => m.id === activePopupMessageId) ?? null
+            : null;
+          if (!popupMessage) return null;
+
+          const popupPlanSteps = !hasPopupCard(popupMessage)
+            ? extractPlanSteps(popupMessage.text)
+            : [];
+          if (!hasPopupCard(popupMessage) && popupPlanSteps.length < 3) {
+            return null;
+          }
+
+          let popupPrevUserText: string | null = null;
+          const popupIdx = chatMessages.findIndex((m) => m.id === popupMessage.id);
+          for (let j = popupIdx - 1; j >= 0; j -= 1) {
+            if (chatMessages[j]?.sender === 'user') {
+              popupPrevUserText = chatMessages[j].text;
+              break;
+            }
+          }
+
+          const badgeLabel = popupMessage.taskComposer
+            ? 'Smart Creation'
+            : popupMessage.pendingAction
+              ? 'Action Confirmation'
+              : popupMessage.recommendation
+                ? 'Recommendation'
+                : popupMessage.approvalPrompt
+                  ? 'Quick Questions'
+                  : 'Task Plan';
+
+          const sheetTitle = popupMessage.taskComposer
+            ? popupMessage.taskComposer.title || 'Draft your item'
+            : popupMessage.pendingAction
+              ? popupMessage.pendingAction.proposedTask?.title ||
+                popupMessage.pendingAction.proposedCalendarEvent?.title ||
+                popupMessage.pendingAction.proposedCompletion?.title ||
+                'Confirm action'
+              : popupMessage.recommendation
+                ? popupMessage.recommendation.title || 'Suggested plan'
+                : popupMessage.approvalPrompt
+                  ? popupMessage.approvalPrompt.title || 'A few quick details'
+                  : 'Editable step-by-step plan';
+
+          const sheetSubtitle = popupMessage.taskComposer
+            ? 'Fill in or adjust details, then submit below.'
+            : popupMessage.pendingAction
+              ? 'Nothing is saved until you tap Confirm.'
+              : undefined;
+
+          return (
+            <LiquidGlassCardOverlay
+              visible
+              badgeLabel={badgeLabel}
+              title={sheetTitle}
+              subtitle={sheetSubtitle}
+              onClose={() => setActivePopupMessageId(null)}
+              footer={
+                popupMessage.taskComposer &&
+                (popupMessage.taskComposer.status === 'editing' ||
+                  popupMessage.taskComposer.status === 'submitting' ||
+                  popupMessage.taskComposer.status === 'error') ? (
+                  <ComposerFooter
+                    composer={popupMessage.taskComposer}
+                    busy={isAssistantThinking}
+                    onSubmit={() =>
+                      submitTaskComposerDraft(
+                        popupMessage.id,
+                        popupMessage.taskComposer!.draftId
+                      )
+                    }
+                    onCancel={() => {
+                      cancelTaskComposerDraft(
+                        popupMessage.id,
+                        popupMessage.taskComposer!.draftId
+                      );
+                      setActivePopupMessageId(null);
+                    }}
+                  >
+                  {popupMessage.taskComposer.status === 'editing' &&
+                  typeof addEvent === 'function' ? (
+                    <Pressable
+                      testID="copilot-save-draft-as-event-btn"
+                      onPress={() => {
+                        const draft = popupMessage.taskComposer!;
+                        const title = (draft.title || '').trim() || 'Focus session';
+                        addEvent({
+                          title,
+                          date: draft.dueDate || getTodayIsoDate(),
+                          startTime: draft.timeSlot || '02:00 PM',
+                          endTime: '03:00 PM',
+                          category: 'work',
+                          focusModeOn: true,
+                        });
+                        setEventModeSavedId(popupMessage.id);
+                      }}
+                      style={({ pressed }) => [
+                        {
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          paddingVertical: 10,
+                          paddingHorizontal: 14,
+                          borderRadius: radii.pill,
+                          borderWidth: 1,
+                          borderColor: colors.borderSubtle,
+                          backgroundColor:
+                            eventModeSavedId === popupMessage.id
+                              ? colors.successTint
+                              : colors.surfaceSecondary,
+                          opacity: pressed ? 0.78 : 1,
+                        },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Save draft as Calendar Event instead"
+                    >
+                      <Text
+                        style={{
+                          fontFamily: fonts.semiBold,
+                          fontSize: 12.5,
+                          color:
+                            eventModeSavedId === popupMessage.id
+                              ? colors.success
+                              : colors.textPrimary,
+                        }}
+                      >
+                        {eventModeSavedId === popupMessage.id
+                          ? 'Saved to Calendar'
+                          : 'Or save as Calendar Event'}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  </ComposerFooter>
+                ) : undefined
+              }
+            >
+              {popupMessage.pendingAction ? (
+                <PendingTaskActionCard
+                  messageId={popupMessage.id}
+                  action={popupMessage.pendingAction}
+                  onConfirm={confirmPendingAction}
+                  onCancel={cancelPendingAction}
+                  onAskAgain={
+                    popupPrevUserText
+                      ? () => {
+                          setActivePopupMessageId(null);
+                          handleSendMessage(popupPrevUserText!);
+                        }
+                      : undefined
+                  }
+                />
+              ) : null}
+
+              {popupMessage.recommendation ? (
+                <AIRecommendationCard
+                  messageId={popupMessage.id}
+                  recommendation={popupMessage.recommendation}
+                  isBusy={isAssistantThinking}
+                  onAccept={acceptRecommendation}
+                  onSelectAlternative={selectRecommendationAlternative}
+                  onDismiss={(mId, rId) => {
+                    dismissRecommendation(mId, rId);
+                    setActivePopupMessageId(null);
+                  }}
+                />
+              ) : null}
+
+              {popupMessage.approvalPrompt ? (
+                <AIApprovalCard
+                  messageId={popupMessage.id}
+                  approvalPrompt={popupMessage.approvalPrompt}
+                  isBusy={isAssistantThinking}
+                  onSubmit={submitApprovalAnswers}
+                  onDismiss={(mId, aId) => {
+                    dismissApprovalPrompt(mId, aId);
+                    setActivePopupMessageId(null);
+                  }}
+                />
+              ) : null}
+
+              {popupMessage.taskComposer ? (
+                <View style={{ gap: 10 }}>
+                  <AITaskComposerCard
+                    messageId={popupMessage.id}
+                    composer={popupMessage.taskComposer}
+                    glass
+                    hideActions
+                    isBusy={isAssistantThinking}
+                    onUpdateDraft={updateTaskComposerDraft}
+                    onSubmitDraft={submitTaskComposerDraft}
+                    onCancelDraft={(mId, dId) => {
+                      cancelTaskComposerDraft(mId, dId);
+                      setActivePopupMessageId(null);
+                    }}
+                  />
+                </View>
+              ) : null}
+
+              {!hasPopupCard(popupMessage) && popupPlanSteps.length >= 3 ? (
+                <AITaskPlanCard
+                  title="Step-by-Step Plan"
+                  initialSteps={popupPlanSteps}
+                  onExecuteStep={(stepTitle) => {
+                    if (typeof addTask === 'function') {
+                      addTask({
+                        title: stepTitle,
+                        domain: 'work',
+                        priority: 'medium',
+                        ritualTime: 'anytime',
+                      });
+                    }
+                  }}
+                />
+              ) : null}
+            </LiquidGlassCardOverlay>
+          );
+        })()}
+      </View>
     </SafeAreaView>
   );
 }
@@ -690,17 +1136,41 @@ export default function CopilotModal() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: Colors.background, // #F9F9FF
+    backgroundColor: Colors.background,
+  },
+  shellRow: {
+    flex: 1,
+    flexDirection: 'row',
+    position: 'relative',
   },
   keyboardContainer: {
     flex: 1,
+    minWidth: 0,
     backgroundColor: Colors.background,
   },
   scrollView: {
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: 28,
+    paddingBottom: 24,
+  },
+  scrollContentEmpty: {
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
+  emptyCanvasWrap: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  emptyWhisperRow: {
+    paddingHorizontal: 16,
+    paddingTop: 2,
+    paddingBottom: 6,
+  },
+  emptyWhisperText: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    textAlign: 'center',
   },
   streamContainer: {
     paddingHorizontal: 14,

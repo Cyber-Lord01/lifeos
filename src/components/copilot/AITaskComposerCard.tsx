@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -11,6 +11,8 @@ import {
   AlertCircle,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ListChecks,
   X,
@@ -47,6 +49,10 @@ export interface AITaskComposerCardProps {
   ) => void;
   onSubmitDraft?: (messageId: string, draftId: string) => void;
   onCancelDraft?: (messageId: string, draftId: string) => void;
+  /** Transparent layout for the Liquid Glass pop-up (no opaque card chrome). */
+  glass?: boolean;
+  /** Hide inline actions when the host renders a pinned footer. */
+  hideActions?: boolean;
 }
 
 const PRIORITY_LABELS: Readonly<Record<TaskComposerPriority, string>> = {
@@ -84,7 +90,10 @@ export const AITaskComposerCard: React.FC<AITaskComposerCardProps> = ({
   onUpdateDraft,
   onSubmitDraft,
   onCancelDraft,
+  glass = false,
+  hideActions = false,
 }) => {
+  const [showMore, setShowMore] = useState(false);
   if (composer.status === 'cancelled') {
     return (
       <View
@@ -143,11 +152,11 @@ export const AITaskComposerCard: React.FC<AITaskComposerCardProps> = ({
 
   return (
     <View
-      style={styles.card}
+      style={[styles.card, glass ? styles.cardGlass : null]}
       testID={`task-composer-card-${composer.draftId}`}
     >
       {/* Header */}
-      <View style={styles.headerRow}>
+      {glass ? null : (<><View style={styles.headerRow}>
         <View style={styles.headerTitleWrap}>
           <View style={styles.iconCircle}>
             <ListChecks size={15} color={Colors.primary} strokeWidth={2.2} />
@@ -161,7 +170,7 @@ export const AITaskComposerCard: React.FC<AITaskComposerCardProps> = ({
 
       <Text style={styles.supportingText}>
         Review and edit any details below, or ask Copilot to refine them before submitting.
-      </Text>
+      </Text></>)}
 
       {/* 1. Task Title (required) */}
       <View style={styles.fieldGroup}>
@@ -379,9 +388,23 @@ export const AITaskComposerCard: React.FC<AITaskComposerCardProps> = ({
         </View>
       </View>
 
+      {/* More options (Schedule, Ritual, Domain, Category, Project) */}
+      {glass ? (
+        <Pressable
+          testID={`task-composer-more-${composer.draftId}`}
+          onPress={() => setShowMore((v) => !v)}
+          accessibilityRole="button"
+          style={styles.moreToggle}
+        >
+          <Text style={styles.moreToggleText}>{showMore ? 'Fewer options' : 'More options'}</Text>
+          {showMore ? <ChevronUp size={14} color={Colors.primary} strokeWidth={2.4} /> : <ChevronDown size={14} color={Colors.primary} strokeWidth={2.4} />}
+        </Pressable>
+      ) : null}
+      {!glass || showMore ? (
+        <>
       {/* 6. Schedule bucket */}
       <View style={styles.fieldGroup}>
-        <Text style={styles.fieldLabel}>Schedule</Text>
+        <Text style={styles.fieldLabel}>When</Text>
         <View style={styles.pillRow}>
           {TASK_COMPOSER_SCHEDULE_BUCKETS.map((bucketKey) => {
             const selected = composer.scheduleBucket === bucketKey;
@@ -415,7 +438,7 @@ export const AITaskComposerCard: React.FC<AITaskComposerCardProps> = ({
 
       {/* 7. Ritual time */}
       <View style={styles.fieldGroup}>
-        <Text style={styles.fieldLabel}>Ritual time</Text>
+        <Text style={styles.fieldLabel}>Time of Day</Text>
         <View style={styles.pillRow}>
           {TASK_COMPOSER_RITUAL_TIMES.map((ritualKey) => {
             const selected = composer.ritualTime === ritualKey;
@@ -449,7 +472,7 @@ export const AITaskComposerCard: React.FC<AITaskComposerCardProps> = ({
 
       {/* 8. Domain */}
       <View style={styles.fieldGroup}>
-        <Text style={styles.fieldLabel}>Domain</Text>
+        <Text style={styles.fieldLabel}>Area</Text>
         <View style={styles.pillRow}>
           {TASK_COMPOSER_DOMAINS.map((domainKey) => {
             const selected = composer.domain === domainKey;
@@ -525,6 +548,9 @@ export const AITaskComposerCard: React.FC<AITaskComposerCardProps> = ({
           ) : null}
         </View>
       </View>
+        </>
+      ) : null}
+
 
       {/* Server or payload error */}
       {displayError ? (
@@ -537,7 +563,7 @@ export const AITaskComposerCard: React.FC<AITaskComposerCardProps> = ({
         </View>
       ) : null}
 
-      {/* Actions */}
+      {hideActions ? null : (
       <View style={styles.actionsRow}>
         <Pressable
           onPress={() => onSubmitDraft?.(messageId, composer.draftId)}
@@ -577,11 +603,30 @@ export const AITaskComposerCard: React.FC<AITaskComposerCardProps> = ({
           <Text style={styles.secondaryBtnText}>Cancel</Text>
         </Pressable>
       </View>
+      )}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
+  cardGlass: {
+    marginTop: 0,
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    padding: 4,
+  },
+  moreToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    paddingVertical: 4,
+  },
+  moreToggleText: {
+    fontSize: 13,
+    fontFamily: FontFamily.semiBold,
+    color: Colors.primary,
+  },
   card: {
     marginTop: 14,
     backgroundColor: Colors.surfaceContainerLow,

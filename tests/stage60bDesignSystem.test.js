@@ -254,7 +254,25 @@ function loadDesignSystemWithMocks({
   const mockSvg = {
     __esModule: true,
     default: createHostComponent('rn-svg'),
+    Svg: createHostComponent('rn-svg'),
     Circle: createHostComponent('rn-svg-circle'),
+    Defs: createHostComponent('rn-svg-defs'),
+    RadialGradient: createHostComponent('rn-svg-radial-gradient'),
+    LinearGradient: createHostComponent('rn-svg-linear-gradient'),
+    Stop: createHostComponent('rn-svg-stop'),
+  };
+
+  const mockLinearGradient = {
+    __esModule: true,
+    LinearGradient: (props) =>
+      React.createElement(
+        'rn-linear-gradient',
+        {
+          'data-colors': JSON.stringify(props.colors ?? []),
+          'data-style': JSON.stringify(flattenStyle(props.style)),
+        },
+        props.children
+      ),
   };
 
   const uiDir = path.resolve(__dirname, '../src/components/ui');
@@ -297,6 +315,7 @@ function loadDesignSystemWithMocks({
     if (request === 'react-native') return mockRn;
     if (request === 'lucide-react-native') return mockIcons;
     if (request === 'react-native-svg') return mockSvg;
+    if (request === 'expo-linear-gradient') return mockLinearGradient;
     if (request === '@react-native-async-storage/async-storage') {
       if (asyncStorageAdapter === 'throw') {
         throw new Error('AsyncStorage native binding unavailable');
@@ -326,26 +345,30 @@ function loadDesignSystemWithMocks({
 test('Stage 6.0-B / Phase 1B tokens use DM Sans exclusively, module accents, geometry, and legacy parity', () => {
   const { tokens, legacyTheme } = loadDesignSystemWithMocks();
 
-  // Exact Obsidian Dark Palette hex values
-  assert.equal(tokens.DARK_THEME_COLORS.backgroundPrimary, '#080B12');
-  assert.equal(tokens.DARK_THEME_COLORS.backgroundSecondary, '#0D1220');
-  assert.equal(tokens.DARK_THEME_COLORS.surfacePrimary, '#121A29');
-  assert.equal(tokens.DARK_THEME_COLORS.surfaceSecondary, '#182235');
-  assert.equal(tokens.DARK_THEME_COLORS.surfaceTertiary, '#202D42');
-  assert.equal(tokens.DARK_THEME_COLORS.borderSubtle, '#26364A');
-  assert.equal(tokens.DARK_THEME_COLORS.borderActive, '#2E8FA5');
-  assert.equal(tokens.DARK_THEME_COLORS.textPrimary, '#F2F7FC');
-  assert.equal(tokens.DARK_THEME_COLORS.textSecondary, '#A4B3C5');
-  assert.equal(tokens.DARK_THEME_COLORS.textMuted, '#718197');
-  assert.equal(tokens.DARK_THEME_COLORS.accentCyan, '#36D9F5');
-  assert.equal(tokens.DARK_THEME_COLORS.accentTeal, '#25C6AE');
-  assert.equal(tokens.DARK_THEME_COLORS.accentViolet, '#9878FF');
-  assert.equal(tokens.DARK_THEME_COLORS.accentBlue, '#438BFF');
-  assert.equal(tokens.DARK_THEME_COLORS.success, '#32D69A');
-  assert.equal(tokens.DARK_THEME_COLORS.warning, '#F4B94F');
-  assert.equal(tokens.DARK_THEME_COLORS.danger, '#F16F79');
+  // Matte Studio Graphite Dark Palette hex values
+  assert.equal(tokens.DARK_THEME_COLORS.backgroundPrimary, '#0E0F12');
+  assert.equal(tokens.DARK_THEME_COLORS.backgroundSecondary, '#16181D');
+  assert.equal(tokens.DARK_THEME_COLORS.surfacePrimary, '#15171B');
+  assert.equal(tokens.DARK_THEME_COLORS.surfaceSecondary, '#1E2127');
+  assert.equal(tokens.DARK_THEME_COLORS.surfaceTertiary, '#262A32');
+  assert.equal(tokens.DARK_THEME_COLORS.borderSubtle, 'rgba(255, 255, 255, 0.07)');
+  assert.equal(tokens.DARK_THEME_COLORS.borderActive, 'rgba(255, 255, 255, 0.18)');
+  assert.equal(tokens.DARK_THEME_COLORS.textPrimary, '#F5F6F8');
+  assert.equal(tokens.DARK_THEME_COLORS.textSecondary, '#9CA3AF');
+  assert.equal(tokens.DARK_THEME_COLORS.textMuted, '#6B7280');
+  assert.equal(tokens.DARK_THEME_COLORS.accentCyan, '#F5F6F8');
+  assert.equal(tokens.DARK_THEME_COLORS.accentTeal, '#14B8A6');
+  assert.equal(tokens.DARK_THEME_COLORS.accentViolet, '#818CF8');
+  assert.equal(tokens.DARK_THEME_COLORS.accentBlue, '#3B82F6');
+  assert.equal(tokens.DARK_THEME_COLORS.success, '#22C55E');
+  assert.equal(tokens.DARK_THEME_COLORS.warning, '#FBBF24');
+  assert.equal(tokens.DARK_THEME_COLORS.danger, '#F87171');
 
-  // Light theme parity
+  // Apple Studio Silver Light theme parity
+  assert.equal(tokens.LIGHT_THEME_COLORS.backgroundPrimary, '#DFE3EA');
+  assert.equal(tokens.LIGHT_THEME_COLORS.surfacePrimary, '#FBFBFD');
+  assert.equal(tokens.LIGHT_THEME_COLORS.accentCyan, '#111214');
+  assert.equal(tokens.LIGHT_THEME_COLORS.accentBlue, '#2563EB');
   assert.deepEqual(
     Object.keys(tokens.LIGHT_THEME_COLORS).sort(),
     Object.keys(tokens.DARK_THEME_COLORS).sort()
@@ -380,12 +403,12 @@ test('Stage 6.0-B / Phase 1B tokens use DM Sans exclusively, module accents, geo
     Object.keys(tokens.OBSIDIAN_DARK_THEME.moduleAccents),
     ['home', 'tasks', 'calendar', 'finance', 'copilot', 'profile']
   );
-  assert.equal(tokens.OBSIDIAN_DARK_THEME.moduleAccents.home.primary, '#36D9F5');
-  assert.equal(tokens.OBSIDIAN_DARK_THEME.moduleAccents.tasks.primary, '#32D69A');
-  assert.equal(tokens.OBSIDIAN_DARK_THEME.moduleAccents.tasks.secondary, '#25C6AE');
-  assert.equal(tokens.OBSIDIAN_DARK_THEME.moduleAccents.calendar.primary, '#438BFF');
-  assert.equal(tokens.OBSIDIAN_DARK_THEME.moduleAccents.finance.primary, '#25C6AE');
-  assert.equal(tokens.OBSIDIAN_DARK_THEME.moduleAccents.copilot.primary, '#9878FF');
+  assert.equal(tokens.OBSIDIAN_DARK_THEME.moduleAccents.home.primary, '#F5F6F8');
+  assert.equal(tokens.OBSIDIAN_DARK_THEME.moduleAccents.tasks.primary, '#22C55E');
+  assert.equal(tokens.OBSIDIAN_DARK_THEME.moduleAccents.tasks.secondary, '#14B8A6');
+  assert.equal(tokens.OBSIDIAN_DARK_THEME.moduleAccents.calendar.primary, '#3B82F6');
+  assert.equal(tokens.OBSIDIAN_DARK_THEME.moduleAccents.finance.primary, '#14B8A6');
+  assert.equal(tokens.OBSIDIAN_DARK_THEME.moduleAccents.copilot.primary, '#818CF8');
   assert.equal(
     tokens.OBSIDIAN_LIGHT_THEME.moduleAccents.copilot.primary,
     tokens.LIGHT_THEME_COLORS.accentViolet
@@ -410,7 +433,7 @@ test('Stage 6.0-B / Phase 1B tokens use DM Sans exclusively, module accents, geo
   assert.ok(legacyTheme.Spacing.md);
   assert.ok(legacyTheme.BorderRadius.card);
   assert.ok(legacyTheme.CommonStyles.glassCard);
-  assert.equal(legacyTheme.OBSIDIAN_DARK_THEME.colors.backgroundPrimary, '#080B12');
+  assert.equal(legacyTheme.OBSIDIAN_DARK_THEME.colors.backgroundPrimary, '#0E0F12');
 });
 
 test('ThemeProvider supports persistence, system resolution, sidebar collapse, race safety, and unmount protection', async () => {
@@ -473,7 +496,7 @@ test('ThemeProvider supports persistence, system resolution, sidebar collapse, r
     assert.equal(latestCtx.mode, 'light');
     assert.equal(latestCtx.isSidebarCollapsed, true);
     assert.equal(latestCtx.activeSidebarWidth, 72);
-    assert.equal(latestCtx.getModuleAccent('tasks').primary, '#059669');
+    assert.equal(latestCtx.getModuleAccent('tasks').primary, '#16A34A');
 
     await React.act(async () => {
       latestCtx.toggleSidebar();
@@ -522,7 +545,7 @@ test('ThemeProvider supports persistence, system resolution, sidebar collapse, r
       await flushAsync();
     });
 
-    assert.equal(latestCtx.preference, 'dark');
+    assert.equal(latestCtx.preference, 'light');
     assert.equal(latestCtx.activeSidebarWidth, 0); // mobile viewport
 
     await React.act(async () => {
@@ -601,7 +624,7 @@ test('ThemeProvider supports persistence, system resolution, sidebar collapse, r
       );
       await flushAsync();
     });
-    assert.equal(latestCtx.preference, 'dark');
+    assert.equal(latestCtx.preference, 'light');
     assert.equal(latestCtx.isSidebarCollapsed, false);
     assert.doesNotThrow(() => latestCtx.setPreference('light'));
     await React.act(async () => {
@@ -630,7 +653,7 @@ test('ThemeProvider supports persistence, system resolution, sidebar collapse, r
       );
       await flushAsync();
     });
-    assert.equal(unavailableProbe.preference, 'dark');
+    assert.equal(unavailableProbe.preference, 'light');
     assert.equal(unavailableProbe.isThemeHydrated, true);
     await React.act(async () => {
       root5.unmount();

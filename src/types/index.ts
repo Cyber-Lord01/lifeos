@@ -57,6 +57,9 @@ export interface Task {
   completed: boolean;
   completedAt?: string;
   dueDate?: string;
+  recurrence?: 'none' | 'daily' | 'weekly' | 'monthly';
+  reminderEnabled?: boolean;
+  streakCount?: number;
   dueLabel?: string;
   timeSlot?: string;
   checklistTotal?: number;
@@ -78,6 +81,8 @@ export interface CalendarEvent {
   description?: string;
   startTime: string; // e.g., '11:30 AM'
   endTime: string;   // e.g., '12:30 PM'
+  allDay?: boolean;
+  recurrence?: 'none' | 'daily' | 'weekly' | 'monthly';
   displayStartTime?: string; // e.g., '09:00'
   displayEndTime?: string;   // e.g., '10:00 AM'
   durationMinutes?: number;  // e.g., 60, 90

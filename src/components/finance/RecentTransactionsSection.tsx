@@ -1,237 +1,340 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View, ViewStyle } from 'react-native';
 import {
-  ChevronRight,
-  ShoppingCart,
-  Banknote,
-  Coffee,
-  Car,
-  Zap,
-  Home,
-  Sparkles,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ChevronDown,
+  Pencil,
   Plus,
-  Receipt,
+  Trash2,
 } from 'lucide-react-native';
-import { Colors, Fonts as FontFamily, BorderRadius } from '../../constants/theme';
+import { useTheme } from '../../context/ThemeContext';
 import { Transaction } from '../../types';
 import { formatTransactionAmount } from '../../utils/financeUtils';
+import { AnimatedChevron, AnimatedDisclosure } from '../ui/MotionPrimitives';
 
 interface RecentTransactionsSectionProps {
   recentTransactions: Transaction[];
   allMonthTransactions: Transaction[];
   onSelectTransaction: (tx: Transaction) => void;
   onAddTransactionPress: () => void;
+  onDeleteTransaction?: (id: string) => void;
+  onSeeAllPress?: () => void;
   isFocusedView?: boolean;
 }
 
-export const RecentTransactionsSection: React.FC<
-  RecentTransactionsSectionProps
-> = ({
+/**
+ * Sculpted 26px Apple Studio Recent Activity card.
+ * Tap any transaction row to expand inline category/date details + Edit / Delete pills.
+ */
+export const RecentTransactionsSection: React.FC<RecentTransactionsSectionProps> = ({
   recentTransactions,
   allMonthTransactions,
   onSelectTransaction,
   onAddTransactionPress,
+  onDeleteTransaction,
+  onSeeAllPress,
   isFocusedView = false,
 }) => {
-  const [showAll, setShowAll] = useState(false);
+  const { colors, fonts, radii, shadows, typography, isDark } = useTheme();
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const displayedList =
-    isFocusedView || showAll
-      ? allMonthTransactions
-      : recentTransactions.slice(0, 6);
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const visibleList = isFocusedView
+    ? trimmedQuery
+      ? allMonthTransactions.filter(
+          (tx) =>
+            tx.title.toLowerCase().includes(trimmedQuery) ||
+            (tx.category || '').toLowerCase().includes(trimmedQuery)
+        )
+      : allMonthTransactions
+    : recentTransactions.slice(0, 3);
 
-  const renderTxIcon = (tx: Transaction) => {
-    const isCredit = tx.transactionType === 'credit';
-    const circleStyle = [
-      styles.iconCircle,
-      isCredit ? styles.iconCircleSage : styles.iconCircleNeutral,
-    ];
-    const iconColor = isCredit ? Colors.primary : Colors.onSurfaceVariant;
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
 
-    switch (tx.iconName) {
-      case 'salary':
-        return (
-          <View style={circleStyle}>
-            <Banknote size={17} color={iconColor} strokeWidth={2.1} />
-          </View>
-        );
-      case 'coffee':
-        return (
-          <View style={circleStyle}>
-            <Coffee size={17} color={iconColor} strokeWidth={2.1} />
-          </View>
-        );
-      case 'car':
-        return (
-          <View style={circleStyle}>
-            <Car size={17} color={iconColor} strokeWidth={2.1} />
-          </View>
-        );
-      case 'bolt':
-        return (
-          <View style={circleStyle}>
-            <Zap size={17} color={iconColor} strokeWidth={2.1} />
-          </View>
-        );
-      case 'home':
-        return (
-          <View style={circleStyle}>
-            <Home size={17} color={iconColor} strokeWidth={2.1} />
-          </View>
-        );
-      case 'sparkles':
-        return (
-          <View style={circleStyle}>
-            <Sparkles size={17} color={iconColor} strokeWidth={2.1} />
-          </View>
-        );
-      case 'cart':
-      default:
-        return (
-          <View style={circleStyle}>
-            <ShoppingCart size={17} color={iconColor} strokeWidth={2.1} />
-          </View>
-        );
-    }
+  const dangerTint = isDark ? 'rgba(248, 113, 113, 0.14)' : 'rgba(220, 38, 38, 0.08)';
+
+  const handleToggleRow = (id: string) => {
+    setExpandedId((prev) => {
+      const next = prev === id ? null : id;
+      if (next !== id) setConfirmDeleteId(null);
+      return next;
+    });
   };
 
   return (
-    <View style={[styles.section, isFocusedView && styles.sectionFocused]}>
-      {/* Section Header */}
-      <View style={styles.headerRow}>
-        <View style={styles.titleBlock}>
-          <View style={styles.titleRow}>
-            <Receipt size={16} color={Colors.primary} strokeWidth={2.2} />
-            <Text style={styles.sectionTitle}>
-              {isFocusedView ? 'Transactions' : 'Recent Transactions'}
-            </Text>
-          </View>
-          {isFocusedView && (
-            <Text style={styles.sectionSubtitle}>
-              {allMonthTransactions.length === 0
-                ? 'No entries in this period'
-                : `${allMonthTransactions.length} ${
-                    allMonthTransactions.length === 1 ? 'entry' : 'entries'
-                  } in period`}
-            </Text>
-          )}
+    <View
+      testID="finance-activity-card"
+      style={[
+        styles.card,
+        shadows.subtle,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+          borderRadius: radii.card,
+        },
+      ]}
+    >
+      {/* Header */}
+      <View style={[styles.headerRow, { borderBottomColor: colors.borderSubtle }]}>
+        <View>
+          <Text
+            style={[
+              styles.headerTitle,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            Recent activity
+          </Text>
+          <Text
+            style={[
+              styles.headerSub,
+              typography.tabular,
+              { fontFamily: fonts.regular, color: colors.textMuted },
+            ]}
+          >
+            {allMonthTransactions.length}{' '}
+            {allMonthTransactions.length === 1 ? 'transaction' : 'transactions'}
+          </Text>
         </View>
 
-        <View style={styles.rightHeaderActions}>
-          {!isFocusedView && allMonthTransactions.length > 0 && (
-            <Pressable
-              onPress={() => setShowAll((prev) => !prev)}
-              style={({ pressed }) => [
-                styles.viewAllButton,
-                pressed && styles.pressed,
+        {!isFocusedView && onSeeAllPress ? (
+          <Pressable
+            onPress={onSeeAllPress}
+            style={({ pressed }) => [styles.seeAllBtn, webPointer, pressed && { opacity: 0.7 }]}
+            accessibilityRole="button"
+            accessibilityLabel="See all transactions"
+          >
+            <Text
+              style={[
+                styles.seeAllText,
+                { fontFamily: fonts.medium, color: colors.accentBlue },
               ]}
-              accessibilityRole="button"
-              accessibilityLabel={
-                showAll ? 'Show recent transactions' : 'View all transactions'
-              }
-              hitSlop={8}
             >
-              <Text style={styles.viewAllText}>
-                {showAll ? 'Show less' : 'View all'}
-              </Text>
-              <ChevronRight size={14} color={Colors.primary} strokeWidth={2.2} />
-            </Pressable>
-          )}
-
+              See all
+            </Text>
+          </Pressable>
+        ) : (
           <Pressable
             onPress={onAddTransactionPress}
             style={({ pressed }) => [
-              styles.addTxPill,
+              styles.addPill,
+              {
+                backgroundColor: colors.accentCyan,
+                borderRadius: radii.pill,
+              },
+              webPointer,
               pressed && styles.pressed,
             ]}
             accessibilityRole="button"
-            accessibilityLabel="Add new transaction"
-            hitSlop={8}
+            accessibilityLabel="Add transaction"
           >
-            <Plus size={14} color="#FFFFFF" strokeWidth={2.5} />
-            <Text style={styles.addTxPillText}>Add</Text>
+            <Plus size={13} color={colors.onAccentCyan} strokeWidth={2.4} />
+            <Text
+              style={[
+                styles.addPillText,
+                { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+              ]}
+            >
+              Add
+            </Text>
           </Pressable>
-        </View>
+        )}
       </View>
 
-      {/* Grouped Transactions Feed or Empty State */}
-      {displayedList.length > 0 ? (
-        <View style={styles.groupCard}>
-          {displayedList.map((tx, idx) => {
+      {isFocusedView ? (
+        <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 4 }}>
+          <TextInput
+            testID="finance-transactions-search"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search transactions or categories..."
+            placeholderTextColor={colors.textMuted}
+            style={{
+              backgroundColor: colors.surfaceSecondary,
+              color: colors.textPrimary,
+              fontFamily: fonts.regular,
+              fontSize: 13.5,
+              borderRadius: 14,
+              paddingHorizontal: 13,
+              paddingVertical: 9,
+              borderWidth: 1,
+              borderColor: colors.borderSubtle,
+            }}
+            accessibilityLabel="Search transactions"
+          />
+        </View>
+      ) : null}
+
+      {/* Hairline Transaction Rows */}
+      {visibleList.length > 0 ? (
+        <View>
+          {visibleList.map((tx, idx) => {
             const isCredit = tx.transactionType === 'credit';
-            const subtitle = tx.subtitle || `${tx.category} · ${tx.date}`;
+            const isExpanded = expandedId === tx.id;
+            const isConfirmingDelete = confirmDeleteId === tx.id;
+            const isLast = idx === visibleList.length - 1;
+
             return (
-              <React.Fragment key={tx.id}>
-                {idx > 0 && <View style={styles.divider} />}
+              <View
+                key={tx.id}
+                testID={`finance-tx-row-${tx.id}`}
+                style={[
+                  styles.rowWrap,
+                  !isLast && { borderBottomWidth: 1, borderBottomColor: colors.borderSubtle },
+                ]}
+              >
                 <Pressable
-                  onPress={() => onSelectTransaction(tx)}
+                  onPress={() => handleToggleRow(tx.id)}
                   style={({ pressed }) => [
-                    styles.txRow,
-                    pressed && styles.rowPressed,
+                    styles.mainRow,
+                    webPointer,
+                    pressed && { opacity: 0.74 },
                   ]}
                   accessibilityRole="button"
-                  accessibilityLabel={`${tx.title}, ${subtitle}, ${formatTransactionAmount(tx.amount, tx.transactionType)}`}
+                  accessibilityState={{ expanded: isExpanded }}
+                  accessibilityLabel={`${tx.title}, ${formatTransactionAmount(tx.amount, tx.transactionType)}`}
                 >
-                  <View style={styles.leftRow}>
-                    {renderTxIcon(tx)}
+                  <View
+                    style={[
+                      styles.txIcon,
+                      {
+                        backgroundColor: isCredit
+                          ? colors.successTint
+                          : colors.surfaceSecondary,
+                      },
+                    ]}
+                  >
+                    {isCredit ? (
+                      <ArrowDownLeft size={14} color={colors.success} strokeWidth={2.2} />
+                    ) : (
+                      <ArrowUpRight size={14} color={colors.textSecondary} strokeWidth={2.2} />
+                    )}
+                  </View>
 
-                    <View style={styles.textCol}>
-                      <View style={styles.titleBadgeRow}>
-                        <Text style={styles.txTitle} numberOfLines={1}>
-                          {tx.title}
-                        </Text>
-                        {tx.badgeLabel ? (
-                          <View style={styles.salaryBadge}>
-                            <Text style={styles.salaryBadgeText}>
-                              {tx.badgeLabel}
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
-
-                      <Text style={styles.txSubtitle} numberOfLines={1}>
-                        {subtitle}
-                      </Text>
-                    </View>
+                  <View style={styles.textCol}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.rowTitle,
+                        { fontFamily: fonts.medium, color: colors.textPrimary },
+                      ]}
+                    >
+                      {tx.title}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.rowSub,
+                        { fontFamily: fonts.regular, color: colors.textMuted },
+                      ]}
+                    >
+                      {tx.category} · {tx.date}
+                    </Text>
                   </View>
 
                   <Text
                     style={[
                       styles.amountText,
-                      isCredit && styles.amountTextCredit,
+                      typography.tabular,
+                      {
+                        fontFamily: fonts.semiBold,
+                        color: isCredit ? colors.success : colors.textPrimary,
+                      },
                     ]}
                   >
-                    {formatTransactionAmount(
-                      tx.amount,
-                      tx.transactionType,
-                      tx.currency
-                    )}
+                    {formatTransactionAmount(tx.amount, tx.transactionType)}
                   </Text>
+
+                  <AnimatedChevron open={isExpanded} style={styles.chevronWrap}>
+                    <ChevronDown size={15} color={colors.textMuted} strokeWidth={2} />
+                  </AnimatedChevron>
                 </Pressable>
-              </React.Fragment>
+
+                <AnimatedDisclosure open={isExpanded}>
+                  <View style={styles.disclosureActions}>
+                    <Pressable
+                      onPress={() => onSelectTransaction(tx)}
+                      style={({ pressed }) => [
+                        styles.actionPill,
+                        {
+                          backgroundColor: colors.surfaceSecondary,
+                          borderRadius: radii.pill,
+                        },
+                        webPointer,
+                        pressed && styles.pressed,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit ${tx.title}`}
+                    >
+                      <Pencil size={12.5} color={colors.textPrimary} strokeWidth={2} />
+                      <Text
+                        style={[
+                          styles.actionText,
+                          { fontFamily: fonts.medium, color: colors.textPrimary },
+                        ]}
+                      >
+                        Edit
+                      </Text>
+                    </Pressable>
+
+                    {onDeleteTransaction ? (
+                      <Pressable
+                        onPress={() => {
+                          if (!isConfirmingDelete) {
+                            setConfirmDeleteId(tx.id);
+                            return;
+                          }
+                          onDeleteTransaction(tx.id);
+                          setExpandedId(null);
+                          setConfirmDeleteId(null);
+                        }}
+                        style={({ pressed }) => [
+                          styles.actionPill,
+                          {
+                            backgroundColor: isConfirmingDelete ? colors.danger : dangerTint,
+                            borderRadius: radii.pill,
+                          },
+                          webPointer,
+                          pressed && styles.pressed,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          isConfirmingDelete ? `Confirm delete ${tx.title}` : `Delete ${tx.title}`
+                        }
+                      >
+                        <Trash2
+                          size={12.5}
+                          color={isConfirmingDelete ? '#FFFFFF' : colors.danger}
+                          strokeWidth={2}
+                        />
+                        <Text
+                          style={[
+                            styles.actionText,
+                            {
+                              fontFamily: fonts.medium,
+                              color: isConfirmingDelete ? '#FFFFFF' : colors.danger,
+                            },
+                          ]}
+                        >
+                          {isConfirmingDelete ? 'Confirm' : 'Delete'}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </AnimatedDisclosure>
+              </View>
             );
           })}
         </View>
       ) : (
-        <View style={styles.emptyCard}>
-          <View style={styles.emptyIconCircle}>
-            <Receipt size={20} color={Colors.primary} strokeWidth={2} />
-          </View>
-          <Text style={styles.emptyTitle}>No Transactions Recorded</Text>
-          <Text style={styles.emptySubtitle}>
-            There are no transactions in this billing period yet. Record an
-            expense or income entry to track your cash flow.
+        <View style={styles.emptyWrap}>
+          <Text style={[styles.emptyText, { fontFamily: fonts.regular, color: colors.textMuted }]}>
+            No activity recorded for this month.
           </Text>
-          <Pressable
-            onPress={onAddTransactionPress}
-            style={({ pressed }) => [
-              styles.emptyAddButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Plus size={14} color="#FFFFFF" strokeWidth={2.4} />
-            <Text style={styles.emptyAddButtonText}>Record Transaction</Text>
-          </Pressable>
         </View>
       )}
     </View>
@@ -239,216 +342,113 @@ export const RecentTransactionsSection: React.FC<
 };
 
 const styles = StyleSheet.create({
-  section: {
-    paddingHorizontal: 20,
-    marginTop: 42,
-    gap: 12,
-  },
-  sectionFocused: {
-    marginTop: 6,
+  card: {
+    borderWidth: 1,
+    overflow: 'hidden',
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
   },
-  titleBlock: {
-    flex: 1,
-    gap: 2,
+  headerTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+    letterSpacing: -0.2,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sectionTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 16,
-    lineHeight: 22,
-    color: Colors.onSurface,
-  },
-  sectionSubtitle: {
-    fontFamily: FontFamily.regular,
+  headerSub: {
     fontSize: 12,
     lineHeight: 16,
-    color: Colors.onSurfaceVariant,
+    marginTop: 1,
   },
-  rightHeaderActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  addTxPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    minHeight: 34,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.primary,
-    shadowColor: Colors.primary,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  addTxPillText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 12,
-    lineHeight: 16,
-    color: '#FFFFFF',
-  },
-  viewAllButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
+  seeAllBtn: {
+    paddingHorizontal: 6,
     paddingVertical: 4,
   },
-  viewAllText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 12,
+  seeAllText: {
+    fontSize: 12.5,
     lineHeight: 16,
-    color: Colors.primary,
   },
-  groupCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-    borderRadius: 16,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.14)',
-    shadowColor: '#20242C',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.03,
-    shadowRadius: 24,
-    elevation: 2,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: Colors.surfaceContainerHigh, // #E5E8F3
-    marginHorizontal: 16,
-  },
-  txRow: {
+  addPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  addPillText: {
+    fontSize: 12,
+    lineHeight: 15,
+  },
+  rowWrap: {
     paddingHorizontal: 16,
-    paddingVertical: 24,
+    paddingVertical: 12,
   },
-  rowPressed: {
-    backgroundColor: 'rgba(241, 243, 254, 0.5)',
-  },
-  leftRow: {
+  mainRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    flex: 1,
-    paddingRight: 8,
+    gap: 10,
   },
-  iconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  txIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  iconCircleNeutral: {
-    backgroundColor: Colors.surfaceContainer, // #EBEDF9
-  },
-  iconCircleSage: {
-    backgroundColor: Colors.secondaryContainer,
   },
   textCol: {
     flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
-  titleBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  rowTitle: {
+    fontSize: 14,
+    lineHeight: 19,
   },
-  txTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 15,
-    lineHeight: 20,
-    color: Colors.onSurface,
-  },
-  salaryBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 4,
-    backgroundColor: Colors.secondaryContainer,
-  },
-  salaryBadgeText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    lineHeight: 13,
-    color: Colors.onSecondaryContainer,
-  },
-  txSubtitle: {
-    fontFamily: FontFamily.regular,
+  rowSub: {
     fontSize: 12,
     lineHeight: 16,
-    color: Colors.onSurfaceVariant,
-    marginTop: 1,
   },
   amountText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 16,
-    lineHeight: 22,
-    color: Colors.onSurface,
+    fontSize: 14,
+    lineHeight: 19,
   },
-  amountTextCredit: {
-    fontFamily: FontFamily.semiBold,
-    color: Colors.primary,
-  },
-  emptyCard: {
-    backgroundColor: Colors.surfaceContainerLowest,
-    borderRadius: 16,
-    padding: 24,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.2)',
-  },
-  emptyIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: Colors.secondaryContainer,
+  chevronWrap: {
+    width: 22,
+    height: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
   },
-  emptyTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 16,
-    color: Colors.onSurface,
-  },
-  emptySubtitle: {
-    fontFamily: FontFamily.regular,
-    fontSize: 12,
-    lineHeight: 18,
-    color: Colors.onSurfaceVariant,
-    textAlign: 'center',
-    marginTop: 4,
-    marginBottom: 16,
-  },
-  emptyAddButton: {
+  disclosureActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: BorderRadius.full,
+    gap: 8,
+    paddingLeft: 40,
+    paddingTop: 10,
   },
-  emptyAddButtonText: {
-    fontFamily: FontFamily.semiBold,
+  actionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  actionText: {
     fontSize: 12,
-    color: '#FFFFFF',
+    lineHeight: 15,
+  },
+  emptyWrap: {
+    padding: 20,
+    alignItems: 'center',
+  },
+  emptyText: {
+    fontSize: 13,
   },
   pressed: {
-    opacity: 0.78,
-    transform: [{ scale: 0.98 }],
+    opacity: 0.82,
+    transform: [{ scale: 0.96 }],
   },
 });

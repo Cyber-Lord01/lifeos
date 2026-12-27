@@ -1157,7 +1157,11 @@ test('Stage 5.2C AI Activity Loader & Expandable Thinking Trace Suite', async (s
       assert.ok(findNodeByTestId(dom.rootNode, 'copilot-activity-indicator'));
       assert.ok(findNodeByTestId(dom.rootNode, 'pixel-grid-cell-0'));
       assert.ok(findNodeByTestId(dom.rootNode, 'copilot-activity-timer'));
-      assert.ok(findNodeByTestId(dom.rootNode, 'ai-trace-body'), 'Trace auto-expands during work');
+      assert.strictEqual(
+        findNodeByTestId(dom.rootNode, 'ai-trace-body'),
+        null,
+        'Expandable trace box is hidden during work'
+      );
 
       await React.act(async () => {
         resolveChat('Focus on architecture review and sprint priorities cleanly today.');
@@ -1196,6 +1200,9 @@ test('Stage 5.2C AI Activity Loader & Expandable Thinking Trace Suite', async (s
       assert.strictEqual(latestCtx.chatOperationTraces[0].status, 'completed');
 
       // Click Confirm -> backend executes -> trace marks action completed
+      await React.act(async () => {
+        await new Promise((r) => setTimeout(r, 450));
+      });
       confirmMode = 'success';
       await React.act(async () => {
         await harness.getPressHandler('confirm-pending-task-btn').onPress();

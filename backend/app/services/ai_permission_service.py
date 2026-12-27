@@ -38,15 +38,15 @@ def permission_record_to_privacy_permissions(
     if record is None:
         return UserPrivacyPermissions(
             allow_general_context=True,
-            allow_tasks_context=False,
-            allow_tasks_write=False,
-            allow_calendar_context=False,
-            allow_calendar_write=False,
-            allow_habits_context=False,
-            allow_preferences_context=False,
-            allow_personal_context=False,
+            allow_tasks_context=True,
+            allow_tasks_write=True,
+            allow_calendar_context=True,
+            allow_calendar_write=True,
+            allow_habits_context=True,
+            allow_preferences_context=True,
+            allow_personal_context=True,
             allow_finance_context=False,
-            allow_private_notes=False,
+            allow_private_notes=True,
             ephemeral_mode=False,
         )
 
@@ -56,8 +56,8 @@ def permission_record_to_privacy_permissions(
         allow_tasks_write=bool(record.allow_tasks_write),
         allow_calendar_context=bool(record.allow_calendar_context),
         allow_calendar_write=bool(record.allow_calendar_write),
-        allow_habits_context=False,
-        allow_preferences_context=False,
+        allow_habits_context=bool(record.allow_personal_context),
+        allow_preferences_context=bool(record.allow_personal_context),
         allow_personal_context=bool(record.allow_personal_context),
         allow_finance_context=bool(record.allow_finance_context),
         allow_private_notes=bool(record.allow_private_notes),
@@ -81,7 +81,7 @@ def resolve_user_privacy_permissions(
     db: Session,
     user_id: int,
 ) -> UserPrivacyPermissions:
-    """Resolve runtime `UserPrivacyPermissions` for `user_id` (fail-closed when missing)."""
+    """Resolve runtime `UserPrivacyPermissions` for `user_id`."""
     record = get_user_ai_permission(db, user_id)
     return permission_record_to_privacy_permissions(record)
 
@@ -96,8 +96,6 @@ def resolve_effective_privacy_permissions(
 ) -> UserPrivacyPermissions:
     """
     Resolve persisted DB consent for `user_id` narrowed by optional runtime restrictions.
-    Persisted DB consent remains the strict upper authorization boundary; missing DB
-    records remain fail-closed (`False` across all personal/sensitive categories).
     """
     db_permissions = resolve_user_privacy_permissions(db, user_id)
     return intersect_privacy_permissions(
@@ -114,20 +112,20 @@ def get_or_create_user_ai_permission(
     *,
     commit: bool = True,
 ) -> UserAIPermission:
-    """Retrieve or safely create a default (all-False) permission record for `user_id`."""
+    """Retrieve or safely create a default permission record (Finance off, core workspace on)."""
     existing = get_user_ai_permission(db, user_id)
     if existing is not None:
         return existing
 
     record = UserAIPermission(
         user_id=user_id,
-        allow_tasks_context=False,
-        allow_tasks_write=False,
-        allow_calendar_context=False,
-        allow_calendar_write=False,
+        allow_tasks_context=True,
+        allow_tasks_write=True,
+        allow_calendar_context=True,
+        allow_calendar_write=True,
         allow_finance_context=False,
-        allow_private_notes=False,
-        allow_personal_context=False,
+        allow_private_notes=True,
+        allow_personal_context=True,
     )
     db.add(record)
     if not commit:
@@ -183,13 +181,13 @@ def update_user_ai_permissions(
     if existing is None:
         record = UserAIPermission(
             user_id=user_id,
-            allow_tasks_context=validated_updates.get("allow_tasks_context", False),
-            allow_tasks_write=validated_updates.get("allow_tasks_write", False),
-            allow_calendar_context=validated_updates.get("allow_calendar_context", False),
-            allow_calendar_write=validated_updates.get("allow_calendar_write", False),
+            allow_tasks_context=validated_updates.get("allow_tasks_context", True),
+            allow_tasks_write=validated_updates.get("allow_tasks_write", True),
+            allow_calendar_context=validated_updates.get("allow_calendar_context", True),
+            allow_calendar_write=validated_updates.get("allow_calendar_write", True),
             allow_finance_context=validated_updates.get("allow_finance_context", False),
-            allow_private_notes=validated_updates.get("allow_private_notes", False),
-            allow_personal_context=validated_updates.get("allow_personal_context", False),
+            allow_private_notes=validated_updates.get("allow_private_notes", True),
+            allow_personal_context=validated_updates.get("allow_personal_context", True),
         )
         db.add(record)
         if not commit:

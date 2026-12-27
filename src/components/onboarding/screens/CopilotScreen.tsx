@@ -1,464 +1,438 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
-  Easing,
-  ScrollView,
+  Platform,
+  Pressable,
   StyleSheet,
   Text,
   View,
+  ViewStyle,
 } from 'react-native';
-import {
-  CheckCircle2,
-  Hourglass,
-  Lock,
-  Sliders,
-  Sparkles,
-  Wallet,
-} from 'lucide-react-native';
-import { OnboardingSpacing } from '../../../constants/onboardingTheme';
+import { Calendar, Check, CheckCircle2, Clock, Sparkles } from 'lucide-react-native';
 import { useTheme } from '../../../context/ThemeContext';
-import { OnboardingSubNav } from '../OnboardingSubNav';
+import {
+  GlassSurface,
+  OnboardingSlideHeader,
+  SamplePreviewBadge,
+} from '../OnboardingGlassPrimitives';
+
+const HAS_ANIMATED = Boolean(
+  Animated &&
+    typeof Animated.Value === 'function' &&
+    typeof Animated.Value.prototype?.interpolate === 'function' &&
+    typeof Animated.spring === 'function' &&
+    typeof Animated.timing === 'function' &&
+    Animated.View
+);
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 interface CopilotScreenProps {
-  onBack: () => void;
+  onBack?: () => void;
 }
 
-export const CopilotScreen: React.FC<CopilotScreenProps> = ({ onBack }) => {
-  const {
-    colors,
-    fonts,
-    typography,
-    radii,
-    shadows,
-    getModuleAccent,
-    prefersReducedMotion,
-  } = useTheme();
-  const copilotAccent = getModuleAccent('copilot');
-  const financeAccent = getModuleAccent('finance');
-  const calendarAccent = getModuleAccent('calendar');
-  const tasksAccent = getModuleAccent('tasks');
+/**
+ * 7-Step Intelligent Copilot Demonstration (strictly isolated sample simulation):
+ * 0: User request ("Schedule a 90-minute focus session for me this afternoon.")
+ * 1: Copilot processing request
+ * 2: Intelligent analysis animation (scanning calendar & energy window)
+ * 3: Available calendar slot discovered (2:00 PM – 3:30 PM Open Window)
+ * 4: Proposed focus session card
+ * 5: Explicit confirmation interface (Confirm / Adjust)
+ * 6: Animated successful completion (Protected on calendar — Demo)
+ */
+type DemoPhase = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
-  // Waveform bar pulse animations
-  const barAnim1 = useRef(new Animated.Value(12)).current;
-  const barAnim2 = useRef(new Animated.Value(20)).current;
-  const barAnim3 = useRef(new Animated.Value(10)).current;
-  const barAnim4 = useRef(new Animated.Value(16)).current;
+const PHASE_TIMINGS_MS: Record<DemoPhase, number> = {
+  0: 1200,
+  1: 1150,
+  2: 1450,
+  3: 1450,
+  4: 1350,
+  5: 1750,
+  6: 2400,
+};
 
-  // Icon breathing pulse
-  const iconPulse = useRef(new Animated.Value(1)).current;
+const ANALYSIS_STEPS = ['Checking afternoon calendar', 'Protecting energy window', 'Zero conflicts found'];
+
+export const CopilotScreen: React.FC<CopilotScreenProps> = () => {
+  const { colors, fonts, radii, shadows, typography, prefersReducedMotion } = useTheme();
+  const [phase, setPhase] = useState<DemoPhase>(prefersReducedMotion ? 6 : 0);
+
+  const userAnim = useRef(HAS_ANIMATED ? new Animated.Value(prefersReducedMotion ? 1 : 0) : null);
+  const aiAnim = useRef(HAS_ANIMATED ? new Animated.Value(prefersReducedMotion ? 1 : 0) : null);
+  const scanAnim = useRef(HAS_ANIMATED ? new Animated.Value(prefersReducedMotion ? 1 : 0) : null);
+  const confirmPop = useRef(HAS_ANIMATED ? new Animated.Value(1) : null);
 
   useEffect(() => {
     if (prefersReducedMotion) {
-      barAnim1.setValue(12);
-      barAnim2.setValue(20);
-      barAnim3.setValue(10);
-      barAnim4.setValue(16);
-      iconPulse.setValue(1);
+      setPhase(6);
       return;
     }
 
-    const createWaveLoop = (
-      val: Animated.Value,
-      minH: number,
-      maxH: number,
-      duration: number,
-      delay: number
-    ) => {
-      return Animated.loop(
-        Animated.sequence([
-          Animated.timing(val, {
-            toValue: maxH,
-            duration,
-            delay,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: false,
-          }),
-          Animated.timing(val, {
-            toValue: minH,
-            duration,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: false,
-          }),
-        ])
-      );
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const triggerPhaseMotion = (p: DemoPhase) => {
+      if (!HAS_ANIMATED) return;
+      if (p === 0 && userAnim.current && aiAnim.current) {
+        userAnim.current.setValue(0);
+        aiAnim.current.setValue(0);
+        Animated.spring(userAnim.current, {
+          toValue: 1,
+          stiffness: 250,
+          damping: 21,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }).start();
+      } else if (p === 1 && aiAnim.current) {
+        aiAnim.current.setValue(0);
+        Animated.spring(aiAnim.current, {
+          toValue: 1,
+          stiffness: 240,
+          damping: 21,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }).start();
+      } else if (p === 2 && scanAnim.current) {
+        scanAnim.current.setValue(0);
+        Animated.timing(scanAnim.current, {
+          toValue: 1,
+          duration: 1150,
+          useNativeDriver: false,
+        }).start();
+      } else if (p === 6 && confirmPop.current) {
+        confirmPop.current.setValue(0.92);
+        Animated.spring(confirmPop.current, {
+          toValue: 1,
+          stiffness: 280,
+          damping: 18,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }).start();
+      }
     };
 
-    const w1 = createWaveLoop(barAnim1, 8, 16, 600, 0);
-    const w2 = createWaveLoop(barAnim2, 10, 22, 500, 150);
-    const w3 = createWaveLoop(barAnim3, 6, 14, 700, 300);
-    const w4 = createWaveLoop(barAnim4, 10, 18, 550, 75);
+    const scheduleNext = (current: DemoPhase) => {
+      if (cancelled) return;
+      setPhase(current);
+      triggerPhaseMotion(current);
+      timer = setTimeout(() => {
+        const next = ((current + 1) % 7) as DemoPhase;
+        scheduleNext(next);
+      }, PHASE_TIMINGS_MS[current]);
+    };
 
-    const iconLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(iconPulse, {
-          toValue: 1.08,
-          duration: 1500,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-        Animated.timing(iconPulse, {
-          toValue: 1,
-          duration: 1500,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-      ])
-    );
-
-    w1.start();
-    w2.start();
-    w3.start();
-    w4.start();
-    iconLoop.start();
+    scheduleNext(0);
 
     return () => {
-      w1.stop();
-      w2.stop();
-      w3.stop();
-      w4.stop();
-      iconLoop.stop();
+      cancelled = true;
+      if (timer) clearTimeout(timer);
     };
-  }, [barAnim1, barAnim2, barAnim3, barAnim4, iconPulse, prefersReducedMotion]);
+  }, [prefersReducedMotion]);
+
+  const handleInteractiveConfirm = () => {
+    // Strictly isolated local preview state — never writes to backend or calendar.
+    setPhase(6);
+  };
+
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
+
+  const scanWidth =
+    HAS_ANIMATED && scanAnim.current
+      ? scanAnim.current.interpolate({
+          inputRange: [0, 1],
+          outputRange: ['12%', '100%'],
+        })
+      : '100%';
 
   return (
-    <View style={styles.container}>
-      {/* Top Sub-Nav */}
-      <OnboardingSubNav
-        onBack={onBack}
-        badgeLabel="Core Neural Engine"
-        stepIndicator="05/05"
-        moduleAccent="copilot"
-      />
-
-      {/* Narrative Header */}
-      <View style={styles.narrativeHeader}>
-        <View style={styles.badgeRow}>
+    <View testID="onboarding-slide-copilot" style={styles.container}>
+      {/* Layered Frosted-Glass Copilot Demonstration Shell */}
+      <GlassSurface
+        variant="card"
+        glowTone={phase === 6 ? 'green' : 'violet'}
+        style={styles.previewCard}
+        contentStyle={styles.previewInner}
+      >
+        {/* Top Chrome: Copilot Identity + Isolated Simulation Badge */}
+        <View style={styles.headerRow}>
           <View
             style={[
-              styles.stepPill,
+              styles.brandRow,
               {
+                backgroundColor: colors.surfaceIntelligence,
+                borderColor: colors.surfaceIntelligenceBorder,
                 borderRadius: radii.pill,
-                backgroundColor: copilotAccent.tint,
-                borderColor: copilotAccent.border,
               },
+            ]}
+          >
+            <View style={[styles.sparkBadge, { backgroundColor: colors.violetTint }]}>
+              <Sparkles size={13} color={colors.accentViolet} strokeWidth={2.2} />
+            </View>
+            <Text style={[styles.brandTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
+              LifeOS Copilot
+            </Text>
+          </View>
+          <SamplePreviewBadge label="Isolated demo" />
+        </View>
+
+        {/* Step 1: User Request Bubble */}
+        <Animated.View
+          style={[
+            styles.userWrap,
+            HAS_ANIMATED && userAnim.current && !prefersReducedMotion
+              ? {
+                  opacity: userAnim.current,
+                  transform: [
+                    {
+                      translateY: userAnim.current.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [20, 0],
+                      }),
+                    },
+                  ],
+                }
+              : undefined,
+          ]}
+        >
+          <View
+            style={[
+              styles.userBubble,
+              shadows.subtle,
+              { backgroundColor: colors.accentCyan },
             ]}
           >
             <Text
               style={[
-                styles.stepPillText,
-                typography.tabular,
-                { fontFamily: fonts.semiBold, color: copilotAccent.primary },
+                styles.userText,
+                { fontFamily: fonts.medium, color: colors.onAccentCyan },
               ]}
             >
-              Step 05 / 05
+              Schedule a 90-minute focus session for me this afternoon.
             </Text>
           </View>
-          <Text style={[styles.badgeText, { fontFamily: fonts.semiBold, color: colors.textSecondary }]}>
-            AUTONOMOUS SYNERGY
-          </Text>
-        </View>
+        </Animated.View>
 
-        <Text style={[styles.headline, { fontFamily: fonts.bold, color: colors.textPrimary }]}>
-          An Intelligent Companion for Everyday Life.
-        </Text>
-
-        <Text style={[styles.paragraph, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
-          LifeOS Copilot connects your tasks, calendar, and finances into one unified
-          daily rhythm.
-        </Text>
-      </View>
-
-      {/* Central Ambient Copilot Card */}
-      <View
-        style={[
-          shadows.intelligenceGlow,
-          styles.copilotCard,
-          {
-            borderRadius: radii.xl,
-            backgroundColor: colors.surfaceIntelligence,
-            borderColor: colors.surfaceIntelligenceBorder,
-          },
-        ]}
-      >
-        {/* AI Identity Header */}
-        <View style={styles.identityRow}>
-          <View style={styles.identityLeft}>
-            <Animated.View
-              style={[
-                styles.copilotIconBox,
-                {
-                  borderRadius: radii.control,
-                  backgroundColor: copilotAccent.tint,
-                  borderColor: copilotAccent.border,
-                  transform: [{ scale: iconPulse }],
-                },
-              ]}
-            >
-              <Sparkles size={20} color={copilotAccent.primary} strokeWidth={2.4} />
-            </Animated.View>
-            <View>
-              <View style={styles.copilotTitleRow}>
-                <Text style={[styles.copilotTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
-                  Copilot AI
-                </Text>
-                <View
-                  style={[
-                    styles.activeTag,
-                    {
-                      backgroundColor: colors.cyanTint,
-                      borderColor: colors.borderActive,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.activeTagText, { fontFamily: fonts.bold, color: colors.accentCyan }]}>
-                    Active
+        {/* Steps 2–7: Copilot Processing -> Analysis -> Open Slot -> Proposal -> Confirmation -> Done */}
+        {phase >= 1 ? (
+          <Animated.View
+            style={[
+              styles.aiWrap,
+              HAS_ANIMATED && aiAnim.current && !prefersReducedMotion
+                ? {
+                    opacity: aiAnim.current,
+                    transform: [
+                      {
+                        translateY: aiAnim.current.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [12, 0],
+                        }),
+                      },
+                    ],
+                  }
+                : undefined,
+            ]}
+          >
+            <GlassSurface variant="inset" contentStyle={styles.aiCardInner}>
+              {phase === 1 ? (
+                <View testID="copilot-demo-processing" style={styles.statusRow}>
+                  <View style={[styles.pulseDot, { backgroundColor: colors.accentViolet }]} />
+                  <Text style={[styles.statusText, { fontFamily: fonts.medium, color: colors.textSecondary }]}>
+                    Processing your request...
                   </Text>
                 </View>
-              </View>
-              <Text
-                style={[
-                  styles.latencyText,
-                  typography.tabular,
-                  { fontFamily: fonts.regular, color: colors.textMuted },
-                ]}
-              >
-                Continuous Synthesis • 0.12s latency
-              </Text>
-            </View>
-          </View>
+              ) : null}
 
-          {/* Dynamic Waveform Animation */}
-          <View
-            style={[
-              styles.waveformContainer,
-              {
-                backgroundColor: colors.backgroundSecondary,
-                borderColor: colors.borderSubtle,
-                borderRadius: radii.pill,
-              },
-            ]}
-          >
-            <Animated.View style={[styles.waveBar, { height: barAnim1, backgroundColor: copilotAccent.primary }]} />
-            <Animated.View style={[styles.waveBar, { height: barAnim2, backgroundColor: colors.accentCyan }]} />
-            <Animated.View style={[styles.waveBar, { height: barAnim3, backgroundColor: copilotAccent.primary }]} />
-            <Animated.View style={[styles.waveBar, { height: barAnim4, backgroundColor: colors.accentCyan }]} />
-          </View>
-        </View>
+              {phase === 2 ? (
+                <View testID="copilot-demo-analysis" style={styles.analysisCol}>
+                  <Text style={[styles.statusText, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
+                    Analyzing afternoon schedule...
+                  </Text>
+                  <View style={[styles.scanTrack, { backgroundColor: colors.backgroundSecondary }]}>
+                    {HAS_ANIMATED && !prefersReducedMotion ? (
+                      <Animated.View
+                        style={[
+                          styles.scanFill,
+                          { width: scanWidth, backgroundColor: colors.accentBlue },
+                        ]}
+                      />
+                    ) : (
+                      <View
+                        style={[
+                          styles.scanFill,
+                          { width: '100%', backgroundColor: colors.accentBlue },
+                        ]}
+                      />
+                    )}
+                  </View>
+                  <View style={styles.chipsRow}>
+                    {ANALYSIS_STEPS.map((step) => (
+                      <View
+                        key={step}
+                        style={[
+                          styles.analysisChip,
+                          { backgroundColor: colors.blueTint, borderRadius: radii.pill },
+                        ]}
+                      >
+                        <Text style={[styles.chipText, { fontFamily: fonts.medium, color: colors.accentBlue }]}>
+                          {step}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
 
-        {/* Dialogue Bubble */}
-        <View
-          style={[
-            styles.dialogueBubble,
-            {
-              backgroundColor: colors.surfaceSecondary,
-              borderRadius: radii.control,
-              borderColor: colors.borderSubtle,
-            },
-          ]}
-        >
-          <Text style={[styles.dialogueText, { fontFamily: fonts.regular, color: colors.textPrimary }]}>
-            <Text style={{ fontFamily: fonts.semiBold, color: colors.accentCyan }}>
-              Good morning, Alex.{' '}
-            </Text>
-            I've aligned your 3 priority tasks with your afternoon design sprint. Would
-            you like me to reserve a 90-min deep focus block at 3:00 PM?
-          </Text>
-        </View>
+              {phase >= 3 ? (
+                <View style={styles.proposalCol}>
+                  {/* Step 4: Discovered Available Calendar Slot */}
+                  <View
+                    testID="copilot-demo-slot"
+                    style={[
+                      styles.slotBanner,
+                      {
+                        backgroundColor: colors.blueTint,
+                        borderColor: colors.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <Calendar size={13} color={colors.accentBlue} strokeWidth={2.2} />
+                    <Text
+                      style={[
+                        styles.slotText,
+                        typography.tabular,
+                        { fontFamily: fonts.semiBold, color: colors.accentBlue },
+                      ]}
+                    >
+                      Open slot found · Today, 2:00 PM – 3:30 PM
+                    </Text>
+                  </View>
 
-        {/* Autonomous Alignment Action Cards */}
-        <View style={styles.actionGroup}>
-          <View
-            style={[
-              styles.actionCard,
-              {
-                backgroundColor: colors.backgroundSecondary,
-                borderRadius: radii.control,
-                borderColor: colors.borderSubtle,
-              },
-            ]}
-          >
-            <View style={styles.actionLeft}>
-              <View style={[styles.actionIconBox, { backgroundColor: calendarAccent.tint }]}>
-                <Hourglass size={15} color={calendarAccent.primary} strokeWidth={2.4} />
-              </View>
-              <View style={styles.actionTextCol}>
-                <Text
-                  style={[styles.actionTitle, { fontFamily: fonts.medium, color: colors.textPrimary }]}
-                  numberOfLines={1}
-                >
-                  Deep Focus Block
-                </Text>
-                <Text
-                  style={[
-                    styles.actionSubtitle,
-                    typography.tabular,
-                    { fontFamily: fonts.regular, color: colors.textSecondary },
-                  ]}
-                >
-                  3:00 PM – 4:30 PM • Auto-Mute Alerts
-                </Text>
-              </View>
-            </View>
-            <View
-              style={[
-                styles.actionBadge,
-                {
-                  backgroundColor: calendarAccent.tint,
-                  borderColor: calendarAccent.border,
-                  borderRadius: radii.xs,
-                },
-              ]}
-            >
-              <Text style={[styles.actionBadgeText, { fontFamily: fonts.semiBold, color: calendarAccent.primary }]}>
-                Reserved
-              </Text>
-            </View>
-          </View>
+                  {/* Step 5: Proposed Focus Session Card */}
+                  {phase >= 4 ? (
+                    <View
+                      testID="copilot-demo-proposal"
+                      style={[
+                        styles.proposalCard,
+                        {
+                          backgroundColor: colors.surfacePrimary,
+                          borderColor: colors.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <View style={styles.proposalTop}>
+                        <View style={styles.proposalMeta}>
+                          <Text
+                            style={[
+                              styles.proposalTitle,
+                              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+                            ]}
+                          >
+                            Deep Focus Session
+                          </Text>
+                          <View style={styles.timeRow}>
+                            <Clock size={11} color={colors.textMuted} strokeWidth={2} />
+                            <Text
+                              style={[
+                                styles.proposalSub,
+                                typography.tabular,
+                                { fontFamily: fonts.regular, color: colors.textMuted },
+                              ]}
+                            >
+                              90 min · 2:00 PM – 3:30 PM · Focus DND
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
 
-          <View
-            style={[
-              styles.actionCard,
-              {
-                backgroundColor: colors.backgroundSecondary,
-                borderRadius: radii.control,
-                borderColor: colors.borderSubtle,
-              },
-            ]}
-          >
-            <View style={styles.actionLeft}>
-              <View style={[styles.actionIconBox, { backgroundColor: financeAccent.tint }]}>
-                <Wallet size={15} color={financeAccent.primary} strokeWidth={2.4} />
-              </View>
-              <View style={styles.actionTextCol}>
-                <Text
-                  style={[styles.actionTitle, { fontFamily: fonts.medium, color: colors.textPrimary }]}
-                  numberOfLines={1}
-                >
-                  Nordic Clean Energy Bill
-                </Text>
-                <Text
-                  style={[
-                    styles.actionSubtitle,
-                    typography.tabular,
-                    { fontFamily: fonts.regular, color: colors.textSecondary },
-                  ]}
-                >
-                  Auto-scheduled for Oct 25 • $64.20
-                </Text>
-              </View>
-            </View>
-            <View
-              style={[
-                styles.actionBadge,
-                {
-                  backgroundColor: financeAccent.tint,
-                  borderColor: financeAccent.border,
-                  borderRadius: radii.xs,
-                },
-              ]}
-            >
-              <Text style={[styles.actionBadgeText, { fontFamily: fonts.semiBold, color: financeAccent.primary }]}>
-                Scheduled
-              </Text>
-            </View>
-          </View>
-        </View>
+                      {/* Step 6: Confirmation Interface / Step 7: Animated Completion */}
+                      {phase === 5 ? (
+                        <View testID="copilot-demo-confirm-bar" style={styles.confirmRow}>
+                          <Pressable
+                            onPress={handleInteractiveConfirm}
+                            style={({ pressed }) => [
+                              styles.confirmBtn,
+                              {
+                                backgroundColor: colors.accentCyan,
+                                borderRadius: radii.pill,
+                              },
+                              webPointer,
+                              pressed && { opacity: 0.85 },
+                            ]}
+                            accessibilityRole="button"
+                            accessibilityLabel="Preview confirm focus session"
+                          >
+                            <Check size={12.5} color={colors.onAccentCyan} strokeWidth={2.6} />
+                            <Text
+                              style={[
+                                styles.confirmBtnText,
+                                { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+                              ]}
+                            >
+                              Confirm Focus Block
+                            </Text>
+                          </Pressable>
 
-        {/* Quick Suggested Routines Chips */}
-        <View style={styles.suggestionsWrap}>
-          <Text style={[styles.suggestionsLabel, { fontFamily: fonts.semiBold, color: colors.textMuted }]}>
-            SUGGESTED ROUTINES
-          </Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsScroll}
-          >
-            {['Optimize my day', 'Weekly summary', 'Reschedule workout'].map((chip) => (
-              <View
-                key={chip}
-                style={[
-                  styles.suggestionChip,
-                  {
-                    backgroundColor: colors.surfaceTertiary,
-                    borderColor: colors.borderSubtle,
-                    borderRadius: radii.pill,
-                  },
-                ]}
-              >
-                <Text style={[styles.suggestionChipText, { fontFamily: fonts.medium, color: colors.textPrimary }]}>
-                  {chip}
-                </Text>
-              </View>
-            ))}
-          </ScrollView>
-        </View>
+                          <View
+                            style={[
+                              styles.adjustBtn,
+                              {
+                                backgroundColor: colors.surfaceSecondary,
+                                borderRadius: radii.pill,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.adjustBtnText,
+                                { fontFamily: fonts.medium, color: colors.textSecondary },
+                              ]}
+                            >
+                              Adjust
+                            </Text>
+                          </View>
+                        </View>
+                      ) : null}
 
-        {/* 3 Pillars Synchronized Status Card */}
-        <View
-          style={[
-            styles.pillarsCard,
-            {
-              backgroundColor: colors.backgroundSecondary,
-              borderRadius: radii.control,
-              borderColor: colors.borderSubtle,
-            },
-          ]}
-        >
-          <View style={styles.pillarsLeft}>
-            <View
-              style={[
-                styles.pillarsIconBox,
-                {
-                  borderRadius: radii.sm,
-                  backgroundColor: tasksAccent.tint,
-                  borderColor: tasksAccent.border,
-                },
-              ]}
-            >
-              <Sliders size={16} color={tasksAccent.primary} strokeWidth={2.4} />
-            </View>
-            <View>
-              <Text style={[styles.pillarsTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
-                All 3 Pillars Synchronized
-              </Text>
-              <Text style={[styles.pillarsSubtitle, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
-                Calendar, Tasks, and Vault aligned
-              </Text>
-            </View>
-          </View>
+                      {phase === 6 ? (
+                        <Animated.View
+                          testID="copilot-demo-completed"
+                          style={[
+                            styles.completedPill,
+                            {
+                              backgroundColor: colors.successTint,
+                              borderRadius: radii.pill,
+                            },
+                            HAS_ANIMATED && confirmPop.current && !prefersReducedMotion
+                              ? { transform: [{ scale: confirmPop.current }] }
+                              : undefined,
+                          ]}
+                        >
+                          <CheckCircle2 size={14} color={colors.success} strokeWidth={2.4} />
+                          <Text
+                            style={[
+                              styles.completedText,
+                              { fontFamily: fonts.semiBold, color: colors.success },
+                            ]}
+                          >
+                            Focus session scheduled · Preview complete
+                          </Text>
+                        </Animated.View>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+            </GlassSurface>
+          </Animated.View>
+        ) : null}
+      </GlassSurface>
 
-          <View
-            style={[
-              styles.pillarsBadge,
-              {
-                backgroundColor: tasksAccent.tint,
-                borderColor: tasksAccent.border,
-                borderRadius: radii.pill,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.pillarsPercent,
-                typography.tabular,
-                { fontFamily: fonts.bold, color: tasksAccent.primary },
-              ]}
-            >
-              100%
-            </Text>
-            <CheckCircle2 size={13} color={tasksAccent.primary} strokeWidth={2.4} />
-          </View>
-        </View>
-      </View>
-
-      {/* Trust & Privacy Tagline */}
-      <View style={styles.trustRow}>
-        <Lock size={12} color={colors.textMuted} />
-        <Text style={[styles.trustText, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
-          No credit card required • Privacy-first intelligent assistance
-        </Text>
-      </View>
+      {/* Editorial Copy */}
+      <OnboardingSlideHeader
+        eyebrow="INTELLIGENT COPILOT"
+        eyebrowColor={colors.accentViolet}
+        title="An assistant that coordinates, then asks first."
+        subtitle="LifeOS finds open focus windows and proposes clear actions—never modifying your calendar or bills without your approval."
+      />
     </View>
   );
 };
@@ -466,214 +440,186 @@ export const CopilotScreen: React.FC<CopilotScreenProps> = ({ onBack }) => {
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    paddingHorizontal: OnboardingSpacing.gutter,
     alignItems: 'center',
+    paddingHorizontal: 20,
+    gap: 20,
   },
-  narrativeHeader: {
+  previewCard: {
     width: '100%',
-    marginTop: OnboardingSpacing.sm,
-    marginBottom: OnboardingSpacing.md,
   },
-  badgeRow: {
+  previewInner: {
+    padding: 16,
+    gap: 12,
+    minHeight: 282,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingLeft: 4,
+    paddingRight: 11,
+    paddingVertical: 4,
+    borderWidth: 1,
+  },
+  sparkBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandTitle: {
+    fontSize: 13.5,
+    lineHeight: 17,
+    letterSpacing: -0.2,
+  },
+  userWrap: {
+    alignSelf: 'flex-end',
+    maxWidth: '90%',
+  },
+  userBubble: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 18,
+    borderBottomRightRadius: 5,
+  },
+  userText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  aiWrap: {
+    width: '100%',
+  },
+  aiCardInner: {
+    padding: 13,
+    gap: 10,
+  },
+  statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: OnboardingSpacing.sm,
+    paddingVertical: 4,
   },
-  stepPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderWidth: 1,
-  },
-  stepPillText: {
-    fontSize: 10,
-  },
-  badgeText: {
-    fontSize: 11,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
-  headline: {
-    fontSize: 25,
-    lineHeight: 32,
-    letterSpacing: -0.4,
-    marginBottom: OnboardingSpacing.xs,
-  },
-  paragraph: {
-    fontSize: 14,
-    lineHeight: 21,
-  },
-  copilotCard: {
-    width: '100%',
-    borderWidth: 1,
-    padding: OnboardingSpacing.md,
-    gap: OnboardingSpacing.md,
-  },
-  identityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  identityLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  copilotIconBox: {
-    width: 38,
-    height: 38,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  copilotTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  copilotTitle: {
-    fontSize: 14,
-  },
-  activeTag: {
-    borderWidth: 1,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
+  pulseDot: {
+    width: 8,
+    height: 8,
     borderRadius: 4,
   },
-  activeTagText: {
-    fontSize: 9,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+  statusText: {
+    fontSize: 12.5,
+    lineHeight: 17,
   },
-  latencyText: {
-    fontSize: 10,
-    marginTop: 1,
+  analysisCol: {
+    gap: 9,
   },
-  waveformContainer: {
+  scanTrack: {
+    height: 5,
+    borderRadius: 3,
+    overflow: 'hidden',
+    width: '100%',
+  },
+  scanFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  chipsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    borderWidth: 1,
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  analysisChip: {
     paddingHorizontal: 8,
-    paddingVertical: 6,
-    height: 28,
+    paddingVertical: 4,
   },
-  waveBar: {
-    width: 3,
-    borderRadius: 1.5,
+  chipText: {
+    fontSize: 10.5,
+    lineHeight: 13,
   },
-  dialogueBubble: {
-    borderWidth: 1,
-    padding: OnboardingSpacing.md,
+  proposalCol: {
+    gap: 9,
   },
-  dialogueText: {
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  actionGroup: {
-    gap: 10,
-  },
-  actionCard: {
+  slotBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 12,
     borderWidth: 1,
-    padding: OnboardingSpacing.sm + 3,
   },
-  actionLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+  slotText: {
+    fontSize: 11.5,
+    lineHeight: 15,
     flex: 1,
   },
-  actionIconBox: {
-    width: 28,
-    height: 28,
+  proposalCard: {
     borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  actionTextCol: {
-    flex: 1,
-  },
-  actionTitle: {
-    fontSize: 12,
-  },
-  actionSubtitle: {
-    fontSize: 10,
-    marginTop: 1,
-  },
-  actionBadge: {
     borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    padding: 11,
+    gap: 10,
   },
-  actionBadgeText: {
-    fontSize: 10,
-  },
-  suggestionsWrap: {
-    gap: 6,
-  },
-  suggestionsLabel: {
-    fontSize: 10,
-    letterSpacing: 0.8,
-  },
-  chipsScroll: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  suggestionChip: {
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  suggestionChipText: {
-    fontSize: 11,
-  },
-  pillarsCard: {
+  proposalTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderWidth: 1,
-    padding: OnboardingSpacing.sm + 3,
   },
-  pillarsLeft: {
+  proposalMeta: {
+    gap: 3,
+    flex: 1,
+  },
+  proposalTitle: {
+    fontSize: 13.5,
+    lineHeight: 17,
+  },
+  timeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 5,
   },
-  pillarsIconBox: {
-    width: 32,
-    height: 32,
-    borderWidth: 1,
+  proposalSub: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
+  confirmRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 8,
   },
-  pillarsTitle: {
+  confirmBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  confirmBtnText: {
     fontSize: 12,
+    lineHeight: 15,
   },
-  pillarsSubtitle: {
-    fontSize: 10,
-    marginTop: 1,
+  adjustBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
   },
-  pillarsBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+  adjustBtnText: {
+    fontSize: 12,
+    lineHeight: 15,
   },
-  pillarsPercent: {
-    fontSize: 11,
-  },
-  trustRow: {
+  completedPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: OnboardingSpacing.md,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    alignSelf: 'flex-start',
   },
-  trustText: {
-    fontSize: 11,
+  completedText: {
+    fontSize: 12,
+    lineHeight: 15,
   },
 });

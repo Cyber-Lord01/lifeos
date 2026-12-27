@@ -44,6 +44,9 @@ DEFAULT_DEV_CORS_ORIGIN_REGEX = (
     r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}|"
     r"172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|"
     r"192\.168\.\d{1,3}\.\d{1,3})(:\d+)?$"
+    r"|^https://([A-Za-z0-9-]+\.)+(trycloudflare\.com|ngrok-free\.app|ngrok\.io|"
+    r"googleusercontent\.com|cloudworkstations\.dev|antigravity\.google|"
+    r"web\.app|firebaseapp\.com)(:\d+)?$"
 )
 _HOST_PATTERN = re.compile(r"^(\*\.)?[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)*$")
 

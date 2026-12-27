@@ -1,24 +1,45 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
+  ActivityIndicator,
+  Platform,
   Pressable,
-  Modal,
   StyleSheet,
+  Text,
+  View,
+  ViewStyle,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Wallet, Zap, Check } from 'lucide-react-native';
-import { GlassCard } from '../common/GlassCard';
-import { ProgressBar } from '../common/ProgressBar';
-import { Colors, Fonts, Spacing, BorderRadius } from '../../constants/theme';
+import { Check } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
 import { useLifeOS } from '../../context/LifeOSContext';
 import { formatCurrency } from '../../utils/financeUtils';
+import { AnimatedDisclosure } from '../ui/MotionPrimitives';
 
-export const FinancialOverviewCard: React.FC = () => {
+export interface FinancialOverviewCardProps {
+  /** Renders without outer card chrome when embedded inside Home's Up next / Spending switcher card. */
+  embedded?: boolean;
+  onNotify?: (message: string) => void;
+}
+
+export const FinancialOverviewCard: React.FC<FinancialOverviewCardProps> = ({
+  embedded = false,
+  onNotify,
+}) => {
   const router = useRouter();
   const { currentSpending, budgetLimit, bills, payBill } = useLifeOS();
+  const { colors, fonts, radii, shadows, typography } = useTheme();
 
-  const [showPayConfirmModal, setShowPayConfirmModal] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [isPaying, setIsPaying] = useState(false);
+  const payTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (payTimerRef.current) {
+        clearTimeout(payTimerRef.current);
+      }
+    };
+  }, []);
 
   const remainingBudget = Number((budgetLimit - currentSpending).toFixed(2));
   const isOverBudget = remainingBudget < 0 || (budgetLimit === 0 && currentSpending > 0);
@@ -26,228 +47,298 @@ export const FinancialOverviewCard: React.FC = () => {
     budgetLimit > 0
       ? Math.round((currentSpending / budgetLimit) * 100)
       : currentSpending > 0
-      ? 100
-      : 0;
-  const progressBarPercent = Math.min(100, Math.max(0, budgetPercentage));
+        ? 100
+        : 0;
+  const barPercent = Math.min(100, Math.max(0, budgetPercentage));
 
-  // Dynamically select the next upcoming bill:
-  // 1. Unpaid bill due tomorrow
-  // 2. Any unpaid bill
-  // 3. Fallback to first bill (shows paid state if all are paid)
   const unpaidBills = bills.filter((b) => !b.isPaid);
   const primaryBill =
-    unpaidBills.find((b) => b.isDueTomorrow) ||
-    unpaidBills[0] ||
-    bills[0];
+    unpaidBills.find((b) => b.isDueTomorrow) || unpaidBills[0] || bills[0];
 
   const handleConfirmPayment = () => {
-    if (primaryBill) {
+    if (!primaryBill || isPaying) return;
+    setConfirmOpen(false);
+    setIsPaying(true);
+
+    // Smooth Pay -> Paying -> Paid morph matching best_ui.mp4 00:07-00:08
+    payTimerRef.current = setTimeout(() => {
       payBill(primaryBill.id);
-    }
-    setShowPayConfirmModal(false);
+      setIsPaying(false);
+      onNotify?.(`${primaryBill.merchant} marked as paid`);
+    }, 450);
   };
 
-  return (
-    <>
-      <GlassCard style={styles.card}>
-        {/* Header Row */}
-        <View style={styles.headerRow}>
-          <View style={styles.titleRow}>
-            <Wallet size={19} color={Colors.primary} strokeWidth={2.2} />
-            <Text style={styles.cardTitle}>October Spending</Text>
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
+
+  const content = (
+    <View testID="dashboard-financial-overview-card" style={styles.innerStack}>
+      {/* Two-Tone Oversized Spending Readout */}
+      <View>
+        <View style={styles.amountRow}>
+          <View style={styles.amountLeft}>
+            <Text
+              style={[
+                styles.spentAmount,
+                typography.tabular,
+                { fontFamily: fonts.bold, color: colors.textPrimary },
+              ]}
+            >
+              {formatCurrency(currentSpending)}
+            </Text>
+            <Text
+              style={[
+                styles.limitText,
+                typography.tabular,
+                { fontFamily: fonts.medium, color: colors.textMuted },
+              ]}
+            >
+              of{' '}
+              {formatCurrency(budgetLimit, {
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 0,
+              })}
+            </Text>
           </View>
 
+          <Text
+            style={[
+              styles.pctText,
+              typography.tabular,
+              {
+                fontFamily: fonts.semiBold,
+                color: isOverBudget ? colors.danger : colors.textSecondary,
+              },
+            ]}
+          >
+            {budgetPercentage}% used
+          </Text>
+        </View>
+
+        {/* Clean Royal Blue / Red Matte Progress Bar */}
+        <View
+          testID="financial-spending-progress"
+          style={[styles.barTrack, { backgroundColor: colors.surfaceSecondary }]}
+        >
+          <View
+            style={[
+              styles.barFill,
+              {
+                width: `${barPercent}%`,
+                backgroundColor: isOverBudget ? colors.danger : colors.accentBlue,
+              },
+            ]}
+          />
+        </View>
+
+        <View style={styles.remainingRow}>
+          <Text
+            style={[
+              styles.remainingText,
+              typography.tabular,
+              {
+                fontFamily: fonts.medium,
+                color: isOverBudget ? colors.danger : colors.textMuted,
+              },
+            ]}
+          >
+            {remainingBudget >= 0
+              ? `${formatCurrency(remainingBudget)} remaining`
+              : `${formatCurrency(Math.abs(remainingBudget))} over budget`}
+          </Text>
           <Pressable
             onPress={() => router.push('/(tabs)/finance' as any)}
             hitSlop={8}
+            style={webPointer}
             accessibilityRole="link"
             accessibilityLabel="View Financial Analytics"
           >
-            <Text style={styles.analyticsLink}>View Analytics</Text>
+            <Text style={[styles.analyticsLink, { fontFamily: fonts.semiBold, color: colors.textSecondary }]}>
+              Analytics →
+            </Text>
           </Pressable>
         </View>
+      </View>
 
-        {/* Spending Progress Bar Block */}
-        <View style={styles.spendingBlock}>
-          <View style={styles.amountRow}>
-            <View style={styles.amountLeft}>
-              <Text style={styles.spentAmount}>
-                {formatCurrency(currentSpending)}
+      {/* Upcoming Bill Inset Tile + Inline Confirmation Drawer */}
+      {primaryBill ? (
+        <View
+          testID="financial-upcoming-bill"
+          style={[styles.billTile, { backgroundColor: colors.surfaceSecondary }]}
+        >
+          <View style={styles.billTopRow}>
+            <View style={styles.billTextCol}>
+              <Text
+                numberOfLines={1}
+                style={[styles.billMerchant, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}
+              >
+                {primaryBill.merchant}
               </Text>
-              <Text style={styles.limitText}>
-                of {formatCurrency(budgetLimit, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} limit
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.billStatus,
+                  typography.tabular,
+                  {
+                    fontFamily: fonts.medium,
+                    color: primaryBill.isPaid ? colors.success : colors.danger,
+                  },
+                ]}
+              >
+                ${primaryBill.amount.toFixed(2)} ·{' '}
+                {primaryBill.isPaid ? 'Paid today' : primaryBill.dueDate}
               </Text>
-            </View>
-            <Text style={[styles.percentUsedText, isOverBudget && styles.percentUsedTextOver]}>
-              {budgetPercentage}% used
-            </Text>
-          </View>
-
-          <ProgressBar
-            progress={progressBarPercent}
-            height={10}
-            color={isOverBudget ? Colors.error : Colors.primary}
-            trackColor={Colors.surfaceContainerHigh}
-          />
-
-          <View style={styles.remainingRow}>
-            <Text style={[styles.remainingText, isOverBudget && styles.remainingTextOver]}>
-              {remainingBudget >= 0
-                ? `${formatCurrency(remainingBudget)} remaining`
-                : `${formatCurrency(Math.abs(remainingBudget))} over budget`}
-            </Text>
-            <Text style={styles.daysLeftText}>7 days left in cycle</Text>
-          </View>
-        </View>
-
-        {/* Upcoming Bill Item Sub-Card */}
-        {primaryBill && (
-          <View style={styles.billSubCard}>
-            <View style={styles.billLeftRow}>
-              <View style={styles.billIconBox}>
-                <Zap size={17} color={Colors.primary} strokeWidth={2.2} />
-              </View>
-
-              <View style={styles.billTextCol}>
-                <Text style={styles.billMerchant} numberOfLines={1}>
-                  {primaryBill.merchant}
-                </Text>
-                <Text
-                  style={[
-                    styles.billStatusText,
-                    primaryBill.isPaid
-                      ? styles.billPaidText
-                      : styles.billDueText,
-                  ]}
-                  numberOfLines={1}
-                >
-                  ${primaryBill.amount.toFixed(2)} •{' '}
-                  {primaryBill.isPaid ? 'Paid Today' : primaryBill.dueDate}
-                </Text>
-              </View>
             </View>
 
             {primaryBill.isPaid ? (
-              <View style={styles.paidBadge}>
-                <Check
-                  size={12}
-                  color={Colors.onSecondaryContainer}
-                  strokeWidth={2.5}
-                />
-                <Text style={styles.paidBadgeText}>Paid</Text>
+              <View
+                style={[
+                  styles.paidPill,
+                  { backgroundColor: colors.successTint, borderRadius: radii.pill },
+                ]}
+              >
+                <Check size={12} color={colors.success} strokeWidth={2.8} />
+                <Text style={[styles.paidText, { fontFamily: fonts.semiBold, color: colors.success }]}>
+                  Paid
+                </Text>
               </View>
             ) : (
               <Pressable
-                onPress={() => setShowPayConfirmModal(true)}
+                testID="financial-pay-bill-btn"
+                disabled={isPaying}
+                onPress={() => setConfirmOpen((prev) => !prev)}
                 style={({ pressed }) => [
-                  styles.payButton,
+                  styles.payPill,
+                  { backgroundColor: colors.accentCyan, borderRadius: radii.pill },
+                  webPointer,
                   pressed && styles.pressed,
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel={`Pay ${primaryBill.merchant} bill of $${primaryBill.amount.toFixed(2)}`}
               >
-                <Text style={styles.payButtonText}>Pay</Text>
+                {isPaying ? (
+                  <View style={styles.payingRow}>
+                    <ActivityIndicator size="small" color={colors.onAccentCyan} />
+                    <Text
+                      style={[
+                        styles.payText,
+                        { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+                      ]}
+                    >
+                      Paying
+                    </Text>
+                  </View>
+                ) : (
+                  <Text
+                    style={[styles.payText, { fontFamily: fonts.semiBold, color: colors.onAccentCyan }]}
+                  >
+                    Pay
+                  </Text>
+                )}
               </Pressable>
             )}
           </View>
-        )}
-      </GlassCard>
 
-      {/* Explicit Confirmation Modal for Bill Payment */}
-      {primaryBill && (
-        <Modal
-          visible={showPayConfirmModal}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setShowPayConfirmModal(false)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View style={styles.modalCard}>
-              <View style={styles.modalHeader}>
-                <View style={styles.billIconBox}>
-                  <Zap size={17} color={Colors.primary} strokeWidth={2.2} />
-                </View>
-                <Text style={styles.modalTitle}>Confirm Bill Tracking</Text>
-              </View>
-
-              <Text style={styles.modalDescription}>
-                Mark <Text style={styles.boldText}>{primaryBill.merchant}</Text>{' '}
-                (<Text style={styles.boldText}>${primaryBill.amount.toFixed(2)}</Text>) as paid and add it to your October spending ledger?
+          {/* Inline Explicit Confirmation Drawer */}
+          <AnimatedDisclosure open={confirmOpen && !primaryBill.isPaid} testID="financial-pay-confirm-drawer">
+            <View style={[styles.confirmRow, { borderTopColor: colors.borderSubtle }]}>
+              <Text
+                style={[styles.confirmPrompt, { fontFamily: fonts.regular, color: colors.textSecondary }]}
+              >
+                Record{' '}
+                <Text style={[typography.tabular, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
+                  ${primaryBill.amount.toFixed(2)}
+                </Text>{' '}
+                as paid?
               </Text>
-
-              <View style={styles.modalActions}>
+              <View style={styles.confirmBtns}>
                 <Pressable
-                  onPress={() => setShowPayConfirmModal(false)}
+                  onPress={() => setConfirmOpen(false)}
                   style={({ pressed }) => [
-                    styles.modalCancelBtn,
+                    styles.cancelPill,
+                    { backgroundColor: colors.surfacePrimary, borderRadius: radii.pill },
+                    webPointer,
                     pressed && styles.pressed,
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel="Cancel payment confirmation"
-                  hitSlop={8}
                 >
-                  <Text style={styles.modalCancelText}>Cancel</Text>
+                  <Text style={[styles.confirmBtnLabel, { fontFamily: fonts.medium, color: colors.textSecondary }]}>
+                    Cancel
+                  </Text>
                 </Pressable>
-
                 <Pressable
+                  testID="financial-pay-confirm-btn"
                   onPress={handleConfirmPayment}
                   style={({ pressed }) => [
-                    styles.modalConfirmBtn,
+                    styles.confirmPill,
+                    { backgroundColor: colors.accentCyan, borderRadius: radii.pill },
+                    webPointer,
                     pressed && styles.pressed,
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel={`Confirm payment of $${primaryBill.amount.toFixed(2)} for ${primaryBill.merchant}`}
-                  hitSlop={8}
                 >
-                  <Text style={styles.modalConfirmText}>
-                    Confirm (${primaryBill.amount.toFixed(2)})
+                  <Text style={[styles.confirmBtnLabel, { fontFamily: fonts.semiBold, color: colors.onAccentCyan }]}>
+                    Confirm
                   </Text>
                 </Pressable>
               </View>
             </View>
-          </View>
-        </Modal>
-      )}
-    </>
+          </AnimatedDisclosure>
+        </View>
+      ) : null}
+    </View>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <View
+      style={[
+        styles.standaloneCard,
+        shadows.floating,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+        },
+      ]}
+    >
+      <View style={styles.standaloneHeader}>
+        <Text style={[styles.standaloneTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
+          October Spending
+        </Text>
+      </View>
+      {content}
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  card: {
+  standaloneCard: {
+    borderRadius: 26,
+    borderWidth: 1,
     padding: 20,
-    marginBottom: 20,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     marginBottom: 16,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  standaloneHeader: {
+    marginBottom: 12,
   },
-  cardTitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 16,
-    lineHeight: 22,
-    color: Colors.onSurface,
+  standaloneTitle: {
+    fontSize: 15,
+    lineHeight: 20,
   },
-  analyticsLink: {
-    fontFamily: Fonts.medium,
-    fontSize: 12,
-    lineHeight: 16,
-    color: Colors.primary,
-  },
-  spendingBlock: {
-    gap: 8,
-    marginBottom: 16,
+  innerStack: {
+    gap: 16,
+    paddingTop: 4,
   },
   amountRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
+    gap: 8,
   },
   amountLeft: {
     flexDirection: 'row',
@@ -255,195 +346,123 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   spentAmount: {
-    fontFamily: Fonts.semiBold,
     fontSize: 28,
-    lineHeight: 32,
-    letterSpacing: -0.5,
-    color: Colors.onSurface,
+    lineHeight: 33,
+    letterSpacing: -0.6,
   },
   limitText: {
-    fontFamily: Fonts.regular,
+    fontSize: 13,
+    lineHeight: 17,
+  },
+  pctText: {
     fontSize: 12,
     lineHeight: 16,
-    color: Colors.secondary,
   },
-  percentUsedText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 10,
-    lineHeight: 14,
-    color: Colors.secondary,
-    letterSpacing: 0.3,
+  barTrack: {
+    width: '100%',
+    height: 7,
+    borderRadius: 9999,
+    overflow: 'hidden',
+    marginTop: 12,
   },
-  percentUsedTextOver: {
-    color: Colors.error,
+  barFill: {
+    height: '100%',
+    borderRadius: 9999,
   },
   remainingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 2,
+    marginTop: 8,
   },
   remainingText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 10,
-    lineHeight: 14,
-    color: Colors.onSurfaceVariant,
+    fontSize: 12,
+    lineHeight: 16,
   },
-  remainingTextOver: {
-    color: Colors.error,
+  analyticsLink: {
+    fontSize: 12,
+    lineHeight: 16,
   },
-  daysLeftText: {
-    fontFamily: Fonts.medium,
-    fontSize: 10,
-    lineHeight: 14,
-    color: Colors.secondary,
+  billTile: {
+    borderRadius: 16,
+    padding: 14,
   },
-  billSubCard: {
+  billTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    backgroundColor: Colors.surfaceContainerLow,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 21,
-  },
-  billLeftRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    flex: 1,
-  },
-  billIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 8,
-    backgroundColor: Colors.surfaceContainer,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   billTextCol: {
     flex: 1,
+    minWidth: 0,
   },
   billMerchant: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 13,
+    fontSize: 13.5,
     lineHeight: 18,
-    color: Colors.onSurface,
   },
-  billStatusText: {
-    fontFamily: Fonts.medium,
+  billStatus: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    marginTop: 2,
+  },
+  payPill: {
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+  },
+  payingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  payText: {
     fontSize: 12,
     lineHeight: 16,
   },
-  billDueText: {
-    color: Colors.error,
-  },
-  billPaidText: {
-    color: Colors.success,
-  },
-  payButton: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.primary,
-  },
-  payButtonText: {
-    fontFamily: Fonts.medium,
-    fontSize: 12,
-    lineHeight: 16,
-    color: Colors.onPrimary,
-  },
-  paidBadge: {
+  paidPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.secondaryContainer,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
   },
-  paidBadgeText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 11,
-    lineHeight: 14,
-    color: Colors.onSecondaryContainer,
+  paidText: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
+  confirmRow: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  confirmPrompt: {
+    fontSize: 12,
+    lineHeight: 16,
+    flex: 1,
+  },
+  confirmBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  cancelPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  confirmPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  confirmBtnLabel: {
+    fontSize: 12,
+    lineHeight: 16,
   },
   pressed: {
     opacity: 0.85,
     transform: [{ scale: 0.96 }],
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(24, 28, 35, 0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 360,
-    minHeight: 280,
-    justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    shadowColor: '#20242C',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.12,
-    shadowRadius: 24,
-    elevation: 10,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 18,
-  },
-  modalTitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 16,
-    lineHeight: 22,
-    color: Colors.onSurface,
-  },
-  modalDescription: {
-    fontFamily: Fonts.regular,
-    fontSize: 14,
-    lineHeight: 22,
-    color: Colors.onSurfaceVariant,
-    marginBottom: 28,
-  },
-  boldText: {
-    fontFamily: Fonts.bold,
-    color: Colors.onSurface,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 10,
-  },
-  modalCancelBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.surfaceContainerLow,
-  },
-  modalCancelText: {
-    fontFamily: Fonts.medium,
-    fontSize: 13,
-    color: Colors.secondary,
-  },
-  modalConfirmBtn: {
-    paddingHorizontal: 18,
-    paddingVertical: 9,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.primary,
-  },
-  modalConfirmText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 13,
-    color: Colors.onPrimary,
   },
 });

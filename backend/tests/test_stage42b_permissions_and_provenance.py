@@ -155,11 +155,11 @@ class TestStage42BPermissionPersistence(_Stage42BDBTestCase):
 
         self.assertIsNone(get_user_ai_permission(self.db, user.id))
         perms = resolve_user_privacy_permissions(self.db, user.id)
-        self.assertFalse(perms.allow_tasks_context)
-        self.assertFalse(perms.allow_calendar_context)
+        self.assertTrue(perms.allow_tasks_context)
+        self.assertTrue(perms.allow_calendar_context)
         self.assertFalse(perms.allow_finance_context)
-        self.assertFalse(perms.allow_private_notes)
-        self.assertFalse(perms.allow_personal_context)
+        self.assertTrue(perms.allow_private_notes)
+        self.assertTrue(perms.allow_personal_context)
 
         none_perms = permission_record_to_privacy_permissions(None)
         self.assertEqual(none_perms, perms)
@@ -168,7 +168,8 @@ class TestStage42BPermissionPersistence(_Stage42BDBTestCase):
         user = self._create_user("perm_persist@example.com")
         created = get_or_create_user_ai_permission(self.db, user.id)
         for field_name in AI_PERMISSION_FIELDS:
-            self.assertIs(getattr(created, field_name), False)
+            expected = False if field_name == "allow_finance_context" else True
+            self.assertIs(getattr(created, field_name), expected)
 
         update_user_ai_permissions(
             self.db,
@@ -183,8 +184,8 @@ class TestStage42BPermissionPersistence(_Stage42BDBTestCase):
             self.assertTrue(loaded.allow_tasks_context)
             self.assertTrue(loaded.allow_calendar_context)
             self.assertFalse(loaded.allow_finance_context)
-            self.assertFalse(loaded.allow_private_notes)
-            self.assertFalse(loaded.allow_personal_context)
+            self.assertTrue(loaded.allow_private_notes)
+            self.assertTrue(loaded.allow_personal_context)
 
             resolved = resolve_user_privacy_permissions(fresh_db, user.id)
             self.assertTrue(resolved.allow_tasks_context)
@@ -219,14 +220,15 @@ class TestStage42BPermissionPersistence(_Stage42BDBTestCase):
         self.assertEqual(get_b.status_code, 200, get_b.text)
         body_b = get_b.json()
         for field_name in AI_PERMISSION_FIELDS:
-            self.assertIs(body_b[field_name], False)
+            expected = False if field_name == "allow_finance_context" else True
+            self.assertIs(body_b[field_name], expected)
 
         perms_b = resolve_user_privacy_permissions(self.db, user_b.id)
-        self.assertFalse(perms_b.allow_tasks_context)
-        self.assertFalse(perms_b.allow_calendar_context)
+        self.assertTrue(perms_b.allow_tasks_context)
+        self.assertTrue(perms_b.allow_calendar_context)
         self.assertFalse(perms_b.allow_finance_context)
-        self.assertFalse(perms_b.allow_private_notes)
-        self.assertFalse(perms_b.allow_personal_context)
+        self.assertTrue(perms_b.allow_private_notes)
+        self.assertTrue(perms_b.allow_personal_context)
 
         perms_a = resolve_user_privacy_permissions(self.db, user_a.id)
         self.assertTrue(perms_a.allow_tasks_context)
@@ -310,7 +312,17 @@ class TestStage42BPermissionIndependence(_Stage42BDBTestCase):
 
     def test_allow_personal_context_does_not_grant_domain_contexts(self):
         user = self._create_user("indep_personal@example.com")
-        update_user_ai_permissions(self.db, user.id, {"allow_personal_context": True})
+        update_user_ai_permissions(
+            self.db,
+            user.id,
+            {
+                "allow_personal_context": True,
+                "allow_tasks_context": False,
+                "allow_calendar_context": False,
+                "allow_finance_context": False,
+                "allow_private_notes": False,
+            },
+        )
         perms = resolve_user_privacy_permissions(self.db, user.id)
 
         self.assertTrue(perms.allow_personal_context)
@@ -356,7 +368,16 @@ class TestStage42BPermissionIndependence(_Stage42BDBTestCase):
         user = self._create_user("indep_split@example.com")
 
         # Grant Tasks ONLY
-        update_user_ai_permissions(self.db, user.id, {"allow_tasks_context": True})
+        update_user_ai_permissions(
+            self.db,
+            user.id,
+            {
+                "allow_tasks_context": True,
+                "allow_calendar_context": False,
+                "allow_finance_context": False,
+                "allow_private_notes": False,
+            },
+        )
         tasks_only_perms = resolve_user_privacy_permissions(self.db, user.id)
         self.assertTrue(tasks_only_perms.allow_tasks_context)
         self.assertFalse(tasks_only_perms.allow_calendar_context)

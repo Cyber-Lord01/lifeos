@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -27,14 +28,26 @@ import {
 } from 'lucide-react-native';
 import { useLifeOS } from '../../context/LifeOSContext';
 import { useTheme } from '../../context/ThemeContext';
+import { AuthLivingEmblem } from '../../components/common/AuthLivingEmblem';
 import { ApiError } from '../../services/apiClient';
 import { applyWebThemeAttribute } from '../../utils/webInputStyles';
+
+const HAS_ANIMATED = Boolean(
+  Animated &&
+    typeof Animated.Value === 'function' &&
+    typeof Animated.sequence === 'function' &&
+    typeof Animated.timing === 'function' &&
+    typeof Animated.spring === 'function' &&
+    Animated.View
+);
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 export default function RegisterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { register, isLoading: isGlobalLoading } = useLifeOS();
-  const { mode, colors, fonts, radii, space, layout, shadows, isDesktop } = useTheme();
+  const { mode, colors, fonts, radii, space, layout, shadows, isDesktop, prefersReducedMotion } =
+    useTheme();
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -54,6 +67,35 @@ export default function RegisterScreen() {
   const [focusedInput, setFocusedInput] = useState<
     'fullName' | 'email' | 'password' | 'confirmPassword' | null
   >(null);
+
+  const shakeX = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
+  const errorBannerAnim = useRef(HAS_ANIMATED ? new Animated.Value(1) : null);
+
+  const triggerErrorShake = useCallback(() => {
+    if (!HAS_ANIMATED || prefersReducedMotion || !shakeX.current) return;
+    shakeX.current.setValue(0);
+    Animated.sequence([
+      Animated.timing(shakeX.current, { toValue: 11, duration: 52, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(shakeX.current, { toValue: -10, duration: 54, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(shakeX.current, { toValue: 8, duration: 54, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(shakeX.current, { toValue: -6, duration: 52, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(shakeX.current, { toValue: 3, duration: 48, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(shakeX.current, { toValue: 0, duration: 46, useNativeDriver: USE_NATIVE_DRIVER }),
+    ]).start();
+  }, [prefersReducedMotion]);
+
+  useEffect(() => {
+    if (!errorMessage || !HAS_ANIMATED || prefersReducedMotion || !errorBannerAnim.current) {
+      return;
+    }
+    errorBannerAnim.current.setValue(0);
+    Animated.spring(errorBannerAnim.current, {
+      toValue: 1,
+      stiffness: 280,
+      damping: 20,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  }, [errorMessage, prefersReducedMotion]);
 
   useEffect(() => {
     if (Platform.OS === 'web') {
@@ -121,6 +163,7 @@ export default function RegisterScreen() {
     if (isSubmitting || isGlobalLoading) return;
 
     if (!validate()) {
+      triggerErrorShake();
       return;
     }
 
@@ -152,6 +195,7 @@ export default function RegisterScreen() {
       } else {
         setErrorMessage('An unexpected error occurred. Please try again.');
       }
+      triggerErrorShake();
     } finally {
       setIsSubmitting(false);
     }
@@ -179,16 +223,6 @@ export default function RegisterScreen() {
         },
       ]}
     >
-      {/* Background Ambient Radial Glow Accents */}
-      <View
-        style={[styles.ambientGlowTop, { backgroundColor: colors.cyanTint }]}
-        pointerEvents="none"
-      />
-      <View
-        style={[styles.ambientGlowBottom, { backgroundColor: colors.violetTint }]}
-        pointerEvents="none"
-      />
-
       {/* Top Header Bar */}
       <View
         style={[
@@ -238,63 +272,33 @@ export default function RegisterScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Brand Symbol & Aura Header */}
+          {/* Living Brand Header */}
           <View style={styles.brandContainer}>
-            <View style={styles.diamondNodeWrapper}>
-              <View style={[styles.diamondGlow, { backgroundColor: colors.cyanTint }]} />
-              <View
-                style={[
-                  shadows.intelligenceGlow,
-                  styles.diamondNodeBox,
-                  {
-                    borderRadius: radii.card,
-                    backgroundColor: colors.surfaceSecondary,
-                    borderColor: colors.borderActive,
-                  },
-                ]}
-              >
-                <Svg width={32} height={32} viewBox="0 0 32 32" fill="none">
-                  <Circle
-                    cx={16}
-                    cy={16}
-                    r={13}
-                    stroke={colors.accentCyan}
-                    strokeWidth={1.8}
-                    strokeDasharray="4 2"
-                    opacity={0.5}
-                  />
-                  <Path
-                    d="M16 6L24 16L16 26L8 16L16 6Z"
-                    fill={colors.cyanTint}
-                    stroke={colors.accentCyan}
-                    strokeWidth={1.8}
-                    strokeLinejoin="round"
-                  />
-                  <Circle cx={16} cy={16} r={3} fill={colors.accentCyan} />
-                </Svg>
-              </View>
-            </View>
+            <AuthLivingEmblem />
 
             <Text style={[styles.headline, { fontFamily: fonts.bold, color: colors.textPrimary }]}>
               Create Your Account.
             </Text>
             <Text style={[styles.subhead, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
-              Start building a more organised, productive, and intentional life.
+              Start building a calm, intentional LifeOS workspace.
             </Text>
           </View>
 
           {/* Registration Module Card */}
-          <View
+          <Animated.View
             testID="register-form-card"
             style={[
-              shadows.elevated,
+              shadows.floating,
               styles.registerCard,
               {
                 backgroundColor: colors.surfacePrimary,
-                borderRadius: radii.dialog,
-                borderColor: colors.borderSubtle,
-                padding: isDesktop ? space.space6 + 4 : space.space5,
+                borderRadius: 26,
+                borderColor: errorMessage ? colors.danger : colors.borderSubtle,
+                padding: isDesktop ? space.space6 + 4 : space.space6,
               },
+              HAS_ANIMATED && shakeX.current && !prefersReducedMotion
+                ? { transform: [{ translateX: shakeX.current }] }
+                : undefined,
             ]}
           >
             <View style={styles.formGroup}>
@@ -663,7 +667,7 @@ export default function RegisterScreen() {
 
               {/* Error Notice Banner */}
               {errorMessage && (
-                <View
+                <Animated.View
                   style={[
                     styles.errorNoticeBanner,
                     {
@@ -671,6 +675,19 @@ export default function RegisterScreen() {
                       backgroundColor: colors.dangerTint,
                       borderColor: colors.danger,
                     },
+                    HAS_ANIMATED && errorBannerAnim.current && !prefersReducedMotion
+                      ? {
+                          opacity: errorBannerAnim.current,
+                          transform: [
+                            {
+                              scale: errorBannerAnim.current.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [0.95, 1],
+                              }),
+                            },
+                          ],
+                        }
+                      : undefined,
                   ]}
                 >
                   <AlertCircle size={16} color={colors.danger} />
@@ -682,7 +699,7 @@ export default function RegisterScreen() {
                   >
                     {errorMessage}
                   </Text>
-                </View>
+                </Animated.View>
               )}
 
               {/* Primary Action Button */}
@@ -693,7 +710,7 @@ export default function RegisterScreen() {
                   shadows.intelligenceGlow,
                   styles.submitButton,
                   {
-                    borderRadius: radii.lg,
+                    borderRadius: radii.pill,
                     backgroundColor: colors.accentCyan,
                   },
                   isBusy && styles.submitButtonDisabled,
@@ -729,7 +746,7 @@ export default function RegisterScreen() {
                 )}
               </Pressable>
             </View>
-          </View>
+          </Animated.View>
 
           {/* Bottom Navigation / Sign In Link */}
           <View style={styles.bottomRoutingContainer}>

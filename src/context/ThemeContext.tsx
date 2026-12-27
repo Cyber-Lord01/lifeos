@@ -240,7 +240,7 @@ export interface ThemeProviderProps {
  */
 export function ThemeProvider({
   children,
-  initialPreference = 'dark',
+  initialPreference = 'light',
   preference: controlledPreference,
   onPreferenceChange,
   initialSidebarCollapsed = false,

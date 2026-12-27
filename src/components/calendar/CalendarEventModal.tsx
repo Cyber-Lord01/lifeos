@@ -1,29 +1,35 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  Modal,
-  Pressable,
-  TextInput,
-  ScrollView,
+  Animated,
   KeyboardAvoidingView,
+  Modal,
   Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  ViewStyle,
 } from 'react-native';
 import {
-  X,
-  Trash2,
   AlertTriangle,
-  Check,
   Clock,
   MapPin,
-  Video,
+  Plus,
   Sparkles,
+  Trash2,
+  Video,
+  X,
 } from 'lucide-react-native';
-import { Colors, Fonts as FontFamily, BorderRadius } from '../../constants/theme';
-import { CalendarEvent, CalendarEventCategory } from '../../types';
+import { useTheme } from '../../context/ThemeContext';
 import { NewCalendarEventInput } from '../../context/LifeOSContext';
+import { CalendarEvent, CalendarEventCategory } from '../../types';
 import { parseTimeToMinutes } from '../../utils/dateUtils';
+import { SlidingSegmentedControl } from '../ui/MotionPrimitives';
+
+const HAS_ANIMATED = Boolean(Animated && typeof Animated.Value === 'function' && Animated.View);
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 interface CalendarEventModalProps {
   visible: boolean;
@@ -36,27 +42,29 @@ interface CalendarEventModalProps {
   onDelete: (id: string) => void;
 }
 
-const CATEGORIES: Array<{
+const CATEGORIES: readonly {
   key: CalendarEventCategory;
   label: string;
   tagLabel: string;
-  dotColor: string;
-}> = [
-  { key: 'work', label: 'Work', tagLabel: 'Work', dotColor: Colors.primary },
-  { key: 'product', label: 'Product', tagLabel: 'Product', dotColor: Colors.secondary },
-  { key: 'finance', label: 'Finance', tagLabel: 'Finance', dotColor: Colors.domainFinance },
-  { key: 'health', label: 'Health & Motion', tagLabel: 'Health & Motion', dotColor: Colors.domainHealth },
+}[] = [
+  { key: 'work', label: 'Work', tagLabel: 'Work' },
+  { key: 'product', label: 'Product', tagLabel: 'Product' },
+  { key: 'finance', label: 'Finance', tagLabel: 'Finance' },
+  { key: 'health', label: 'Health', tagLabel: 'Health & Motion' },
 ];
 
 const TIME_PRESETS = [
-  { start: '09:00 AM', end: '10:00 AM', displayStart: '09:00', displayEnd: '10:00 AM', mins: 60 },
-  { start: '11:30 AM', end: '12:30 PM', displayStart: '11:30', displayEnd: '12:30 PM', mins: 60 },
-  { start: '01:30 PM', end: '02:30 PM', displayStart: '01:30', displayEnd: '02:30 PM', mins: 60 },
-  { start: '03:00 PM', end: '04:30 PM', displayStart: '03:00', displayEnd: '04:30 PM', mins: 90 },
-  { start: '05:00 PM', end: '06:00 PM', displayStart: '05:00', displayEnd: '06:00 PM', mins: 60 },
-  { start: '06:30 PM', end: '07:30 PM', displayStart: '06:30', displayEnd: '07:30 PM', mins: 60 },
+  { start: '09:00 AM', end: '10:00 AM', displayStart: '09:00', displayEnd: '10:00 AM' },
+  { start: '11:30 AM', end: '12:30 PM', displayStart: '11:30', displayEnd: '12:30 PM' },
+  { start: '01:30 PM', end: '02:30 PM', displayStart: '01:30', displayEnd: '02:30 PM' },
+  { start: '03:00 PM', end: '04:30 PM', displayStart: '03:00', displayEnd: '04:30 PM' },
+  { start: '05:00 PM', end: '06:00 PM', displayStart: '05:00', displayEnd: '06:00 PM' },
+  { start: '06:30 PM', end: '07:30 PM', displayStart: '06:30', displayEnd: '07:30 PM' },
 ];
 
+/**
+ * Sculpted 26px Apple Studio modal sheet for creating and editing calendar events.
+ */
 export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
   visible,
   editingEvent,
@@ -67,6 +75,8 @@ export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
   onSaveEdit,
   onDelete,
 }) => {
+  const { colors, fonts, radii, shadows, typography, isDark, prefersReducedMotion } = useTheme();
+
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<CalendarEventCategory>('work');
   const [startTime, setStartTime] = useState('01:30 PM');
@@ -78,10 +88,16 @@ export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
   const [conflictConfirmed, setConflictConfirmed] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
+  const sheetAnim = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
+
   useEffect(() => {
     if (editingEvent) {
       setTitle(editingEvent.calendarTitle || editingEvent.title);
-      setCategory(editingEvent.category);
+      setCategory(
+        CATEGORIES.some((c) => c.key === editingEvent.category)
+          ? editingEvent.category
+          : 'work'
+      );
       setStartTime(editingEvent.startTime);
       setEndTime(editingEvent.endTime);
       setLocation(
@@ -106,6 +122,22 @@ export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
     setConfirmingDelete(false);
   }, [editingEvent, visible]);
 
+  useEffect(() => {
+    if (!visible || !HAS_ANIMATED || !sheetAnim.current) return;
+    if (prefersReducedMotion) {
+      sheetAnim.current.setValue(1);
+      return;
+    }
+    sheetAnim.current.setValue(0);
+    Animated.spring(sheetAnim.current, {
+      toValue: 1,
+      stiffness: 260,
+      damping: 24,
+      mass: 0.85,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  }, [visible, prefersReducedMotion]);
+
   // Detect scheduling conflicts on the selected date
   const conflictingEvent = existingEventsOnDate.find((ev) => {
     if (editingEvent && ev.id === editingEvent.id) return false;
@@ -128,7 +160,6 @@ export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
       return;
     }
 
-    // Require explicit user confirmation if there is a time overlap
     if (conflictingEvent && !conflictConfirmed) {
       setConflictConfirmed(true);
       return;
@@ -193,6 +224,388 @@ export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
     onClose();
   };
 
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
+
+  const dangerTint = isDark ? 'rgba(248, 113, 113, 0.14)' : 'rgba(220, 38, 38, 0.08)';
+
+  const sheetInner = (
+    <View
+      testID="calendar-event-modal-sheet"
+      style={[
+        styles.sheet,
+        shadows.floating,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+          borderRadius: radii.card,
+        },
+      ]}
+    >
+      {/* Header */}
+      <View style={styles.header}>
+        <View>
+          <Text
+            style={[
+              styles.headerTitle,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            {editingEvent ? 'Edit event' : 'New event'}
+          </Text>
+          <Text
+            style={[
+              styles.headerSub,
+              typography.tabular,
+              { fontFamily: fonts.regular, color: colors.textMuted },
+            ]}
+          >
+            {selectedDate}
+          </Text>
+        </View>
+        <Pressable
+          onPress={onClose}
+          style={({ pressed }) => [
+            styles.closeBtn,
+            { backgroundColor: colors.surfaceSecondary },
+            webPointer,
+            pressed && styles.pressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Close modal"
+          hitSlop={10}
+        >
+          <X size={17} color={colors.textSecondary} strokeWidth={2.2} />
+        </Pressable>
+      </View>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        style={styles.bodyScroll}
+        contentContainerStyle={styles.formContent}
+      >
+        {/* Validation Error */}
+        {errorMsg ? (
+          <View style={[styles.alertBanner, { backgroundColor: dangerTint }]}>
+            <AlertTriangle size={15} color={colors.danger} strokeWidth={2} />
+            <Text style={[styles.alertText, { fontFamily: fonts.medium, color: colors.danger }]}>
+              {errorMsg}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Scheduling Conflict Warning */}
+        {conflictingEvent ? (
+          <View style={[styles.alertBanner, { backgroundColor: dangerTint }]}>
+            <AlertTriangle size={15} color={colors.danger} strokeWidth={2} />
+            <View style={styles.conflictTextCol}>
+              <Text style={[styles.alertText, { fontFamily: fonts.semiBold, color: colors.danger }]}>
+                Time overlap with &ldquo;{conflictingEvent.calendarTitle || conflictingEvent.title}&rdquo;
+              </Text>
+              <Text style={[styles.conflictSub, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
+                {conflictingEvent.startTime} – {conflictingEvent.endTime}.{' '}
+                {conflictConfirmed
+                  ? 'Tap Confirm overlap below to save anyway.'
+                  : 'Pick another slot or confirm overlap.'}
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
+        {/* Title */}
+        <View style={styles.fieldGroup}>
+          <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+            Title
+          </Text>
+          <TextInput
+            value={title}
+            onChangeText={(val) => {
+              setTitle(val);
+              if (errorMsg) setErrorMsg('');
+            }}
+            placeholder="e.g. Product Architecture Sync"
+            placeholderTextColor={colors.textMuted}
+            style={[
+              styles.textInput,
+              {
+                backgroundColor: colors.surfaceSecondary,
+                color: colors.textPrimary,
+                fontFamily: fonts.regular,
+              },
+            ]}
+          />
+        </View>
+
+        {/* Category Sliding Segmented Control */}
+        <View style={styles.fieldGroup}>
+          <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+            Category
+          </Text>
+          <SlidingSegmentedControl
+            testID="calendar-event-category"
+            options={CATEGORIES}
+            value={category}
+            onChange={setCategory}
+            style={styles.fullWidthSeg}
+          />
+        </View>
+
+        {/* Time Slot Presets */}
+        <View style={styles.fieldGroup}>
+          <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+            Time slot
+          </Text>
+          <View style={styles.presetGrid}>
+            {TIME_PRESETS.map((preset) => {
+              const active = startTime === preset.start && endTime === preset.end;
+              return (
+                <Pressable
+                  key={`${preset.start}-${preset.end}`}
+                  onPress={() => {
+                    setStartTime(preset.start);
+                    setEndTime(preset.end);
+                    setConflictConfirmed(false);
+                    setErrorMsg('');
+                  }}
+                  style={({ pressed }) => [
+                    styles.presetPill,
+                    {
+                      borderRadius: radii.pill,
+                      backgroundColor: active ? colors.accentCyan : colors.surfaceSecondary,
+                    },
+                    webPointer,
+                    pressed && styles.pressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={`Time slot: ${preset.displayStart} to ${preset.displayEnd}`}
+                  hitSlop={4}
+                >
+                  <Clock
+                    size={12}
+                    color={active ? colors.onAccentCyan : colors.textMuted}
+                    strokeWidth={2}
+                  />
+                  <Text
+                    style={[
+                      styles.presetText,
+                      typography.tabular,
+                      {
+                        fontFamily: active ? fonts.semiBold : fonts.medium,
+                        color: active ? colors.onAccentCyan : colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    {preset.displayStart} – {preset.displayEnd}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* Location Input */}
+        <View style={styles.fieldGroup}>
+          <Text style={[styles.label, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+            Location or room
+          </Text>
+          <View
+            testID="lifeos-input-group"
+            style={[
+              styles.inputWithIcon,
+              { backgroundColor: colors.surfaceSecondary },
+            ]}
+          >
+            <MapPin size={15} color={colors.textMuted} strokeWidth={2} />
+            <TextInput
+              value={location}
+              onChangeText={setLocation}
+              placeholder="e.g. Room 402 · Hybrid Meet"
+              placeholderTextColor={colors.textMuted}
+              style={[
+                styles.iconTextInput,
+                { color: colors.textPrimary, fontFamily: fonts.regular },
+              ]}
+            />
+          </View>
+        </View>
+
+        {/* Toggles: Zoom Video + Focus Mode */}
+        <View style={styles.togglesRow}>
+          <Pressable
+            onPress={() => setHasVideoCall((prev) => !prev)}
+            style={({ pressed }) => [
+              styles.togglePill,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: hasVideoCall ? colors.accentCyan : colors.surfaceSecondary,
+              },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: hasVideoCall }}
+            accessibilityLabel="Include Zoom video meeting link"
+          >
+            <Video
+              size={13.5}
+              color={hasVideoCall ? colors.onAccentCyan : colors.textSecondary}
+              strokeWidth={2}
+            />
+            <Text
+              style={[
+                styles.toggleText,
+                {
+                  fontFamily: fonts.medium,
+                  color: hasVideoCall ? colors.onAccentCyan : colors.textSecondary,
+                },
+              ]}
+            >
+              Zoom video
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setFocusModeOn((prev) => !prev)}
+            style={({ pressed }) => [
+              styles.togglePill,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: focusModeOn ? colors.accentCyan : colors.surfaceSecondary,
+              },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: focusModeOn }}
+            accessibilityLabel="Enable Focus Mode Do Not Disturb"
+          >
+            <Sparkles
+              size={13.5}
+              color={focusModeOn ? colors.onAccentCyan : colors.textSecondary}
+              strokeWidth={2}
+            />
+            <Text
+              style={[
+                styles.toggleText,
+                {
+                  fontFamily: fonts.medium,
+                  color: focusModeOn ? colors.onAccentCyan : colors.textSecondary,
+                },
+              ]}
+            >
+              Focus DND
+            </Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+
+      {/* Footer Actions */}
+      <View style={[styles.footer, { borderTopColor: colors.borderSubtle }]}>
+        {editingEvent ? (
+          <Pressable
+            onPress={handleDeletePress}
+            style={({ pressed }) => [
+              styles.deleteBtn,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: confirmingDelete ? colors.danger : dangerTint,
+              },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={confirmingDelete ? 'Confirm delete event' : 'Delete event'}
+          >
+            <Trash2
+              size={15}
+              color={confirmingDelete ? '#FFFFFF' : colors.danger}
+              strokeWidth={2}
+            />
+            <Text
+              style={[
+                styles.deleteText,
+                {
+                  fontFamily: fonts.semiBold,
+                  color: confirmingDelete ? '#FFFFFF' : colors.danger,
+                },
+              ]}
+            >
+              {confirmingDelete ? 'Confirm' : 'Delete'}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        <Pressable
+          onPress={handleSave}
+          style={({ pressed }) => [
+            styles.saveBtn,
+            {
+              borderRadius: radii.pill,
+              backgroundColor: colors.accentCyan,
+            },
+            webPointer,
+            pressed && styles.pressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={
+            conflictConfirmed
+              ? 'Confirm overlap and save event'
+              : editingEvent
+                ? 'Save event changes'
+                : 'Schedule event'
+          }
+        >
+          {!editingEvent && !conflictConfirmed ? (
+            <Plus size={16} color={colors.onAccentCyan} strokeWidth={2.4} />
+          ) : null}
+          <Text
+            style={[
+              styles.saveText,
+              { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+            ]}
+          >
+            {conflictConfirmed
+              ? 'Confirm overlap'
+              : editingEvent
+                ? 'Save changes'
+                : 'Schedule event'}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  const animatedSheet =
+    HAS_ANIMATED && sheetAnim.current && !prefersReducedMotion ? (
+      <Animated.View
+        style={[
+          styles.sheetMotionWrap,
+          {
+            opacity: sheetAnim.current,
+            transform: [
+              {
+                translateY: sheetAnim.current.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [24, 0],
+                }),
+              },
+              {
+                scale: sheetAnim.current.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.96, 1],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        {sheetInner}
+      </Animated.View>
+    ) : (
+      <View style={styles.sheetMotionWrap}>{sheetInner}</View>
+    );
+
   return (
     <Modal
       visible={visible}
@@ -201,484 +614,135 @@ export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        style={styles.overlay}
+        style={[
+          styles.backdrop,
+          { backgroundColor: isDark ? 'rgba(0, 0, 0, 0.62)' : 'rgba(17, 18, 20, 0.36)' },
+        ]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Pressable style={styles.backdrop} onPress={onClose} />
-
-        <View style={styles.sheet}>
-          {/* Header */}
-          <View style={styles.sheetHeader}>
-            <View>
-              <Text style={styles.sheetOverline}>
-                {editingEvent ? 'EDIT SCHEDULE BLOCK' : 'NEW SCHEDULE BLOCK'}
-              </Text>
-              <Text style={styles.sheetTitle}>
-                {editingEvent ? 'Update Event' : 'Schedule Event'}
-              </Text>
-            </View>
-            <Pressable
-              onPress={onClose}
-              style={styles.closeBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Close modal"
-            >
-              <X size={18} color={Colors.onSurfaceVariant} strokeWidth={2.2} />
-            </Pressable>
-          </View>
-
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            style={styles.bodyScroll}
-            contentContainerStyle={styles.scrollContent}
-          >
-            {/* Validation Error */}
-            {errorMsg ? (
-              <View style={styles.errorBanner}>
-                <AlertTriangle size={15} color="#93000A" strokeWidth={2} />
-                <Text style={styles.errorText}>{errorMsg}</Text>
-              </View>
-            ) : null}
-
-            {/* Scheduling Conflict Warning */}
-            {conflictingEvent ? (
-              <View style={styles.conflictBanner}>
-                <AlertTriangle size={16} color="#93000A" strokeWidth={2} />
-                <View style={styles.conflictTextCol}>
-                  <Text style={styles.conflictTitle}>
-                    Time overlap with &ldquo;
-                    {conflictingEvent.calendarTitle || conflictingEvent.title}
-                    &rdquo;
-                  </Text>
-                  <Text style={styles.conflictSub}>
-                    Scheduled {conflictingEvent.startTime} –{' '}
-                    {conflictingEvent.endTime}.{' '}
-                    {conflictConfirmed
-                      ? 'Tap Confirm Overlap & Save below to proceed.'
-                      : 'Choose another slot or confirm overlap.'}
-                  </Text>
-                </View>
-              </View>
-            ) : null}
-
-            {/* Event Title */}
-            <Text style={styles.fieldLabel}>EVENT TITLE</Text>
-            <TextInput
-              value={title}
-              onChangeText={(val) => {
-                setTitle(val);
-                if (errorMsg) setErrorMsg('');
-              }}
-              placeholder="e.g. Product Architecture Sync"
-              placeholderTextColor={Colors.outline}
-              style={styles.textInput}
-            />
-
-            {/* Category Selector */}
-            <Text style={styles.fieldLabel}>CATEGORY</Text>
-            <View style={styles.categoryGrid}>
-              {CATEGORIES.map((cat) => {
-                const isSelected = category === cat.key;
-                return (
-                  <Pressable
-                    key={cat.key}
-                    onPress={() => setCategory(cat.key)}
-                    style={[
-                      styles.categoryChip,
-                      isSelected && styles.categoryChipSelected,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isSelected }}
-                    accessibilityLabel={`Category: ${cat.label}`}
-                    hitSlop={6}
-                  >
-                    <View
-                      style={[
-                        styles.categoryDot,
-                        { backgroundColor: cat.dotColor },
-                      ]}
-                    />
-                    <Text
-                      style={[
-                        styles.categoryChipText,
-                        isSelected && styles.categoryChipTextSelected,
-                      ]}
-                    >
-                      {cat.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {/* Quick Time Slot Presets */}
-            <Text style={styles.fieldLabel}>TIME SLOT PRESETS</Text>
-            <View style={styles.presetGrid}>
-              {TIME_PRESETS.map((preset) => {
-                const active =
-                  startTime === preset.start && endTime === preset.end;
-                return (
-                  <Pressable
-                    key={`${preset.start}-${preset.end}`}
-                    onPress={() => {
-                      setStartTime(preset.start);
-                      setEndTime(preset.end);
-                      setConflictConfirmed(false);
-                      setErrorMsg('');
-                    }}
-                    style={[
-                      styles.presetPill,
-                      active && styles.presetPillActive,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    accessibilityLabel={`Time slot: ${preset.displayStart} to ${preset.displayEnd}`}
-                    hitSlop={6}
-                  >
-                    <Clock
-                      size={12}
-                      color={active ? '#FFFFFF' : Colors.secondary}
-                      strokeWidth={2}
-                    />
-                    <Text
-                      style={[
-                        styles.presetPillText,
-                        active && styles.presetPillTextActive,
-                      ]}
-                    >
-                      {preset.displayStart} – {preset.displayEnd}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {/* Location / Context Input */}
-            <Text style={styles.fieldLabel}>LOCATION OR ROOM</Text>
-            <View testID="lifeos-input-group" style={styles.inputWithIcon}>
-              <MapPin size={16} color={Colors.secondary} strokeWidth={2} />
-              <TextInput
-                value={location}
-                onChangeText={setLocation}
-                placeholder="e.g. Room 402 · Hybrid Meet"
-                placeholderTextColor={Colors.outline}
-                style={styles.iconTextInput}
-              />
-            </View>
-
-            {/* Toggles: Zoom Video + Focus Mode */}
-            <View style={styles.togglesRow}>
-              <Pressable
-                onPress={() => setHasVideoCall((prev) => !prev)}
-                style={[
-                  styles.togglePill,
-                  hasVideoCall && styles.togglePillActive,
-                ]}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: hasVideoCall }}
-                accessibilityLabel="Include Zoom video meeting link"
-                hitSlop={6}
-              >
-                <Video
-                  size={14}
-                  color={hasVideoCall ? Colors.primary : Colors.secondary}
-                  strokeWidth={2}
-                />
-                <Text
-                  style={[
-                    styles.togglePillText,
-                    hasVideoCall && styles.togglePillTextActive,
-                  ]}
-                >
-                  Zoom Video Link
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setFocusModeOn((prev) => !prev)}
-                style={[
-                  styles.togglePill,
-                  focusModeOn && styles.togglePillActive,
-                ]}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: focusModeOn }}
-                accessibilityLabel="Enable Focus Mode Do Not Disturb"
-                hitSlop={6}
-              >
-                <Sparkles
-                  size={14}
-                  color={focusModeOn ? Colors.primary : Colors.secondary}
-                  strokeWidth={2}
-                />
-                <Text
-                  style={[
-                    styles.togglePillText,
-                    focusModeOn && styles.togglePillTextActive,
-                  ]}
-                >
-                  Focus Mode DND
-                </Text>
-              </Pressable>
-            </View>
-          </ScrollView>
-
-          {/* Footer Actions */}
-          <View style={styles.footerRow}>
-            {editingEvent ? (
-              <Pressable
-                onPress={handleDeletePress}
-                style={[
-                  styles.deleteButton,
-                  confirmingDelete && styles.deleteButtonConfirm,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  confirmingDelete ? 'Confirm Delete Event' : 'Delete Event'
-                }
-              >
-                <Trash2
-                  size={16}
-                  color={confirmingDelete ? '#FFFFFF' : '#93000A'}
-                  strokeWidth={2}
-                />
-                <Text
-                  style={[
-                    styles.deleteButtonText,
-                    confirmingDelete && styles.deleteButtonTextConfirm,
-                  ]}
-                >
-                  {confirmingDelete ? 'Confirm Delete' : 'Delete'}
-                </Text>
-              </Pressable>
-            ) : (
-              <Pressable onPress={onClose} style={styles.cancelButton}>
-                <Text style={styles.cancelButtonText}>Cancel</Text>
-              </Pressable>
-            )}
-
-            <Pressable
-              onPress={handleSave}
-              style={styles.saveButton}
-              accessibilityRole="button"
-              accessibilityLabel="Save calendar event"
-            >
-              <Check size={16} color="#FFFFFF" strokeWidth={2.4} />
-              <Text style={styles.saveButtonText}>
-                {conflictingEvent && conflictConfirmed
-                  ? 'Confirm Overlap & Save'
-                  : editingEvent
-                  ? 'Save Changes'
-                  : 'Add to Schedule'}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
+        {animatedSheet}
       </KeyboardAvoidingView>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
   backdrop: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(24, 28, 35, 0.42)',
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 18,
+  },
+  sheetMotionWrap: {
+    width: '100%',
+    maxWidth: 430,
+    maxHeight: '90%',
   },
   sheet: {
-    backgroundColor: Colors.background, // #FAF9FE
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: 24,
-    paddingTop: 24,
-    paddingBottom: 34,
-    minHeight: '72%',
-    maxHeight: '92%',
+    width: '100%',
+    maxHeight: '100%',
     borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.3)',
+    padding: 22,
   },
-  bodyScroll: {
-    flexGrow: 1,
-    flexShrink: 1,
-  },
-  sheetHeader: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 20,
+    marginBottom: 16,
   },
-  sheetOverline: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    letterSpacing: 1.0,
-    color: Colors.secondary,
-    textTransform: 'uppercase',
+  headerTitle: {
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.3,
   },
-  sheetTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 20,
-    color: Colors.onSurface,
-    marginTop: 2,
+  headerSub: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 1,
   },
   closeBtn: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: Colors.surfaceContainerLow,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrollContent: {
-    paddingTop: 6,
-    paddingBottom: 28,
-    gap: 4,
+  bodyScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
   },
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FFDAD6',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 12,
-    marginBottom: 14,
+  formContent: {
+    gap: 15,
+    paddingBottom: 18,
   },
-  errorText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12,
-    color: '#93000A',
-    flex: 1,
-  },
-  conflictBanner: {
+  alertBanner: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: '#FFDAD6',
-    padding: 14,
-    borderRadius: 12,
-    marginBottom: 14,
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
   },
   conflictTextCol: {
     flex: 1,
+    gap: 2,
   },
-  conflictTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 12,
-    color: '#93000A',
+  alertText: {
+    fontSize: 12.5,
+    lineHeight: 17,
   },
   conflictSub: {
-    fontFamily: FontFamily.regular,
-    fontSize: 11,
-    color: '#93000A',
-    marginTop: 2,
+    fontSize: 11.5,
+    lineHeight: 16,
   },
-  fieldLabel: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    letterSpacing: 0.9,
-    color: Colors.secondary,
-    marginTop: 18,
-    marginBottom: 8,
+  fieldGroup: {
+    gap: 7,
+  },
+  label: {
+    fontSize: 12,
+    lineHeight: 16,
   },
   textInput: {
-    backgroundColor: Colors.surfaceContainerLowest,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    fontFamily: FontFamily.medium,
-    fontSize: 14,
-    color: Colors.onSurface,
-    borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.35)',
-  },
-  categoryGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  categoryChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    height: 44,
+    borderRadius: 14,
     paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    fontSize: 14,
   },
-  categoryChipSelected: {
-    backgroundColor: Colors.secondaryContainer,
-    borderColor: Colors.primary,
-  },
-  categoryDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  categoryChipText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12,
-    color: Colors.onSurfaceVariant,
-  },
-  categoryChipTextSelected: {
-    fontFamily: FontFamily.semiBold,
-    color: Colors.onSurface,
+  fullWidthSeg: {
+    alignSelf: 'stretch',
+    justifyContent: 'space-between',
   },
   presetGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: 7,
   },
   presetPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 10,
-    backgroundColor: Colors.surfaceContainerLow,
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
   },
-  presetPillActive: {
-    backgroundColor: Colors.primary,
-  },
-  presetPillText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 11,
-    color: Colors.onSurface,
-  },
-  presetPillTextActive: {
-    fontFamily: FontFamily.semiBold,
-    color: '#FFFFFF',
+  presetText: {
+    fontSize: 11.5,
+    lineHeight: 15,
   },
   inputWithIcon: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    backgroundColor: Colors.surfaceContainerLowest,
-    borderRadius: 12,
+    gap: 8,
+    height: 44,
+    borderRadius: 14,
     paddingHorizontal: 14,
-    paddingVertical: 13,
-    borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.35)',
   },
   iconTextInput: {
     flex: 1,
-    fontFamily: FontFamily.regular,
     fontSize: 14,
-    color: Colors.onSurface,
-    padding: 0,
+    minWidth: 0,
   },
   togglesRow: {
     flexDirection: 'row',
-    gap: 12,
-    marginTop: 20,
+    gap: 8,
   },
   togglePill: {
     flex: 1,
@@ -686,80 +750,48 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
   },
-  togglePillActive: {
-    backgroundColor: Colors.secondaryContainer,
-    borderColor: Colors.primary,
+  toggleText: {
+    fontSize: 12.5,
+    lineHeight: 16,
   },
-  togglePillText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12,
-    color: Colors.secondary,
-  },
-  togglePillTextActive: {
-    fontFamily: FontFamily.semiBold,
-    color: Colors.primary,
-  },
-  footerRow: {
+  footer: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    marginTop: 20,
-    paddingTop: 16,
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 14,
+    paddingTop: 14,
     borderTopWidth: 1,
-    borderTopColor: Colors.surfaceContainerLow,
   },
-  cancelButton: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.surfaceContainerLow,
-  },
-  cancelButtonText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 13,
-    color: Colors.secondary,
-  },
-  deleteButton: {
+  deleteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: '#FFDAD6',
+    paddingVertical: 11,
   },
-  deleteButtonConfirm: {
-    backgroundColor: Colors.error,
-  },
-  deleteButtonText: {
-    fontFamily: FontFamily.semiBold,
+  deleteText: {
     fontSize: 13,
-    color: '#93000A',
+    lineHeight: 17,
   },
-  deleteButtonTextConfirm: {
-    color: '#FFFFFF',
-  },
-  saveButton: {
+  saveBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Colors.primary,
+    gap: 6,
+    paddingHorizontal: 18,
     paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 12,
   },
-  saveButtonText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 13,
-    color: '#FFFFFF',
+  saveText: {
+    fontSize: 14,
+    lineHeight: 18,
+  },
+  pressed: {
+    opacity: 0.84,
+    transform: [{ scale: 0.96 }],
   },
 });

@@ -2,17 +2,16 @@
   "project": "LifeOS",
   "description": "AI-powered Personal Life Management System (React Native, Expo Router, TypeScript + Python, FastAPI, SQLAlchemy)",
   "designDirection": {
-    "name": "Adaptive Intelligence — Balanced Futuristic",
-    "primaryTheme": "Obsidian Dark (#080B12 canvas, #121A29 primary surface, #182235 elevated surface)",
-    "lightTheme": "Soft Neutral Light (#F7F9FC canvas, #FFFFFF primary surface)",
-    "themeModes": ["dark", "light", "system"],
+    "name": "Apple Studio Minimal & Tactile Spring Motion",
+    "primaryTheme": "Apple Studio Silver Light-first (#DFE3EA backdrop, #FBFBFD sculpted 26px floating cards, #ECEEF3 inset tiles, solid #111214 charcoal pill CTAs)",
+    "darkTheme": "Matte Studio Graphite (#0E0F12 backdrop, #15171B sculpted cards, #1E2127 inset tiles, #F5F6F8 pill CTAs)",
+    "themeModes": ["light", "dark", "system"],
     "typography": "DM Sans exclusively (DMSans_400Regular/500Medium/600SemiBold/700Bold) with tabular-nums for financial/metric values; zero Inter references",
     "accents": {
-      "primary": "Electric Cyan (#36D9F5 dark / #0891B2 light)",
-      "tasks": "Emerald / Teal",
-      "calendar": "Blue / Cyan",
-      "finance": "Teal / Blue",
-      "copilot": "Violet / Cyan"
+      "primary": "Monochrome Charcoal (#111214 light / #F5F6F8 dark)",
+      "activeProgress": "Apple Royal Blue (#2563EB light / #3B82F6 dark)",
+      "completed": "Emerald (#16A34A light / #22C55E dark)",
+      "alert": "Red (#DC2626 light / #F87171 dark)"
     }
   },
   "completedMilestones": [
@@ -20,12 +19,23 @@
     "Stage 5.2C-5.2E: Copilot activity experience, recommendation/approval cards, and task composer",
     "Assignment 02 Phase 1B: Unified Design-System Foundation (designTokens.ts, ThemeContext.tsx, webInputStyles.ts, src/components/ui/*, DM Sans exclusive)",
     "Assignment 02 Phase 2B: Adaptive Application Shell (ApplicationShell.tsx, DesktopSidebar.tsx, FloatingBottomDock.tsx, navConfig.ts, responsive ScreenContainer, coordinated FloatingCopilotPill & Tasks FAB)",
-    "Assignment 02 Phase 3: Onboarding & Authentication Migration (onboardingTheme.ts bridge, 5-step onboarding slides, LoginScreen & RegisterScreen)"
+    "Assignment 02 Phase 3: Onboarding & Authentication Migration (onboardingTheme.ts bridge, 5-step onboarding slides, LoginScreen & RegisterScreen)",
+    "Assignment 02 Phase 4A/4B: Apple Studio Minimal Pivot + Home Dashboard Redesign (4 sculpted cards, OdometerCounter, pronounced downward slide-out Priority Tasks + Undo toast)",
+    "Assignment 02 Phase 4C: Tasks & Routines Redesign (compact header pill, expandable search, 5-segment momentum, sliding tabs, collapsible sculpted ritual cards, downward slide-out completion + inline subtasks)",
+    "Assignment 02 Phase 5: Calendar & Schedule Redesign (Day default, 7-day strip with spring-sliding active date circle, sculpted Day Schedule & Week cards with inline disclosure, 2-column desktop split, sculpted Event Modal)",
+    "Assignment 02 Phase 6: Finance, Bills & Subscriptions Redesign (4 sliding tabs, Hero Odometer Spend card, animated Weekly Pace bars, inline Mark Paid + Undo toast, 2-column desktop split, sculpted modals)",
+    "Assignment 02 Phase 7: AI Copilot & Profile/Settings Redesign (centered Apple Studio AI chat canvas, breathing orb, balanced 2x2 prompt grid with launch-up motion, spring-animated charcoal user & soft assistant bubbles, animated recommendation/approval/confirmation cards preserving all safety invariants; iOS-style grouped Profile settings with live Light | Dark | System ThemeContext.setPreference() switcher)",
+    "Assignment 02 Phase 8: Premium Liquid Glass Onboarding & Elevated Auth (OnboardingGlassPrimitives Apple Liquid Glass squircles, Studio Prism ambient orbs, horizontal swipe + cinematic slide/fade/scale transitions, 7-step isolated Copilot focus-session demo, tactile auth error shake, and official Precision Monolith L Liquid Glass logo across app icons, splash, onboarding, auth, desktop sidebar, and Copilot)",
+    "Assignment 02 Phase 9: Profile Modals, Interactive Finance Chart, Calendar/Home Motion & Beautiful UI Copilot Output (all 10 ProfileActionModals upgraded to Apple Studio Minimal Light/Dark sheets; interactive tap-to-inspect WeeklyDistributionCard; two-stage directional transitions on Calendar Day/Week/Month and Home Up next/Spending; Beautiful UI hairline Copilot output with non-expandable quiet Thinking status, smart AI permission defaults with only Finance-Context OFF by default, and broadened Recommendation/Approval/Confirmation card triggers)",
+    "Assignment 02 Phase 10: best_ui.mp4 Motion Smoothness Pass (dual-layer cross-sliding OdometerCounter with directional physics, smooth height-interpolated open+close AnimatedDisclosure, exit-animated FloatingUndoToast, SpringPressable, spring-rotated AnimatedChevron across all Home/Tasks/Calendar/Finance accordions, gliding spring active pill in FloatingBottomDock, smooth fade tab transitions in ApplicationShell, theme-aware Apple Studio Minimal Button hover/press physics, spring CheckboxButton, and Apple-grade web font-smoothing + zero-delay touch-action)",
+    "Assignment 02 Phase 11: Copilot Post-Stream Card Reveal & ChatGPT-Style Conversation Sidebar (interactive cards deferred until streaming text finishes then spring-revealed cleanly below; backend AIConversation & AIMessage SQLAlchemy models and /api/v1/ai/conversations CRUD endpoints; responsive CopilotSidebar with desktop persistent rail, mobile spring slide-over drawer, Today/Yesterday/Earlier grouping, search, New Chat, and 2-tap Delete)",
+    "Assignment 02 Phase 12: Liquid Glass Pop-Up Cards + Beautiful UI Wave 1 & Wave 2 (ultra-transparent LiquidGlassCardOverlay pop-ups + inline reopen chips for all Copilot cards; broadened vague creation triggers + Smart Multi-Type Creation Card with Calendar Event quick-save; CopilotReplyActions #03, Rich / & @ CopilotInputDock #11, Editable AITaskPlanCard #09, Expired Approval Ask-Again recovery #05, AIDiffTableCard #14; PaginatedInsightCard #20 on Home & Finance; Mobile Liquid Glass QuickSearchOverlay #18 in Home top bar)",
+    "Assignment 02 Phase 13: Liquid Glass Pop-Up Redesign & Quiet Thinking Status (eliminated expandable Thinking dropdown on unattached traces in copilot.tsx; redesigned LiquidGlassCardOverlay with 42% high-clarity translucent fill, 82% viewport maxHeight, smooth internal scroll, and pinned footer slot; upgraded AITaskComposerCard with transparent glass variant, collapsible More options for Schedule/Ritual/Domain/Category/Project, and pinned Review Task / Cancel / Calendar Event footer)"
   ],
   "verifiedBaseline": {
     "branch": "main",
     "typecheck": "npx tsc --noEmit (0 errors)",
-    "frontendTests": "npm test -> 330/330 passing (0 failed, 0 skipped)"
+    "frontendTests": "npm test -> 354/354 passing (0 failed, 0 skipped)"
   },
   "auditClassifications": {
     "notPresentDoNotInvent": [

@@ -1,8 +1,17 @@
 import React from 'react';
-import { View, TextInput, Pressable, Text, StyleSheet } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  ViewStyle,
+} from 'react-native';
 import { Search, SlidersHorizontal, X } from 'lucide-react-native';
-import { Colors, Fonts, BorderRadius } from '../../constants/theme';
+import { useTheme } from '../../context/ThemeContext';
 import { LifeDomain, TaskPriority } from '../../types';
+import { AnimatedDisclosure } from '../ui/MotionPrimitives';
 
 interface TasksSearchBarProps {
   searchQuery: string;
@@ -16,7 +25,7 @@ interface TasksSearchBarProps {
 }
 
 const DOMAIN_OPTIONS: { key: LifeDomain | 'all'; label: string }[] = [
-  { key: 'all', label: 'All Domains' },
+  { key: 'all', label: 'All' },
   { key: 'work', label: 'Work' },
   { key: 'personal', label: 'Personal' },
   { key: 'finance', label: 'Finance' },
@@ -25,7 +34,7 @@ const DOMAIN_OPTIONS: { key: LifeDomain | 'all'; label: string }[] = [
 ];
 
 const PRIORITY_OPTIONS: { key: TaskPriority | 'all'; label: string }[] = [
-  { key: 'all', label: 'All Priorities' },
+  { key: 'all', label: 'Any priority' },
   { key: 'urgent', label: 'Urgent' },
   { key: 'high', label: 'High' },
   { key: 'medium', label: 'Medium' },
@@ -42,48 +51,76 @@ export const TasksSearchBar: React.FC<TasksSearchBarProps> = ({
   selectedPriority,
   onSelectPriority,
 }) => {
+  const { colors, fonts, radii, shadows } = useTheme();
   const hasActiveSubFilter = selectedDomain !== 'all' || selectedPriority !== 'all';
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
 
   return (
-    <View style={styles.wrapper}>
+    <View
+      style={[
+        styles.card,
+        shadows.subtle,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+        },
+      ]}
+    >
       <View style={styles.row}>
         {/* Search Input Box */}
-        <View testID="lifeos-input-group" style={styles.inputContainer}>
-          <Search
-            size={17}
-            color={Colors.outline}
-            strokeWidth={2}
-            style={styles.searchIcon}
-          />
+        <View
+          testID="lifeos-input-group"
+          style={[
+            styles.inputContainer,
+            {
+              backgroundColor: colors.surfaceSecondary,
+              borderRadius: radii.pill,
+            },
+          ]}
+        >
+          <Search size={16} color={colors.textMuted} strokeWidth={2} style={styles.searchIcon} />
           <TextInput
             value={searchQuery}
             onChangeText={onSearchChange}
             placeholder="Search tasks, tags, projects..."
-            placeholderTextColor={Colors.outline}
-            style={styles.input}
+            placeholderTextColor={colors.textMuted}
+            style={[
+              styles.input,
+              {
+                fontFamily: fonts.regular,
+                color: colors.textPrimary,
+              },
+            ]}
             returnKeyType="search"
             accessibilityLabel="Search tasks, tags, projects"
           />
-          {searchQuery.length > 0 && (
+          {searchQuery.length > 0 ? (
             <Pressable
               onPress={() => onSearchChange('')}
               hitSlop={8}
-              style={styles.clearBtn}
+              style={[styles.clearBtn, webPointer]}
               accessibilityRole="button"
               accessibilityLabel="Clear search"
             >
-              <X size={15} color={Colors.outline} strokeWidth={2.2} />
+              <X size={14} color={colors.textMuted} strokeWidth={2.2} />
             </Pressable>
-          )}
+          ) : null}
         </View>
 
-        {/* Tune / Filter Button */}
+        {/* Filter Chips Drawer Toggle */}
         <Pressable
           onPress={onToggleAdvancedFilters}
           style={({ pressed }) => [
             styles.filterButton,
-            (showAdvancedFilters || hasActiveSubFilter) && styles.filterButtonActive,
-            pressed && styles.buttonPressed,
+            {
+              backgroundColor:
+                showAdvancedFilters || hasActiveSubFilter
+                  ? colors.accentCyan
+                  : colors.surfaceSecondary,
+            },
+            webPointer,
+            pressed && styles.pressed,
           ]}
           accessibilityRole="button"
           accessibilityState={{ expanded: showAdvancedFilters }}
@@ -91,20 +128,20 @@ export const TasksSearchBar: React.FC<TasksSearchBarProps> = ({
           hitSlop={8}
         >
           <SlidersHorizontal
-            size={19}
+            size={16}
             color={
               showAdvancedFilters || hasActiveSubFilter
-                ? Colors.onPrimary
-                : Colors.onSurfaceVariant
+                ? colors.onAccentCyan
+                : colors.textPrimary
             }
             strokeWidth={2}
           />
         </Pressable>
       </View>
 
-      {/* Expandable Domain & Priority Chip Drawer when Tune is Toggled */}
-      {showAdvancedFilters && (
-        <View style={styles.drawer}>
+      {/* Smooth Expandable Domain & Priority Filter Chips */}
+      <AnimatedDisclosure open={showAdvancedFilters}>
+        <View style={[styles.drawer, { borderTopColor: colors.borderSubtle }]}>
           <View style={styles.chipRow}>
             {DOMAIN_OPTIONS.map((opt) => {
               const isSelected = selectedDomain === opt.key;
@@ -112,14 +149,27 @@ export const TasksSearchBar: React.FC<TasksSearchBarProps> = ({
                 <Pressable
                   key={opt.key}
                   onPress={() => onSelectDomain(opt.key)}
-                  style={[styles.chip, isSelected && styles.chipActive]}
+                  style={[
+                    styles.chip,
+                    {
+                      borderRadius: radii.pill,
+                      backgroundColor: isSelected ? colors.accentCyan : colors.surfaceSecondary,
+                    },
+                    webPointer,
+                  ]}
                   accessibilityRole="button"
                   accessibilityState={{ selected: isSelected }}
                   accessibilityLabel={`Filter domain: ${opt.label}`}
-                  hitSlop={6}
+                  hitSlop={4}
                 >
                   <Text
-                    style={[styles.chipText, isSelected && styles.chipTextActive]}
+                    style={[
+                      styles.chipText,
+                      {
+                        fontFamily: isSelected ? fonts.semiBold : fonts.medium,
+                        color: isSelected ? colors.onAccentCyan : colors.textSecondary,
+                      },
+                    ]}
                   >
                     {opt.label}
                   </Text>
@@ -127,6 +177,7 @@ export const TasksSearchBar: React.FC<TasksSearchBarProps> = ({
               );
             })}
           </View>
+
           <View style={styles.chipRow}>
             {PRIORITY_OPTIONS.map((opt) => {
               const isSelected = selectedPriority === opt.key;
@@ -134,14 +185,27 @@ export const TasksSearchBar: React.FC<TasksSearchBarProps> = ({
                 <Pressable
                   key={opt.key}
                   onPress={() => onSelectPriority(opt.key)}
-                  style={[styles.chip, isSelected && styles.chipActive]}
+                  style={[
+                    styles.chip,
+                    {
+                      borderRadius: radii.pill,
+                      backgroundColor: isSelected ? colors.accentCyan : colors.surfaceSecondary,
+                    },
+                    webPointer,
+                  ]}
                   accessibilityRole="button"
                   accessibilityState={{ selected: isSelected }}
                   accessibilityLabel={`Filter priority: ${opt.label}`}
-                  hitSlop={6}
+                  hitSlop={4}
                 >
                   <Text
-                    style={[styles.chipText, isSelected && styles.chipTextActive]}
+                    style={[
+                      styles.chipText,
+                      {
+                        fontFamily: isSelected ? fonts.semiBold : fonts.medium,
+                        color: isSelected ? colors.onAccentCyan : colors.textSecondary,
+                      },
+                    ]}
                   >
                     {opt.label}
                   </Text>
@@ -150,14 +214,17 @@ export const TasksSearchBar: React.FC<TasksSearchBarProps> = ({
             })}
           </View>
         </View>
-      )}
+      </AnimatedDisclosure>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  wrapper: {
-    marginTop: 20,
+  card: {
+    borderRadius: 22,
+    borderWidth: 1,
+    padding: 10,
+    marginBottom: 14,
   },
   row: {
     flexDirection: 'row',
@@ -166,61 +233,36 @@ const styles = StyleSheet.create({
   },
   inputContainer: {
     flex: 1,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: 'rgba(193, 200, 196, 0.35)',
     flexDirection: 'row',
     alignItems: 'center',
+    height: 40,
     paddingHorizontal: 14,
-    shadowColor: '#20242C',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
-    elevation: 1,
+    minWidth: 0,
   },
   searchIcon: {
     marginRight: 8,
   },
   input: {
     flex: 1,
-    fontFamily: Fonts.regular,
-    fontSize: 14,
-    color: Colors.onSurface,
-    paddingVertical: 0,
+    fontSize: 13.5,
+    lineHeight: 18,
+    minWidth: 0,
   },
   clearBtn: {
-    padding: 2,
+    padding: 4,
     marginLeft: 4,
   },
   filterButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: 'rgba(193, 200, 196, 0.35)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#20242C',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
-    elevation: 1,
-  },
-  filterButtonActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  buttonPressed: {
-    transform: [{ scale: 0.96 }],
   },
   drawer: {
     marginTop: 10,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.surfaceContainerLow,
+    paddingTop: 10,
+    borderTopWidth: 1,
     gap: 8,
   },
   chipRow: {
@@ -229,23 +271,15 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: BorderRadius.full,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  chipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
   },
   chipText: {
-    fontFamily: Fonts.medium,
-    fontSize: 11,
-    color: Colors.onSurfaceVariant,
+    fontSize: 11.5,
+    lineHeight: 15,
   },
-  chipTextActive: {
-    color: Colors.onPrimary,
+  pressed: {
+    opacity: 0.84,
+    transform: [{ scale: 0.95 }],
   },
 });

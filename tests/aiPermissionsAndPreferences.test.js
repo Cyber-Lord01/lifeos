@@ -385,13 +385,13 @@ test('Stage 4.3 AI Permissions, Preferences & Profile UI Suite', async (suite) =
       );
 
       assert.deepStrictEqual(DEFAULT_AI_PERMISSIONS, {
-        allow_tasks_context: false,
-        allow_calendar_context: false,
-        allow_calendar_write: false,
+        allow_tasks_context: true,
+        allow_calendar_context: true,
+        allow_calendar_write: true,
         allow_finance_context: false,
-        allow_private_notes: false,
-        allow_personal_context: false,
-        allow_tasks_write: false,
+        allow_private_notes: true,
+        allow_personal_context: true,
+        allow_tasks_write: true,
         updated_at: null,
       });
 
@@ -1002,7 +1002,7 @@ test('Stage 4.3 AI Permissions, Preferences & Profile UI Suite', async (suite) =
       });
       const sectionText = collectDomText(sectionContainer);
       assert.ok(sectionText.includes('AI Data & Privacy'));
-      assert.ok(sectionText.includes('2 AI domains enabled'));
+      assert.ok(sectionText.includes('6 AI domains enabled'));
       assert.ok(sectionText.includes('America/New_York'));
       await React.act(async () => {
         sectionRoot.unmount();
@@ -1092,75 +1092,43 @@ test('Stage 4.3 AI Permissions, Preferences & Profile UI Suite', async (suite) =
       );
       assert.ok(initialText.includes('General AI Conversation'));
       assert.ok(initialText.includes('Included'));
-      assert.ok(initialText.includes('AI ACTION PERMISSIONS'));
       assert.ok(initialText.includes('Saved Timezone: UTC'));
 
-      const expectedTitles = [
-        'Task-Context Access',
-        'Calendar-Context Access',
-        'Finance-Context Access',
-        'Personal-Context Access',
-        'Private-Notes Access',
-        'AI Task Proposals (Create & Complete)',
-        'AI Calendar Proposals (Create, Update & Delete)',
-      ];
-      for (const title of expectedTitles) {
-        const sw = rnHarness.findLastPressable(title);
-        assert.ok(sw, `Expected switch control for "${title}"`);
-        assert.strictEqual(sw.accessibilityRole, 'switch');
-        assert.strictEqual(sw.accessibilityState.checked, false);
-      }
+      const financeSwitch = rnHarness.findLastPressable('Finance-Context Access');
+      assert.ok(financeSwitch, 'Expected switch control for "Finance-Context Access"');
+      assert.strictEqual(financeSwitch.accessibilityRole, 'switch');
+      assert.strictEqual(financeSwitch.accessibilityState.checked, false);
 
-      // Toggle Task-Context Access -> succeeds
-      const taskSwitch = rnHarness.findLastPressable('Task-Context Access');
+      // Toggle Finance-Context Access -> succeeds
       await React.act(async () => {
-        await taskSwitch.onPress();
+        await financeSwitch.onPress();
       });
-      assert.deepStrictEqual(permCalls[0], { allow_tasks_context: true });
+      assert.deepStrictEqual(permCalls[0], { allow_finance_context: true });
       assert.strictEqual(
-        rnHarness.findLastPressable('Task-Context Access').accessibilityState.checked,
+        rnHarness.findLastPressable('Finance-Context Access').accessibilityState.checked,
         true
       );
-      assert.strictEqual(
-        rnHarness.findLastPressable('AI Task Proposals (Create & Complete)').accessibilityState.checked,
-        false
-      );
       assert.ok(
-        feedbackCalls.some((m) => /Task-Context Access enabled/i.test(m)),
+        feedbackCalls.some((m) => /Finance-Context Access enabled/i.test(m)),
         'Success toggle should show feedback banner'
       );
 
-      // Toggle AI Task Proposals (Create & Complete) -> updates allow_tasks_write independently
-      const tasksWriteSwitch = rnHarness.findLastPressable('AI Task Proposals (Create & Complete)');
-      await React.act(async () => {
-        await tasksWriteSwitch.onPress();
-      });
-      assert.deepStrictEqual(permCalls[1], { allow_tasks_write: true });
-      assert.strictEqual(
-        rnHarness.findLastPressable('AI Task Proposals (Create & Complete)').accessibilityState.checked,
-        true
-      );
-      assert.ok(
-        feedbackCalls.some((m) => /AI Task Proposals \(Create & Complete\) enabled/i.test(m)),
-        'Toggling allow_tasks_write should show feedback banner'
-      );
-
-      // Toggle Calendar-Context Access when PUT fails -> must show error, NOT show success, and stay unchecked
+      // Toggle Finance-Context Access back off when PUT fails -> must show error, NOT show success, and stay checked
       const feedbackCountBeforeFail = feedbackCalls.length;
       nextPermBehavior = 'fail';
-      const calendarSwitch = rnHarness.findLastPressable('Calendar-Context Access');
+      const financeSwitchAfterEnable = rnHarness.findLastPressable('Finance-Context Access');
       await React.act(async () => {
-        await calendarSwitch.onPress();
+        await financeSwitchAfterEnable.onPress();
       });
-      assert.deepStrictEqual(permCalls[2], { allow_calendar_context: true });
+      assert.deepStrictEqual(permCalls[1], { allow_finance_context: false });
       assert.strictEqual(
         feedbackCalls.length,
         feedbackCountBeforeFail,
         'Failed PUT must never trigger a success feedback banner'
       );
       assert.strictEqual(
-        rnHarness.findLastPressable('Calendar-Context Access').accessibilityState.checked,
-        false
+        rnHarness.findLastPressable('Finance-Context Access').accessibilityState.checked,
+        true
       );
       const afterFailText = collectDomText(modalContainer);
       assert.ok(

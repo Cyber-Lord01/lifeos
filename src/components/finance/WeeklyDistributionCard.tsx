@@ -1,8 +1,24 @@
-import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import Svg, { Line, Rect, Text as SvgText } from 'react-native-svg';
-import { Colors, Fonts as FontFamily } from '../../constants/theme';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  ViewStyle,
+} from 'react-native';
+import { TrendingDown, TrendingUp } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
 import { formatCurrency } from '../../utils/financeUtils';
+
+const HAS_ANIMATED = Boolean(
+  Animated &&
+    typeof Animated.Value === 'function' &&
+    typeof Animated.spring === 'function' &&
+    Animated.View
+);
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 interface WeeklyDistributionCardProps {
   weeklySpending: [number, number, number, number];
@@ -10,236 +26,302 @@ interface WeeklyDistributionCardProps {
   cycleRangeLabel: string;
 }
 
+const WEEK_LABELS = ['Week 1', 'Week 2', 'Week 3', 'Week 4'] as const;
+const SHORT_LABELS = ['W1', 'W2', 'W3', 'W4'] as const;
+const CHART_HEIGHT = 128;
+
+function computeNiceCeiling(maxVal: number): number {
+  if (maxVal <= 100) return 100;
+  const step = maxVal <= 500 ? 100 : maxVal <= 2000 ? 200 : 500;
+  return Math.ceil((maxVal * 1.15) / step) * step;
+}
+
+/**
+ * Modern, self-explanatory interactive Weekly Spending Chart.
+ * Features Y-axis scale guides, a dashed weekly average benchmark line,
+ * slim tactile capsule bars, and tap-to-inspect week detail with delta vs average.
+ */
 export const WeeklyDistributionCard: React.FC<WeeklyDistributionCardProps> = ({
   weeklySpending,
   weeklyAverage,
   cycleRangeLabel,
 }) => {
-  const [w1, w2, w3, w4] = weeklySpending;
-  const maxSpend = Math.max(w1, w2, w3, w4, 710);
+  const { colors, fonts, radii, shadows, typography, isDark, prefersReducedMotion } = useTheme();
 
-  // Compute bar heights scaled against Stitch baseline (710 -> height 72 at y=28, baseline y=100)
-  const calcBar = (val: number, defaultH: number) => {
-    if (val <= 0) return { y: 94, h: 6, capH: 0 };
-    if (maxSpend === 710 && val === 620) return { y: 44, h: 56, capH: 24 };
-    if (maxSpend === 710 && val === 710) return { y: 28, h: 72, capH: 34 };
-    if (maxSpend === 710 && val === 590) return { y: 48, h: 52, capH: 20 };
-    if (maxSpend === 710 && val === 560) return { y: 54, h: 46, capH: 0 };
+  const peakIdx = useMemo(() => {
+    const maxAmount = Math.max(...weeklySpending);
+    const idx = weeklySpending.indexOf(maxAmount);
+    return idx >= 0 ? idx : 0;
+  }, [weeklySpending]);
 
-    const scaledH = Math.max(12, Math.min(76, Math.round((val / maxSpend) * 72)));
-    const y = 100 - scaledH;
-    const capH = Math.max(8, Math.round(scaledH * 0.44));
-    return { y, h: scaledH, capH: defaultH === 0 ? 0 : capH };
-  };
+  const [selectedIdx, setSelectedIdx] = useState<number>(peakIdx);
 
-  const b1 = calcBar(w1, 24);
-  const b2 = calcBar(w2, 34);
-  const b3 = calcBar(w3, 20);
-  const b4 = calcBar(w4, 0);
+  useEffect(() => {
+    setSelectedIdx(peakIdx);
+  }, [peakIdx]);
 
-  const fmtWhole = (v: number) =>
-    formatCurrency(v, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+  const ceiling = useMemo(
+    () => computeNiceCeiling(Math.max(1, ...weeklySpending, weeklyAverage)),
+    [weeklySpending, weeklyAverage]
+  );
+
+  const barAnims = useRef(
+    SHORT_LABELS.map(() => (HAS_ANIMATED ? new Animated.Value(prefersReducedMotion ? 1 : 0.05) : null))
+  );
+
+  useEffect(() => {
+    barAnims.current.forEach((anim, idx) => {
+      if (!anim) return;
+      if (prefersReducedMotion) {
+        anim.setValue(1);
+        return;
+      }
+      anim.setValue(0.05);
+      Animated.spring(anim, {
+        toValue: 1,
+        stiffness: 190,
+        damping: 20,
+        delay: idx * 65,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }).start();
+    });
+  }, [weeklySpending, prefersReducedMotion]);
+
+  const selectedAmount = weeklySpending[selectedIdx] ?? 0;
+  const deltaPct =
+    weeklyAverage > 0
+      ? Math.round(((selectedAmount - weeklyAverage) / weeklyAverage) * 100)
+      : 0;
+  const isAboveAvg = deltaPct > 0;
+
+  const formattedAvg = formatCurrency(weeklyAverage, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
+  const formattedSelected = formatCurrency(selectedAmount, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
+  const formattedCeiling = formatCurrency(ceiling, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
+  const formattedMid = formatCurrency(Math.round(ceiling / 2), {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
+
+  const avgLineBottom = Math.min(
+    CHART_HEIGHT - 8,
+    Math.max(8, Math.round((weeklyAverage / ceiling) * CHART_HEIGHT))
+  );
+
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
 
   return (
-    <View style={styles.outerWrap}>
-      <View style={styles.card}>
-        {/* Header Row */}
-        <View style={styles.headerRow}>
-          <View style={styles.titleStack}>
-            <Text style={styles.cardTitle}>Weekly Distribution</Text>
-            <Text style={styles.cardSubtitle}>{cycleRangeLabel}</Text>
-          </View>
-
-          <View style={styles.avgBadgeRow}>
-            <View style={styles.avgDot} />
-            <Text style={styles.avgText}>Avg: {fmtWhole(weeklyAverage)}/wk</Text>
-          </View>
+    <View
+      testID="finance-weekly-pace-card"
+      style={[
+        styles.card,
+        shadows.subtle,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+          borderRadius: radii.card,
+        },
+      ]}
+    >
+      {/* Header */}
+      <View style={styles.headerRow}>
+        <View>
+          <Text style={[styles.title, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
+            Weekly spending
+          </Text>
+          <Text style={[styles.subtitle, { fontFamily: fonts.regular, color: colors.textMuted }]}>
+            {cycleRangeLabel} · Tap a week to inspect
+          </Text>
         </View>
 
-        {/* Inline SVG Velocity Chart */}
-        <View style={styles.chartWrap}>
-          <Svg width="100%" height={128} viewBox="0 0 320 120">
-            {/* Baseline Reference Lines */}
-            <Line
-              x1="0"
-              y1="95"
-              x2="320"
-              y2="95"
-              stroke="#E5E8F3"
-              strokeWidth="1"
-              strokeDasharray="3 3"
-            />
-            <Line
-              x1="0"
-              y1="50"
-              x2="320"
-              y2="50"
-              stroke="#E5E8F3"
-              strokeWidth="1"
-              strokeDasharray="3 3"
-            />
+        <View
+          style={[
+            styles.avgPill,
+            { backgroundColor: colors.surfaceSecondary, borderRadius: radii.pill },
+          ]}
+        >
+          <Text
+            style={[
+              styles.avgText,
+              typography.tabular,
+              { fontFamily: fonts.medium, color: colors.textSecondary },
+            ]}
+          >
+            Avg {formattedAvg}/wk
+          </Text>
+        </View>
+      </View>
 
-            {/* Week 1 Bar */}
-            <Rect
-              x="22"
-              y={b1.y}
-              width="34"
-              height={b1.h}
-              rx="6"
-              fill={Colors.secondaryContainer}
-            />
-            {b1.capH > 0 && (
-              <Rect
-                x="22"
-                y={b1.y}
-                width="34"
-                height={b1.capH}
-                rx="6"
-                fill={Colors.secondary}
-              />
-            )}
-            <SvgText
-              x="39"
-              y={Math.max(14, b1.y - 8)}
-              fill={Colors.onSecondaryContainer}
-              fontSize="10"
-              fontWeight="600"
-              fontFamily={FontFamily.semiBold}
-              textAnchor="middle"
-            >
-              {fmtWhole(w1)}
-            </SvgText>
-            <SvgText
-              x="39"
-              y="112"
-              fill="#727876"
-              fontSize="10"
-              fontWeight="600"
-              fontFamily={FontFamily.semiBold}
-              textAnchor="middle"
-            >
-              W1
-            </SvgText>
+      {/* Interactive Selected-Week Summary Callout */}
+      <View
+        style={[
+          styles.inspectorStrip,
+          {
+            backgroundColor: colors.surfaceSecondary,
+            borderColor: colors.borderSubtle,
+          },
+        ]}
+      >
+        <View style={styles.inspectorLeft}>
+          <Text style={[styles.inspectorWeek, { fontFamily: fonts.medium, color: colors.textSecondary }]}>
+            {WEEK_LABELS[selectedIdx]}
+            {selectedIdx === peakIdx && selectedAmount > 0 ? ' · Peak' : ''}
+          </Text>
+          <Text
+            style={[
+              styles.inspectorAmount,
+              typography.tabular,
+              { fontFamily: fonts.bold, color: colors.textPrimary },
+            ]}
+          >
+            {formattedSelected}
+          </Text>
+        </View>
 
-            {/* Week 2 Bar */}
-            <Rect
-              x="102"
-              y={b2.y}
-              width="34"
-              height={b2.h}
-              rx="6"
-              fill={Colors.secondaryContainer}
-            />
-            {b2.capH > 0 && (
-              <Rect
-                x="102"
-                y={b2.y}
-                width="34"
-                height={b2.capH}
-                rx="6"
-                fill={Colors.primary}
-              />
-            )}
-            <SvgText
-              x="119"
-              y={Math.max(14, b2.y - 8)}
-              fill="#181C23"
-              fontSize="10"
-              fontWeight="600"
-              fontFamily={FontFamily.semiBold}
-              textAnchor="middle"
-            >
-              {fmtWhole(w2)}
-            </SvgText>
-            <SvgText
-              x="119"
-              y="112"
-              fill="#727876"
-              fontSize="10"
-              fontWeight="600"
-              fontFamily={FontFamily.semiBold}
-              textAnchor="middle"
-            >
-              W2
-            </SvgText>
+        <View
+          style={[
+            styles.deltaPill,
+            {
+              backgroundColor: isAboveAvg ? colors.blueTint : colors.successTint,
+              borderRadius: radii.pill,
+            },
+          ]}
+        >
+          {isAboveAvg ? (
+            <TrendingUp size={12.5} color={colors.accentBlue} strokeWidth={2.4} />
+          ) : (
+            <TrendingDown size={12.5} color={colors.success} strokeWidth={2.4} />
+          )}
+          <Text
+            style={[
+              styles.deltaText,
+              typography.tabular,
+              {
+                fontFamily: fonts.semiBold,
+                color: isAboveAvg ? colors.accentBlue : colors.success,
+              },
+            ]}
+          >
+            {deltaPct === 0
+              ? 'On avg'
+              : `${deltaPct > 0 ? '+' : ''}${deltaPct}% vs avg`}
+          </Text>
+        </View>
+      </View>
 
-            {/* Week 3 Bar */}
-            <Rect
-              x="182"
-              y={b3.y}
-              width="34"
-              height={b3.h}
-              rx="6"
-              fill={Colors.secondaryContainer}
-            />
-            {b3.capH > 0 && (
-              <Rect
-                x="182"
-                y={b3.y}
-                width="34"
-                height={b3.capH}
-                rx="6"
-                fill={Colors.secondary}
-              />
-            )}
-            <SvgText
-              x="199"
-              y={Math.max(14, b3.y - 8)}
-              fill={Colors.onSecondaryContainer}
-              fontSize="10"
-              fontWeight="600"
-              fontFamily={FontFamily.semiBold}
-              textAnchor="middle"
-            >
-              {fmtWhole(w3)}
-            </SvgText>
-            <SvgText
-              x="199"
-              y="112"
-              fill="#727876"
-              fontSize="10"
-              fontWeight="600"
-              fontFamily={FontFamily.semiBold}
-              textAnchor="middle"
-            >
-              W3
-            </SvgText>
+      {/* Clean Grid + Y-Axis + Dashed Avg Line + Slim Capsule Bars */}
+      <View style={styles.chartBody}>
+        {/* Y-Axis Scale Column */}
+        <View style={styles.yAxisCol}>
+          <Text style={[styles.axisLabel, typography.tabular, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+            {formattedCeiling}
+          </Text>
+          <Text style={[styles.axisLabel, typography.tabular, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+            {formattedMid}
+          </Text>
+          <Text style={[styles.axisLabel, typography.tabular, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+            $0
+          </Text>
+        </View>
 
-            {/* Week 4 Bar (Projected / Active Week) */}
-            <Rect
-              x="262"
-              y={b4.y}
-              width="34"
-              height={b4.h}
-              rx="6"
-              fill="#E5E8F3"
-              stroke="#C1C8C4"
-              strokeWidth="1"
-              strokeDasharray="2 2"
+        {/* Plot Area */}
+        <View style={styles.plotWrap}>
+          {/* Horizontal Grid Lines */}
+          <View pointerEvents="none" style={styles.gridOverlay}>
+            <View style={[styles.gridLine, { borderBottomColor: colors.borderSubtle }]} />
+            <View style={[styles.gridLine, { borderBottomColor: colors.borderSubtle }]} />
+            <View style={[styles.gridLine, { borderBottomColor: colors.borderActive }]} />
+          </View>
+
+          {/* Dashed Average Pace Reference Line */}
+          {weeklyAverage > 0 ? (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.avgRefLine,
+                {
+                  bottom: avgLineBottom,
+                  borderColor: colors.accentBlue,
+                },
+              ]}
             />
-            <SvgText
-              x="279"
-              y={Math.max(14, b4.y - 8)}
-              fill="#727876"
-              fontSize="10"
-              fontWeight="500"
-              fontFamily={FontFamily.medium}
-              textAnchor="middle"
-            >
-              ~{fmtWhole(w4)}
-            </SvgText>
-            <SvgText
-              x="279"
-              y="112"
-              fill="#727876"
-              fontSize="10"
-              fontWeight="600"
-              fontFamily={FontFamily.semiBold}
-              textAnchor="middle"
-            >
-              W4 (Est)
-            </SvgText>
-          </Svg>
+          ) : null}
+
+          {/* Slim Interactive Capsule Columns */}
+          <View style={styles.barsRow}>
+            {weeklySpending.map((amount, idx) => {
+              const barHeight = Math.max(10, Math.round((amount / ceiling) * CHART_HEIGHT));
+              const isSelected = idx === selectedIdx;
+              const anim = barAnims.current[idx];
+              const shortAmt = formatCurrency(amount, {
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 0,
+              });
+
+              const barColor = isSelected
+                ? colors.accentBlue
+                : isDark
+                  ? 'rgba(245, 246, 248, 0.24)'
+                  : 'rgba(17, 18, 20, 0.16)';
+
+              return (
+                <Pressable
+                  key={SHORT_LABELS[idx]}
+                  onPress={() => setSelectedIdx(idx)}
+                  style={[styles.barCol, webPointer]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${WEEK_LABELS[idx]} spending ${shortAmt}`}
+                  accessibilityState={{ selected: isSelected }}
+                >
+                  <View style={styles.barStage}>
+                    {HAS_ANIMATED && anim && !prefersReducedMotion ? (
+                      <Animated.View
+                        style={[
+                          styles.capsuleBar,
+                          {
+                            height: barHeight,
+                            backgroundColor: barColor,
+                            transform: [{ scaleY: anim }],
+                          },
+                        ]}
+                      />
+                    ) : (
+                      <View
+                        style={[
+                          styles.capsuleBar,
+                          {
+                            height: barHeight,
+                            backgroundColor: barColor,
+                          },
+                        ]}
+                      />
+                    )}
+                  </View>
+
+                  <Text
+                    style={[
+                      styles.weekLabel,
+                      {
+                        fontFamily: isSelected ? fonts.bold : fonts.medium,
+                        color: isSelected ? colors.textPrimary : colors.textMuted,
+                      },
+                    ]}
+                  >
+                    {SHORT_LABELS[idx]}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
       </View>
     </View>
@@ -247,63 +329,133 @@ export const WeeklyDistributionCard: React.FC<WeeklyDistributionCardProps> = ({
 };
 
 const styles = StyleSheet.create({
-  outerWrap: {
-    paddingHorizontal: 20,
-    marginTop: 26,
-  },
   card: {
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-    borderRadius: 16,
-    padding: 18,
-    gap: 10,
     borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.14)',
-    shadowColor: '#20242C',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.04,
-    shadowRadius: 24,
-    elevation: 2,
+    padding: 18,
+    gap: 14,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
   },
-  titleStack: {
-    flex: 1,
-    paddingRight: 8,
+  title: {
+    fontSize: 15.5,
+    lineHeight: 20,
+    letterSpacing: -0.25,
   },
-  cardTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 16,
-    lineHeight: 22,
-    color: Colors.onSurface,
+  subtitle: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    marginTop: 2,
   },
-  cardSubtitle: {
-    fontFamily: FontFamily.regular,
-    fontSize: 12,
-    lineHeight: 16,
-    color: Colors.onSurfaceVariant,
-  },
-  avgBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  avgDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.primary,
+  avgPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
   avgText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    lineHeight: 14,
-    color: Colors.onSurfaceVariant,
+    fontSize: 11.5,
+    lineHeight: 15,
   },
-  chartWrap: {
+  inspectorStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  inspectorLeft: {
+    gap: 2,
+  },
+  inspectorWeek: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
+  inspectorAmount: {
+    fontSize: 21,
+    lineHeight: 25,
+    letterSpacing: -0.6,
+  },
+  deltaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  deltaText: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
+  chartBody: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingTop: 4,
+  },
+  yAxisCol: {
+    height: CHART_HEIGHT,
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    paddingRight: 2,
+  },
+  axisLabel: {
+    fontSize: 10.5,
+    lineHeight: 13,
+  },
+  plotWrap: {
+    flex: 1,
+    position: 'relative',
+  },
+  gridOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: CHART_HEIGHT,
+    justifyContent: 'space-between',
+  },
+  gridLine: {
+    borderBottomWidth: 1,
     width: '100%',
-    paddingTop: 6,
+  },
+  avgRefLine: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    borderBottomWidth: 1.5,
+    borderStyle: 'dashed',
+    opacity: 0.45,
+    zIndex: 1,
+  },
+  barsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    zIndex: 2,
+  },
+  barCol: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 8,
+  },
+  barStage: {
+    height: CHART_HEIGHT,
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    width: '100%',
+  },
+  capsuleBar: {
+    width: 24,
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    borderBottomLeftRadius: 4,
+    borderBottomRightRadius: 4,
+  },
+  weekLabel: {
+    fontSize: 11.5,
+    lineHeight: 15,
   },
 });

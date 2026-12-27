@@ -160,6 +160,7 @@ export interface AIChatRequestPayload {
   model: typeof PINNED_AI_MODEL;
   context_scopes: AIContextScope[];
   active_task_draft?: AIActiveTaskDraftPayload;
+  conversation_id?: string;
 }
 
 export interface AIUsagePayload {
@@ -187,6 +188,7 @@ export interface AIChatResponsePayload {
   task_composer?: AITaskComposerDraftPayload | null;
   recommendation?: AIRecommendationState | null;
   approval_prompt?: AIApprovalPromptState | null;
+  conversation_id?: string | null;
 }
 
 export interface AIActionConfirmResponsePayload {
@@ -392,6 +394,7 @@ export interface SendAiChatOptions {
   timeoutMs?: number;
   transport?: AiChatApiTransport;
   activeTaskDraft?: AIActiveTaskDraftPayload;
+  conversationId?: string;
 }
 
 export class AiChatValidationError extends Error {
@@ -822,6 +825,7 @@ export async function sendAiChatMessage(
     model: PINNED_AI_MODEL,
     context_scopes: [...PINNED_AI_CONTEXT_SCOPES],
     ...(options?.activeTaskDraft ? { active_task_draft: options.activeTaskDraft } : {}),
+    ...(options?.conversationId ? { conversation_id: options.conversationId } : {}),
   };
 
   const transport = options?.transport ?? apiClient;
@@ -1755,13 +1759,13 @@ export const AI_PERMISSION_FIELDS: readonly AIPermissionField[] = Object.freeze(
 const AI_PERMISSION_FIELD_SET = new Set<string>(AI_PERMISSION_FIELDS);
 
 export const DEFAULT_AI_PERMISSIONS: AIPermissions = Object.freeze({
-  allow_tasks_context: false,
-  allow_tasks_write: false,
-  allow_calendar_context: false,
-  allow_calendar_write: false,
+  allow_tasks_context: true,
+  allow_tasks_write: true,
+  allow_calendar_context: true,
+  allow_calendar_write: true,
   allow_finance_context: false,
-  allow_private_notes: false,
-  allow_personal_context: false,
+  allow_private_notes: true,
+  allow_personal_context: true,
   updated_at: null,
 });
 
@@ -3113,3 +3117,99 @@ function buildBaseAssistantResponse(
     }
   }
 }
+
+export interface AIConversationSummary {
+  id: string;
+  title: string;
+  message_count: number;
+  last_message_preview?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AIMessageRecord {
+  id: string;
+  conversation_id: string;
+  sender: 'user' | 'assistant';
+  content: string;
+  payload?: {
+    pending_action?: AIPendingAction | null;
+    task_composer?: AITaskComposerDraftPayload | null;
+    recommendation?: AIRecommendationState | null;
+    approval_prompt?: AIApprovalPromptState | null;
+  } | null;
+  created_at: string;
+}
+
+export interface AIConversationDetail {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  messages: AIMessageRecord[];
+}
+
+export async function listAiConversations(): Promise<AIConversationSummary[]> {
+  const rows = await apiClient.get<AIConversationSummary[]>(API_ENDPOINTS.AI_CONVERSATIONS);
+  return Array.isArray(rows) ? rows : [];
+}
+
+export async function getAiConversation(conversationId: string): Promise<AIConversationDetail> {
+  return apiClient.get<AIConversationDetail>(
+    `${API_ENDPOINTS.AI_CONVERSATIONS}/${encodeURIComponent(conversationId)}`
+  );
+}
+
+export async function renameAiConversation(
+  conversationId: string,
+  title: string
+): Promise<AIConversationSummary> {
+  return apiClient.patch<AIConversationSummary>(
+    `${API_ENDPOINTS.AI_CONVERSATIONS}/${encodeURIComponent(conversationId)}`,
+    { title }
+  );
+}
+
+export async function deleteAiConversation(conversationId: string): Promise<void> {
+  await apiClient.delete(
+    `${API_ENDPOINTS.AI_CONVERSATIONS}/${encodeURIComponent(conversationId)}`
+  );
+}
+
+export async function clearAllAiConversations(): Promise<void> {
+  await apiClient.delete(API_ENDPOINTS.AI_CONVERSATIONS);
+}
+
+export function mapBackendMessageToChatMessage(record: AIMessageRecord): ChatMessage {
+  const created = new Date(record.created_at);
+  const timestamp = Number.isNaN(created.getTime())
+    ? ''
+    : created.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  const payload = record.payload ?? undefined;
+  const parsedPendingAction = payload?.pending_action
+    ? parseBackendPendingAction(payload.pending_action)
+    : undefined;
+  const parsedRecommendation = payload?.recommendation
+    ? parseBackendRecommendation(payload.recommendation, record.id)
+    : undefined;
+  const parsedApproval = payload?.approval_prompt
+    ? parseBackendApprovalPrompt(payload.approval_prompt, record.id)
+    : undefined;
+  const parsedComposer = payload?.task_composer
+    ? parseBackendTaskComposer(payload.task_composer, record.id)
+    : undefined;
+
+  return {
+    id: record.id,
+    sender: record.sender === 'user' ? 'user' : 'assistant',
+    text: record.content,
+    timestamp,
+    ...(parsedPendingAction ? { pendingAction: parsedPendingAction } : {}),
+    ...(parsedRecommendation ? { recommendation: parsedRecommendation } : {}),
+    ...(parsedApproval ? { approvalPrompt: parsedApproval } : {}),
+    ...(parsedComposer ? { taskComposer: parsedComposer } : {}),
+    isEphemeral: false,
+  };
+}
+

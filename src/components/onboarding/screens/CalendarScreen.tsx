@@ -1,520 +1,302 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import {
-  BarChart2,
-  BellRing,
-  Calendar,
-  Clock,
-  MinusCircle,
-  Sliders,
-  Sparkles,
-  Timer,
-  Video,
-} from 'lucide-react-native';
-import { OnboardingRadius, OnboardingSpacing } from '../../../constants/onboardingTheme';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, LayoutChangeEvent, Platform, StyleSheet, Text, View } from 'react-native';
+import { ShieldCheck } from 'lucide-react-native';
 import { useTheme } from '../../../context/ThemeContext';
-import { OnboardingSubNav } from '../OnboardingSubNav';
+import {
+  GlassSurface,
+  OnboardingSlideHeader,
+  SamplePreviewBadge,
+} from '../OnboardingGlassPrimitives';
+
+const HAS_ANIMATED = Boolean(
+  Animated &&
+    typeof Animated.Value === 'function' &&
+    typeof Animated.Value.prototype?.interpolate === 'function' &&
+    typeof Animated.spring === 'function' &&
+    typeof Animated.timing === 'function' &&
+    Animated.View
+);
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 interface CalendarScreenProps {
-  onBack: () => void;
+  onBack?: () => void;
 }
 
-export const CalendarScreen: React.FC<CalendarScreenProps> = ({ onBack }) => {
-  const { colors, fonts, typography, radii, shadows, getModuleAccent } = useTheme();
-  const calendarAccent = getModuleAccent('calendar');
-  const copilotAccent = getModuleAccent('copilot');
+const WEEK_STRIP = [
+  { letter: 'M', num: 22 },
+  { letter: 'T', num: 23 },
+  { letter: 'W', num: 24 },
+  { letter: 'T', num: 25 },
+  { letter: 'F', num: 26 },
+  { letter: 'S', num: 27 },
+  { letter: 'S', num: 28 },
+];
 
-  const [selectedDayIndex, setSelectedDayIndex] = useState<number>(3); // Thu 24 default
+interface DemoDayPlan {
+  openLabel: string;
+  events: Array<{
+    time: string;
+    title: string;
+    tag: string;
+    kind: 'meeting' | 'focus';
+  }>;
+}
 
-  const days = [
-    { label: 'M', date: 21, hasDot: false },
-    { label: 'T', date: 22, hasDot: true },
-    { label: 'W', date: 23, hasDot: true },
-    { label: 'T', date: 24, hasDot: true },
-    { label: 'F', date: 25, hasDot: true },
-    { label: 'S', date: 26, hasDot: false },
-    { label: 'S', date: 27, hasDot: false },
-  ];
+const SCHEDULES: Record<number, DemoDayPlan> = {
+  1: {
+    openLabel: '90m focus open',
+    events: [
+      { time: '10:00', title: 'Product Architecture Sync', tag: 'Team · 60m', kind: 'meeting' },
+      { time: '02:00', title: 'Deep Design Sprint', tag: 'Protected Focus · 90m', kind: 'focus' },
+    ],
+  },
+  2: {
+    openLabel: '2h focus open',
+    events: [
+      { time: '09:30', title: 'Q4 Roadmap Alignment', tag: 'Studio B · 45m', kind: 'meeting' },
+      { time: '01:30', title: 'Protected Focus Block', tag: 'Auto-fit in open slot', kind: 'focus' },
+    ],
+  },
+  3: {
+    openLabel: '75m focus open',
+    events: [
+      { time: '10:30', title: 'Weekly Rhythm Review', tag: 'Personal · 30m', kind: 'meeting' },
+      { time: '03:00', title: 'Deep Strategy Window', tag: 'Protected Focus · 75m', kind: 'focus' },
+    ],
+  },
+  4: {
+    openLabel: '90m focus open',
+    events: [
+      { time: '09:00', title: 'Release Ship & Demo', tag: 'Team · 45m', kind: 'meeting' },
+      { time: '02:30', title: 'Quiet Planning Hour', tag: 'Protected Focus · 90m', kind: 'focus' },
+    ],
+  },
+};
+
+const ACTIVE_SEQUENCE = [1, 2, 3, 4];
+
+/**
+ * Slide 3 — Glassmorphic Calendar & Focus-Block Preview.
+ * Glides the active date selector smoothly across the week while sliding in
+ * organized schedule rows and showing how focus blocks fit into open time.
+ */
+export const CalendarScreen: React.FC<CalendarScreenProps> = () => {
+  const { colors, fonts, radii, shadows, typography, prefersReducedMotion } = useTheme();
+  const [seqPos, setSeqPos] = useState(0);
+  const [cellLayouts, setCellLayouts] = useState<Record<number, { x: number; width: number }>>({});
+
+  const activeDayIdx = ACTIVE_SEQUENCE[seqPos];
+  const circleX = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
+  const rowsSlideX = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
+  const rowsOpacity = useRef(HAS_ANIMATED ? new Animated.Value(1) : null);
+
+  useEffect(() => {
+    if (prefersReducedMotion) return;
+    const interval = setInterval(() => {
+      setSeqPos((prev) => (prev + 1) % ACTIVE_SEQUENCE.length);
+    }, 2350);
+    return () => clearInterval(interval);
+  }, [prefersReducedMotion]);
+
+  useEffect(() => {
+    const layout = cellLayouts[activeDayIdx];
+    if (HAS_ANIMATED && layout && circleX.current) {
+      const targetX = layout.x + (layout.width - 34) / 2;
+      if (prefersReducedMotion) {
+        circleX.current.setValue(targetX);
+      } else {
+        Animated.spring(circleX.current, {
+          toValue: targetX,
+          stiffness: 250,
+          damping: 23,
+          mass: 0.85,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }).start();
+      }
+    }
+
+    if (HAS_ANIMATED && rowsSlideX.current && rowsOpacity.current && !prefersReducedMotion) {
+      rowsSlideX.current.setValue(20);
+      rowsOpacity.current.setValue(0);
+      Animated.parallel([
+        Animated.spring(rowsSlideX.current, {
+          toValue: 0,
+          stiffness: 240,
+          damping: 22,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(rowsOpacity.current, {
+          toValue: 1,
+          duration: 240,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]).start();
+    }
+  }, [activeDayIdx, cellLayouts, prefersReducedMotion]);
+
+  const handleCellLayout = (idx: number) => (e: LayoutChangeEvent) => {
+    const { x, width } = e.nativeEvent.layout;
+    setCellLayouts((prev) => {
+      if (prev[idx] && Math.abs(prev[idx].x - x) < 0.5) return prev;
+      return { ...prev, [idx]: { x, width } };
+    });
+  };
+
+  const dayPlan = SCHEDULES[activeDayIdx] || SCHEDULES[1];
 
   return (
-    <View style={styles.container}>
-      {/* Top Sub-Nav */}
-      <OnboardingSubNav
-        onBack={onBack}
-        badgeLabel="Time Sync"
-        stepIndicator="03/05"
-        moduleAccent="calendar"
-      />
-
-      {/* Narrative Header */}
-      <View style={styles.narrativeHeader}>
-        <View style={styles.badgeRow}>
-          <Clock size={15} color={calendarAccent.primary} strokeWidth={2.4} />
-          <Text
-            style={[
-              styles.badgeText,
-              { fontFamily: fonts.semiBold, color: calendarAccent.primary },
-            ]}
-          >
-            CHRONOS ARCHITECTURE
-          </Text>
-        </View>
-
-        <Text style={[styles.headline, { fontFamily: fonts.bold, color: colors.textPrimary }]}>
-          Make Every Moment Count.
-        </Text>
-
-        <Text style={[styles.paragraph, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
-          Plan your days, organise your schedule, and stay ahead of important events
-          with predictive cadence.
-        </Text>
-      </View>
-
-      {/* Interactive Mock Viewport Stage */}
-      <View
-        style={[
-          shadows.elevated,
-          styles.calendarStage,
-          {
-            borderRadius: radii.xl,
-            backgroundColor: colors.surfacePrimary,
-            borderColor: colors.borderSubtle,
-          },
-        ]}
+    <View testID="onboarding-slide-calendar" style={styles.container}>
+      {/* Layered Frosted-Glass Calendar Preview */}
+      <GlassSurface
+        variant="card"
+        glowTone="blue"
+        style={styles.previewCard}
+        contentStyle={styles.previewInner}
       >
-        {/* Floating Urgent Notification Banner */}
-        <View
-          style={[
-            styles.urgentBanner,
-            {
-              backgroundColor: colors.surfaceSecondary,
-              borderColor: colors.borderActive,
-              borderRadius: radii.card,
-            },
-          ]}
-        >
-          <View style={styles.urgentLeftCol}>
-            <View
-              style={[
-                styles.urgentIconCircle,
-                {
-                  backgroundColor: calendarAccent.tint,
-                  borderColor: calendarAccent.border,
-                },
-              ]}
-            >
-              <BellRing size={18} color={calendarAccent.primary} strokeWidth={2.4} />
-              <View style={[styles.urgentPingDot, { backgroundColor: calendarAccent.primary }]} />
-            </View>
-            <View style={styles.urgentTextCol}>
-              <View style={styles.urgentMetaRow}>
-                <Text
-                  style={[
-                    styles.urgentMetaHighlight,
-                    typography.tabular,
-                    { fontFamily: fonts.semiBold, color: calendarAccent.primary },
-                  ]}
-                >
-                  In 15 Mins
-                </Text>
-                <View style={[styles.metaDot, { backgroundColor: colors.textMuted }]} />
-                <Text
-                  style={[
-                    styles.urgentMetaLocation,
-                    { fontFamily: fonts.regular, color: colors.textSecondary },
-                  ]}
-                >
-                  Studio A
-                </Text>
-              </View>
-              <Text
-                style={[styles.urgentTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}
-                numberOfLines={1}
-              >
-                Design Sprint Sync
-              </Text>
-            </View>
-          </View>
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.joinButton,
-              {
-                backgroundColor: calendarAccent.primary,
-                borderRadius: radii.pill,
-                shadowColor: calendarAccent.primary,
-              },
-              pressed && styles.buttonPressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Join meeting"
-          >
-            <Text style={[styles.joinText, { fontFamily: fonts.semiBold, color: calendarAccent.onPrimary }]}>
-              Join
-            </Text>
-            <Video size={14} color={calendarAccent.onPrimary} strokeWidth={2.4} />
-          </Pressable>
-        </View>
-
-        {/* Week Calendar Horizon Bar */}
-        <View
-          style={[
-            styles.horizonWrap,
-            {
-              backgroundColor: colors.backgroundSecondary,
-              borderRadius: radii.card,
-              borderColor: colors.borderSubtle,
-            },
-          ]}
-        >
-          <View style={styles.horizonHeader}>
-            <Text style={[styles.horizonMonth, { fontFamily: fonts.semiBold, color: colors.textSecondary }]}>
-              October 2025
-            </Text>
-            <View style={styles.horizonWeekTag}>
-              <Sliders size={12} color={calendarAccent.primary} strokeWidth={2.4} />
-              <Text
-                style={[
-                  styles.horizonWeekText,
-                  typography.tabular,
-                  { fontFamily: fonts.semiBold, color: calendarAccent.primary },
-                ]}
-              >
-                Week 43
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.daysGrid}>
-            {days.map((d, idx) => {
-              const isSelected = idx === selectedDayIndex;
-              return (
-                <Pressable
-                  key={`day-${d.date}`}
-                  onPress={() => setSelectedDayIndex(idx)}
-                  style={[
-                    styles.dayCell,
-                    { borderRadius: radii.control },
-                    isSelected
-                      ? {
-                          backgroundColor: calendarAccent.primary,
-                          shadowColor: calendarAccent.primary,
-                          shadowOffset: { width: 0, height: 3 },
-                          shadowOpacity: 0.35,
-                          shadowRadius: 8,
-                          elevation: 3,
-                        }
-                      : undefined,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${d.label} ${d.date}`}
-                >
-                  <Text
-                    style={[
-                      styles.dayLabelText,
-                      {
-                        fontFamily: isSelected ? fonts.bold : fonts.medium,
-                        color: isSelected ? calendarAccent.onPrimary : colors.textMuted,
-                      },
-                    ]}
-                  >
-                    {d.label}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.dayDateText,
-                      typography.tabular,
-                      {
-                        fontFamily: isSelected ? fonts.bold : fonts.semiBold,
-                        color: isSelected ? calendarAccent.onPrimary : colors.textPrimary,
-                      },
-                    ]}
-                  >
-                    {d.date}
-                  </Text>
-                  {isSelected ? (
-                    <View style={[styles.dayDot, { backgroundColor: calendarAccent.onPrimary }]} />
-                  ) : d.hasDot ? (
-                    <View style={[styles.dayDot, { backgroundColor: calendarAccent.primary, opacity: 0.7 }]} />
-                  ) : (
-                    <View style={styles.dayDotPlaceholder} />
-                  )}
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Timeline of Events Section with Vertical Backbone */}
-        <View style={styles.timelineSection}>
-          <View style={[styles.timelineBackbone, { backgroundColor: colors.borderSubtle }]} />
-
-          <View style={styles.timelineEventsList}>
-            {/* Timeline Item 1: 09:30 AM Sync */}
-            <View style={styles.timelineItem}>
-              <View
-                style={[
-                  styles.timelineNode,
-                  { backgroundColor: colors.surfacePrimary, borderColor: colors.borderSubtle },
-                ]}
-              >
-                <View style={[styles.nodeDot, { backgroundColor: calendarAccent.primary }]} />
-              </View>
-              <View
-                style={[
-                  styles.eventCard,
-                  {
-                    backgroundColor: colors.surfaceSecondary,
-                    borderRadius: radii.control,
-                    borderColor: colors.borderSubtle,
-                  },
-                ]}
-              >
-                <View style={styles.eventHeaderRow}>
-                  <Text
-                    style={[
-                      styles.eventTimeText,
-                      typography.tabular,
-                      { fontFamily: fonts.medium, color: colors.textSecondary },
-                    ]}
-                  >
-                    09:30 AM – 10:30 AM
-                  </Text>
-                  <View
-                    style={[
-                      styles.liveTag,
-                      { backgroundColor: calendarAccent.tint, borderRadius: radii.pill },
-                    ]}
-                  >
-                    <Text style={[styles.liveTagText, { fontFamily: fonts.semiBold, color: calendarAccent.primary }]}>
-                      Video Call
-                    </Text>
-                  </View>
-                </View>
-                <Text style={[styles.eventTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
-                  Design Sprint Sync
-                </Text>
-                <Text style={[styles.eventSubtitle, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
-                  Video Conference • Studio A
-                </Text>
-              </View>
-            </View>
-
-            {/* Timeline Item 2: 01:30 PM Deep Work Block */}
-            <View style={styles.timelineItem}>
-              <View
-                style={[
-                  styles.timelineNode,
-                  { backgroundColor: colors.surfacePrimary, borderColor: colors.borderSubtle },
-                ]}
-              >
-                <View style={[styles.nodeDot, { backgroundColor: copilotAccent.primary }]} />
-              </View>
-              <View
-                style={[
-                  styles.eventCard,
-                  {
-                    backgroundColor: colors.surfaceIntelligence,
-                    borderRadius: radii.control,
-                    borderColor: colors.surfaceIntelligenceBorder,
-                  },
-                ]}
-              >
-                <View style={styles.eventHeaderRow}>
-                  <Text
-                    style={[
-                      styles.eventTimeText,
-                      typography.tabular,
-                      { fontFamily: fonts.medium, color: colors.textSecondary },
-                    ]}
-                  >
-                    01:30 PM – 03:00 PM
-                  </Text>
-                  <View
-                    style={[
-                      styles.autoMuteTag,
-                      {
-                        backgroundColor: colors.cyanTint,
-                        borderColor: colors.borderActive,
-                        borderRadius: radii.pill,
-                      },
-                    ]}
-                  >
-                    <MinusCircle size={11} color={colors.accentCyan} strokeWidth={2.4} />
-                    <Text style={[styles.autoMuteText, { fontFamily: fonts.semiBold, color: colors.accentCyan }]}>
-                      Auto-Mute
-                    </Text>
-                  </View>
-                </View>
-
-                <Text style={[styles.eventTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
-                  Deep Work Block
-                </Text>
-                <Text style={[styles.eventSubtitle, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
-                  System Architecture & Specs
-                </Text>
-
-                {/* Progress bar inside deep work */}
-                <View style={[styles.deepWorkProgressTrack, { backgroundColor: colors.surfaceTertiary }]}>
-                  <View
-                    style={[
-                      styles.deepWorkProgressFill,
-                      { width: '72%', backgroundColor: calendarAccent.primary },
-                    ]}
-                  />
-                </View>
-                <View style={styles.deepWorkMetaRow}>
-                  <Text style={[styles.deepWorkShieldText, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
-                    Shielding 4 notifications
-                  </Text>
-                  <Text
-                    style={[
-                      styles.deepWorkPercentText,
-                      typography.tabular,
-                      { fontFamily: fonts.semiBold, color: calendarAccent.primary },
-                    ]}
-                  >
-                    72% Completed
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            {/* Timeline Item 3: 04:00 PM Strategy Review */}
-            <View style={styles.timelineItem}>
-              <View
-                style={[
-                  styles.timelineNode,
-                  { backgroundColor: colors.surfacePrimary, borderColor: colors.borderSubtle },
-                ]}
-              >
-                <View style={[styles.nodeDot, { backgroundColor: colors.textMuted }]} />
-              </View>
-              <View
-                style={[
-                  styles.eventCard,
-                  {
-                    backgroundColor: colors.surfaceSecondary,
-                    borderRadius: radii.control,
-                    borderColor: colors.borderSubtle,
-                  },
-                ]}
-              >
-                <View style={styles.eventHeaderRow}>
-                  <Text
-                    style={[
-                      styles.eventTimeText,
-                      typography.tabular,
-                      { fontFamily: fonts.medium, color: colors.textSecondary },
-                    ]}
-                  >
-                    04:00 PM • 1 hr
-                  </Text>
-                  <Calendar size={14} color={colors.textMuted} />
-                </View>
-                <Text style={[styles.eventTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
-                  Quarterly Strategy Review
-                </Text>
-                <Text style={[styles.eventSubtitle, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
-                  Executive Boardroom 02
-                </Text>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Quick Stats Pill Ribbon */}
-        <View style={styles.statsRibbon}>
-          <View
-            style={[
-              styles.statCard,
-              {
-                backgroundColor: colors.backgroundSecondary,
-                borderRadius: radii.control,
-                borderColor: colors.borderSubtle,
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.statIconBox,
-                {
-                  borderRadius: radii.sm,
-                  backgroundColor: calendarAccent.tint,
-                  borderColor: calendarAccent.border,
-                },
-              ]}
-            >
-              <Timer size={16} color={calendarAccent.primary} strokeWidth={2.4} />
-            </View>
-            <View>
-              <Text style={[styles.statLabel, { fontFamily: fonts.medium, color: colors.textSecondary }]}>
-                Free Buffer
-              </Text>
-              <Text
-                style={[
-                  styles.statValue,
-                  typography.tabular,
-                  { fontFamily: fonts.semiBold, color: colors.textPrimary },
-                ]}
-              >
-                1h 45m
-              </Text>
-            </View>
-          </View>
-
-          <View
-            style={[
-              styles.statCard,
-              {
-                backgroundColor: colors.backgroundSecondary,
-                borderRadius: radii.control,
-                borderColor: colors.borderSubtle,
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.statIconBox,
-                {
-                  borderRadius: radii.sm,
-                  backgroundColor: calendarAccent.tint,
-                  borderColor: calendarAccent.border,
-                },
-              ]}
-            >
-              <BarChart2 size={16} color={calendarAccent.primary} strokeWidth={2.4} />
-            </View>
-            <View>
-              <Text style={[styles.statLabel, { fontFamily: fonts.medium, color: colors.textSecondary }]}>
-                Flow Score
-              </Text>
-              <Text
-                style={[
-                  styles.statValueAccent,
-                  typography.tabular,
-                  { fontFamily: fonts.bold, color: calendarAccent.primary },
-                ]}
-              >
-                94%
-              </Text>
-            </View>
-          </View>
-        </View>
-      </View>
-
-      {/* Interactive Micro-Hint */}
-      <View style={styles.hintWrap}>
-        <View style={styles.hintRow}>
-          <Sparkles size={13} color={copilotAccent.primary} strokeWidth={2.4} />
-          <Text style={[styles.hintText, { fontFamily: fonts.medium, color: colors.textSecondary }]}>
-            Dynamic Smart Rescheduling active
+        <View style={styles.headerRow}>
+          <Text style={[styles.monthTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}>
+            Schedule · Oct
           </Text>
+          <View style={styles.headerRight}>
+            <View
+              style={[
+                styles.openPill,
+                { backgroundColor: colors.blueTint, borderRadius: radii.pill },
+              ]}
+            >
+              <Text style={[styles.openText, { fontFamily: fonts.semiBold, color: colors.accentBlue }]}>
+                {dayPlan.openLabel}
+              </Text>
+            </View>
+          </View>
         </View>
-        <Text style={[styles.hintLink, { fontFamily: fonts.semiBold, color: calendarAccent.primary }]}>
-          Preview AI slotting
-        </Text>
-      </View>
+
+        {/* Frosted 7-Day Strip with Spring-Gliding Active Circle */}
+        <GlassSurface variant="inset" contentStyle={styles.stripBar}>
+          {HAS_ANIMATED && cellLayouts[activeDayIdx] && circleX.current ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.glidingCircle,
+                shadows.subtle,
+                {
+                  backgroundColor: colors.accentCyan,
+                  transform: [{ translateX: circleX.current }],
+                },
+              ]}
+            />
+          ) : null}
+
+          {WEEK_STRIP.map((d, idx) => {
+            const isActive = idx === activeDayIdx;
+            const showFallbackBg = isActive && (!HAS_ANIMATED || !cellLayouts[activeDayIdx]);
+            return (
+              <View key={d.num} onLayout={handleCellLayout(idx)} style={styles.dayCell}>
+                <Text style={[styles.dayLetter, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+                  {d.letter}
+                </Text>
+                <View
+                  style={[
+                    styles.dayNumCircle,
+                    showFallbackBg ? { backgroundColor: colors.accentCyan } : undefined,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.dayNum,
+                      typography.tabular,
+                      {
+                        fontFamily: fonts.semiBold,
+                        color: isActive ? colors.onAccentCyan : colors.textPrimary,
+                      },
+                    ]}
+                  >
+                    {d.num}
+                  </Text>
+                </View>
+              </View>
+            );
+          })}
+        </GlassSurface>
+
+        {/* Directionally Sliding Organized Schedule Rows */}
+        <Animated.View
+          style={[
+            styles.eventsStack,
+            HAS_ANIMATED && rowsSlideX.current && rowsOpacity.current && !prefersReducedMotion
+              ? {
+                  opacity: rowsOpacity.current,
+                  transform: [{ translateX: rowsSlideX.current }],
+                }
+              : undefined,
+          ]}
+        >
+          {dayPlan.events.map((ev) => {
+            const isFocus = ev.kind === 'focus';
+            return (
+              <GlassSurface
+                key={`${activeDayIdx}-${ev.time}`}
+                variant="inset"
+                glowTone={isFocus ? 'green' : 'none'}
+                contentStyle={styles.eventCardInner}
+              >
+                <Text
+                  style={[
+                    styles.eventTime,
+                    typography.tabular,
+                    { fontFamily: fonts.semiBold, color: colors.textPrimary },
+                  ]}
+                >
+                  {ev.time}
+                </Text>
+                <View
+                  style={[
+                    styles.accentBar,
+                    {
+                      backgroundColor: isFocus ? colors.success : colors.accentBlue,
+                    },
+                  ]}
+                />
+                <View style={styles.eventTextCol}>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.eventTitle, { fontFamily: fonts.semiBold, color: colors.textPrimary }]}
+                  >
+                    {ev.title}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.eventTag,
+                      {
+                        fontFamily: fonts.regular,
+                        color: isFocus ? colors.success : colors.textMuted,
+                      },
+                    ]}
+                  >
+                    {ev.tag}
+                  </Text>
+                </View>
+                {isFocus ? (
+                  <ShieldCheck size={16} color={colors.success} strokeWidth={2.2} />
+                ) : null}
+              </GlassSurface>
+            );
+          })}
+        </Animated.View>
+
+        <View style={styles.cardFooter}>
+          <SamplePreviewBadge label="Sample schedule preview" />
+        </View>
+      </GlassSurface>
+
+      {/* Editorial Copy */}
+      <OnboardingSlideHeader
+        eyebrow="CALENDAR & SCHEDULE"
+        eyebrowColor={colors.accentBlue}
+        title="Protect your deep focus blocks."
+        subtitle="Glide effortlessly across your week with conflict-aware timelines that fit focus sessions into open windows."
+      />
     </View>
   );
 };
@@ -522,307 +304,109 @@ export const CalendarScreen: React.FC<CalendarScreenProps> = ({ onBack }) => {
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    paddingHorizontal: OnboardingSpacing.gutter,
     alignItems: 'center',
+    paddingHorizontal: 20,
+    gap: 22,
   },
-  narrativeHeader: {
+  previewCard: {
     width: '100%',
-    marginTop: OnboardingSpacing.sm,
-    marginBottom: OnboardingSpacing.md,
   },
-  badgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: OnboardingSpacing.sm,
+  previewInner: {
+    padding: 16,
+    gap: 12,
   },
-  badgeText: {
-    fontSize: 11,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
-  headline: {
-    fontSize: 26,
-    lineHeight: 33,
-    letterSpacing: -0.4,
-    marginBottom: OnboardingSpacing.xs,
-  },
-  paragraph: {
-    fontSize: 14,
-    lineHeight: 21,
-  },
-  calendarStage: {
-    width: '100%',
-    borderWidth: 1,
-    padding: OnboardingSpacing.md,
-    gap: OnboardingSpacing.md,
-  },
-  urgentBanner: {
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderWidth: 1,
-    padding: OnboardingSpacing.sm + 4,
-  },
-  urgentLeftCol: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-  },
-  urgentIconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  urgentPingDot: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  urgentTextCol: {
-    flex: 1,
-  },
-  urgentMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  urgentMetaHighlight: {
-    fontSize: 11,
-    textTransform: 'uppercase',
-  },
-  metaDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-  },
-  urgentMetaLocation: {
-    fontSize: 11,
-  },
-  urgentTitle: {
-    fontSize: 13,
-    marginTop: 1,
-  },
-  joinButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  joinText: {
-    fontSize: 12,
-  },
-  horizonWrap: {
-    borderWidth: 1,
-    padding: OnboardingSpacing.sm + 4,
     gap: 8,
   },
-  horizonHeader: {
+  monthTitle: {
+    fontSize: 14.5,
+    lineHeight: 19,
+    letterSpacing: -0.2,
+  },
+  headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 2,
   },
-  horizonMonth: {
-    fontSize: 11,
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
+  openPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
-  horizonWeekTag: {
+  openText: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
+  stripBar: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    position: 'relative',
   },
-  horizonWeekText: {
-    fontSize: 11,
-  },
-  daysGrid: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 4,
+  glidingCircle: {
+    position: 'absolute',
+    bottom: 10,
+    left: 6,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    zIndex: 0,
   },
   dayCell: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 7,
-    backgroundColor: 'transparent',
+    gap: 5,
+    zIndex: 1,
   },
-  dayLabelText: {
-    fontSize: 10,
-  },
-  dayDateText: {
-    fontSize: 13,
-    marginTop: 2,
-  },
-  dayDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    marginTop: 3,
-  },
-  dayDotPlaceholder: {
-    width: 4,
-    height: 4,
-    marginTop: 3,
-  },
-  timelineSection: {
-    position: 'relative',
-    paddingLeft: 4,
-  },
-  timelineBackbone: {
-    position: 'absolute',
-    left: 10,
-    top: 10,
-    bottom: 10,
-    width: 2,
-    borderRadius: 1,
-  },
-  timelineEventsList: {
-    gap: 10,
-    paddingLeft: 22,
-  },
-  timelineItem: {
-    position: 'relative',
-  },
-  timelineNode: {
-    position: 'absolute',
-    left: -20,
-    top: 12,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 2,
-  },
-  nodeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  eventCard: {
-    borderWidth: 1,
-    padding: OnboardingSpacing.sm + 4,
-    gap: 3,
-  },
-  eventHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  eventTimeText: {
+  dayLetter: {
     fontSize: 11,
+    lineHeight: 14,
   },
-  liveTag: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-  },
-  liveTagText: {
-    fontSize: 9,
-  },
-  autoMuteTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderWidth: 1,
-  },
-  autoMuteText: {
-    fontSize: 9,
-  },
-  eventTitle: {
-    fontSize: 13,
-  },
-  eventSubtitle: {
-    fontSize: 11,
-  },
-  deepWorkProgressTrack: {
-    width: '100%',
-    height: 5,
-    borderRadius: 2.5,
-    marginTop: 4,
-    overflow: 'hidden',
-  },
-  deepWorkProgressFill: {
-    height: '100%',
-    borderRadius: 2.5,
-  },
-  deepWorkMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 2,
-  },
-  deepWorkShieldText: {
-    fontSize: 10,
-  },
-  deepWorkPercentText: {
-    fontSize: 10,
-  },
-  statsRibbon: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  statCard: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: OnboardingSpacing.sm + 2,
-    borderWidth: 1,
-  },
-  statIconBox: {
+  dayNumCircle: {
     width: 34,
     height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
   },
-  statLabel: {
-    fontSize: 10,
+  dayNum: {
+    fontSize: 13.5,
+    lineHeight: 17,
   },
-  statValue: {
-    fontSize: 13,
+  eventsStack: {
+    gap: 8,
   },
-  statValueAccent: {
-    fontSize: 13,
-  },
-  hintWrap: {
-    width: '100%',
+  eventCardInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 4,
-    marginTop: OnboardingSpacing.md,
+    gap: 11,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
   },
-  hintRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  eventTime: {
+    width: 42,
+    fontSize: 12.5,
+    lineHeight: 16,
   },
-  hintText: {
-    fontSize: 11,
+  accentBar: {
+    width: 3.5,
+    height: 28,
+    borderRadius: 2,
   },
-  hintLink: {
-    fontSize: 11,
+  eventTextCol: {
+    flex: 1,
+    gap: 2,
   },
-  buttonPressed: {
-    opacity: 0.75,
+  eventTitle: {
+    fontSize: 13.5,
+    lineHeight: 18,
+  },
+  eventTag: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
+  cardFooter: {
+    alignItems: 'flex-end',
   },
 });

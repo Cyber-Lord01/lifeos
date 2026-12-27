@@ -308,3 +308,114 @@ def logout(
 
     db.commit()
     return {"message": "Logged out successfully"}
+
+
+# ---------------------------------------------------------------------------
+# Forgot Password & Password Reset (Part 4 §12)
+# ---------------------------------------------------------------------------
+import secrets as _secrets
+from pydantic import BaseModel as _BaseModel, Field as _Field
+
+_RESET_CODES: dict[str, tuple[str, datetime]] = {}
+
+
+class ForgotPasswordRequest(_BaseModel):
+    email: str = _Field(..., min_length=3, max_length=255)
+
+
+class ResetPasswordRequest(_BaseModel):
+    email: str = _Field(..., min_length=3, max_length=255)
+    code: str = _Field(..., min_length=6, max_length=6)
+    new_password: str = _Field(..., min_length=8, max_length=128)
+
+
+import json as _json
+import os as _os
+import urllib.request as _urllib_request
+
+
+def _send_brevo_reset_email(to_email: str, code: str) -> bool:
+    api_key = (_os.environ.get("BREVO_API_KEY") or "").strip()
+    sender_email = (_os.environ.get("BREVO_SENDER_EMAIL") or "").strip()
+    if not api_key or not sender_email:
+        return False
+    payload = _json.dumps({
+        "sender": {"name": "LifeOS", "email": sender_email},
+        "to": [{"email": to_email}],
+        "subject": "Your LifeOS Password Reset Code",
+        "htmlContent": (
+            "<div style='font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px;'>"
+            "<h2 style='margin:0 0 12px;color:#111214;'>Reset your LifeOS password</h2>"
+            "<p style='color:#4b5563;font-size:15px;'>Use this 6-digit code to reset your password. "
+            "It expires in 15 minutes.</p>"
+            f"<div style='font-size:28px;font-weight:700;letter-spacing:6px;padding:16px 20px;"
+            f"background:#f3f4f6;border-radius:12px;text-align:center;color:#111214;margin:20px 0;'>{code}</div>"
+            "<p style='color:#6b7280;font-size:13px;'>If you didn't request this, you can safely ignore this email.</p>"
+            "</div>"
+        ),
+    }).encode("utf-8")
+    req = _urllib_request.Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=payload,
+        method="POST",
+        headers={
+            "api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with _urllib_request.urlopen(req, timeout=8.0) as resp:
+            return 200 <= resp.status < 300
+    except Exception:
+        return False
+
+
+@router.post("/forgot-password")
+def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        return {
+            "message": "If an account exists for this email, a 6-digit reset code has been sent."
+        }
+    code = f"{_secrets.randbelow(1000000):06d}"
+    expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=15)
+    _RESET_CODES[email] = (code, expires_at)
+    emailed = _send_brevo_reset_email(email, code)
+    if emailed:
+        return {
+            "message": "We sent a 6-digit reset code to your email. It expires in 15 minutes.",
+            "email_sent": True,
+        }
+    return {
+        "message": "A 6-digit reset code has been generated. It expires in 15 minutes.",
+        "reset_code": code,
+        "email_sent": False,
+    }
+
+
+@router.post("/reset-password")
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    record = _RESET_CODES.get(email)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if not record or record[0] != payload.code.strip() or record[1] < now:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset code.",
+        )
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Account not found.",
+        )
+    user.hashed_password = get_password_hash(payload.new_password)
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id,
+        RefreshToken.revoked == False,  # noqa: E712
+    ).update({"revoked": True, "revoked_at": now})
+    db.commit()
+    _RESET_CODES.pop(email, None)
+    return {"message": "Password updated successfully. You can now sign in."}

@@ -1530,6 +1530,9 @@ test('Stage 5.0-M3 Frontend AI Task Action Confirmation Tests', async (suite) =>
       await React.act(async () => {
         await latestCtx.sendChatMessage('Remind me to renew my passport');
       });
+      await React.act(async () => {
+        await new Promise((r) => setTimeout(r, 450));
+      });
 
       const renderedBeforeConfirm = collectDomText(dom.rootNode);
       assert.ok(renderedBeforeConfirm.includes('This Task will only be created after you confirm.'));
@@ -1912,6 +1915,9 @@ test('Stage 5.0-M3 Frontend AI Task Action Confirmation Tests', async (suite) =>
       await React.act(async () => {
         await latestCtx.sendChatMessage('Mark File expense report done');
       });
+      await React.act(async () => {
+        await new Promise((r) => setTimeout(r, 450));
+      });
       assert.strictEqual(
         latestCtx.tasks.find((t) => t.id === targetClientId).completed,
         false,
@@ -1968,6 +1974,9 @@ test('Stage 5.0-M3 Frontend AI Task Action Confirmation Tests', async (suite) =>
       clearPressHandlers();
       await React.act(async () => {
         await latestCtx.sendChatMessage('Complete File expense report now');
+      });
+      await React.act(async () => {
+        await new Promise((r) => setTimeout(r, 450));
       });
       const confirmBtn = getPressHandler('confirm-pending-task-btn');
       const liveMsg = latestCtx.chatMessages[latestCtx.chatMessages.length - 1];

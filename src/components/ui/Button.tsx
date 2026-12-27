@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -11,6 +11,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import * as RN from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { ThemeColors } from '../../constants/designTokens';
 import { useTheme } from '../../context/ThemeContext';
 
@@ -38,51 +39,72 @@ export interface ButtonProps {
 interface VariantVisuals {
   backgroundColor: string;
   pressedBackgroundColor: string;
+  hoverBackgroundColor: string;
   borderColor: string;
+  hoverBorderColor: string;
   borderWidth: number;
   textColor: string;
 }
 
+const SAFE_ABSOLUTE_FILL: ViewStyle = StyleSheet?.absoluteFill ?? {
+  position: 'absolute',
+  left: 0,
+  right: 0,
+  top: 0,
+  bottom: 0,
+};
+
 function resolveButtonVisuals(
   colors: ThemeColors,
   variant: ButtonVariant,
-  tone: PrimaryButtonTone
+  tone: PrimaryButtonTone,
+  isDark: boolean
 ): VariantVisuals {
   const table: Record<ButtonVariant, VariantVisuals> = {
     primary:
       tone === 'blue'
         ? {
             backgroundColor: colors.accentBlue,
-            pressedBackgroundColor: '#3176EB',
+            pressedBackgroundColor: isDark ? '#2563EB' : '#1D4ED8',
+            hoverBackgroundColor: isDark ? '#60A5FA' : '#3B82F6',
             borderColor: colors.accentBlue,
+            hoverBorderColor: isDark ? '#60A5FA' : '#3B82F6',
             borderWidth: 1,
             textColor: colors.onAccentBlue,
           }
         : {
             backgroundColor: colors.accentCyan,
-            pressedBackgroundColor: '#25BFE0',
+            pressedBackgroundColor: isDark ? '#D5D9E2' : '#090A0C',
+            hoverBackgroundColor: isDark ? '#E6E9EF' : '#262930',
             borderColor: colors.accentCyan,
+            hoverBorderColor: isDark ? '#E6E9EF' : '#262930',
             borderWidth: 1,
             textColor: colors.onAccentCyan,
           },
     secondary: {
       backgroundColor: colors.surfaceSecondary,
       pressedBackgroundColor: colors.surfaceTertiary,
+      hoverBackgroundColor: colors.surfaceTertiary,
       borderColor: colors.borderSubtle,
+      hoverBorderColor: colors.borderActive,
       borderWidth: 1,
       textColor: colors.textPrimary,
     },
     destructive: {
       backgroundColor: colors.danger,
-      pressedBackgroundColor: '#D95661',
+      pressedBackgroundColor: isDark ? '#EF4444' : '#B91C1C',
+      hoverBackgroundColor: isDark ? '#FCA5A5' : '#EF4444',
       borderColor: colors.danger,
+      hoverBorderColor: isDark ? '#FCA5A5' : '#EF4444',
       borderWidth: 1,
       textColor: colors.onDanger,
     },
     ghost: {
       backgroundColor: 'transparent',
       pressedBackgroundColor: colors.surfaceTertiary,
+      hoverBackgroundColor: colors.surfaceSecondary,
       borderColor: 'transparent',
+      hoverBorderColor: colors.borderSubtle,
       borderWidth: 1,
       textColor: colors.textSecondary,
     },
@@ -98,7 +120,8 @@ const SIZE_STYLES: Record<ButtonSize, { minHeight: number; paddingHorizontal: nu
 
 /**
  * Reusable Obsidian Intelligence action button supporting primary, secondary,
- * destructive, and ghost variants with >= 44px default touch target and loading state.
+ * destructive, and ghost variants with >= 44px default touch target, subtle gradient
+ * depth on primary CTAs, desktop Web hover feedback, and loading state.
  */
 export function Button({
   label,
@@ -116,11 +139,14 @@ export function Button({
   testID,
   accessibilityLabel,
 }: ButtonProps) {
-  const { colors, radii, fonts, shadows } = useTheme();
+  const { colors, radii, fonts, shadows, isDark } = useTheme();
+  const [hovered, setHovered] = useState(false);
+
   const isDisabled = disabled || loading;
-  const visuals = resolveButtonVisuals(colors, variant, tone);
+  const visuals = resolveButtonVisuals(colors, variant, tone, isDark);
   const sizeMetrics = SIZE_STYLES[size];
   const PressableComp = (RN as { Pressable?: React.ComponentType<any> }).Pressable;
+  const isWebHover = Platform.OS === 'web' && hovered && !isDisabled;
 
   const content = (
     <View style={styles.contentRow}>
@@ -150,16 +176,26 @@ export function Button({
   const baseContainerStyle: ViewStyle = {
     minHeight: sizeMetrics.minHeight,
     paddingHorizontal: sizeMetrics.paddingHorizontal,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     borderWidth: visuals.borderWidth,
-    borderColor: visuals.borderColor,
-    backgroundColor: visuals.backgroundColor,
+    borderColor: isWebHover ? visuals.hoverBorderColor : visuals.borderColor,
+    backgroundColor: isWebHover ? visuals.hoverBackgroundColor : visuals.backgroundColor,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+    position: 'relative',
     opacity: isDisabled ? 0.52 : 1,
     alignSelf: fullWidth ? 'stretch' : 'auto',
     ...(variant === 'primary' ? shadows.subtle : {}),
-    ...(Platform.OS === 'web' ? ({ cursor: isDisabled ? 'not-allowed' : 'pointer' } as ViewStyle) : {}),
+    ...(Platform.OS === 'web'
+      ? ({
+          cursor: isDisabled ? 'not-allowed' : 'pointer',
+          transitionProperty: 'border-color, background-color, transform, opacity, box-shadow',
+          transitionDuration: '160ms',
+          transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          ...(isWebHover ? { transform: [{ translateY: -1 }] } : {}),
+        } as ViewStyle)
+      : {}),
   };
 
   if (PressableComp) {
@@ -171,9 +207,15 @@ export function Button({
         accessibilityState={{ disabled: isDisabled, busy: loading }}
         disabled={isDisabled}
         onPress={onPress}
+        onHoverIn={() => setHovered(true)}
+        onHoverOut={() => setHovered(false)}
         style={({ pressed }: { pressed: boolean }) => [
           baseContainerStyle,
-          pressed && !isDisabled && { backgroundColor: visuals.pressedBackgroundColor },
+          pressed &&
+            !isDisabled && {
+              backgroundColor: visuals.pressedBackgroundColor,
+              transform: [{ scale: 0.975 }],
+            },
           style,
         ]}
       >
@@ -199,6 +241,14 @@ export function Button({
 }
 
 const styles = StyleSheet.create({
+  specularSheen: {
+    position: 'absolute',
+    top: 0,
+    left: 10,
+    right: 10,
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.34)',
+  },
   contentRow: {
     flexDirection: 'row',
     alignItems: 'center',

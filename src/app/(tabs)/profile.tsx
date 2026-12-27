@@ -1,26 +1,59 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { useRouter, useLocalSearchParams } from 'expo-router';
-import { CheckCircle2 } from 'lucide-react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Compass } from 'lucide-react-native';
+import * as SafeAreaContext from 'react-native-safe-area-context';
+
+let OptionalAsyncStorage: {
+  removeItem: (key: string) => Promise<void>;
+} | null = null;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const mod = require('@react-native-async-storage/async-storage');
+  OptionalAsyncStorage = mod?.default ?? mod ?? null;
+} catch {
+  OptionalAsyncStorage = null;
+}
 import { ScreenContainer } from '../../components/common/ScreenContainer';
 import { FloatingCopilotPill } from '../../components/common/FloatingCopilotPill';
+import { APP_TOUR_STORAGE_KEY } from '../../components/common/LiquidGlassAppTour';
+import {
+  getActiveCurrency,
+  setActiveCurrency,
+  subscribeCurrencyChange,
+  SUPPORTED_CURRENCIES,
+} from '../../utils/currencyUtils';
 import { ProfileTopBar } from '../../components/profile/ProfileTopBar';
 import { ProfileIdentityCard } from '../../components/profile/ProfileIdentityCard';
 import {
-  ProfileSettingsSections,
   ProfileModalType,
+  ProfileSettingsSections,
 } from '../../components/profile/ProfileSettingsSections';
 import { ProfileActionModals } from '../../components/profile/ProfileActionModals';
-import { Colors, Fonts, Spacing, BorderRadius } from '../../constants/theme';
+import {
+  FloatingUndoToast,
+  SpringEntrance,
+} from '../../components/ui/MotionPrimitives';
+import { Spacing } from '../../constants/theme';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { useTheme } from '../../context/ThemeContext';
+import { getFloatingControlBottom } from '../../components/navigation/navConfig';
 import { isValidProfileModalType } from '../../types';
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const insets =
+    typeof SafeAreaContext.useSafeAreaInsets === 'function'
+      ? SafeAreaContext.useSafeAreaInsets()
+      : { top: 0, bottom: 0, left: 0, right: 0 };
+  const { colors, isDesktop, setPreference } = useTheme();
+  const toastBottom = getFloatingControlBottom(insets.bottom, isDesktop) + 56;
+
   const params = useLocalSearchParams<{ openModal?: string | string[] }>();
   const rawOpenModalParam = Array.isArray(params?.openModal)
     ? params.openModal[0]
     : params?.openModal;
+
   const {
     user,
     tasks,
@@ -56,7 +89,19 @@ export default function ProfileScreen() {
 
   const [activeModal, setActiveModal] = useState<ProfileModalType | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [currencyCode, setCurrencyCode] = useState<string>(() => getActiveCurrency());
+
+  useEffect(() => {
+    return subscribeCurrencyChange((next) => setCurrencyCode(next));
+  }, []);
   const lastConsumedRouteModalRef = useRef<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!rawOpenModalParam) {
@@ -88,10 +133,11 @@ export default function ProfileScreen() {
   }, [pendingProfileModal, rawOpenModalParam, consumePendingProfileModal, router]);
 
   const showFeedback = (message: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setFeedbackMessage(message);
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
       setFeedbackMessage((current) => (current === message ? null : current));
-    }, 3200);
+    }, 3000);
   };
 
   const handleToggleSetting = (
@@ -106,16 +152,14 @@ export default function ProfileScreen() {
 
     const labelMap: Record<typeof field, string> = {
       focusModeTriggers: nextValue
-        ? 'Focus Mode auto-silence enabled for meetings'
-        : 'Focus Mode auto-silence disabled',
+        ? 'Focus Mode auto-silence enabled'
+        : 'Focus Mode auto-silence paused',
       smartBillWarnings: nextValue
-        ? 'Smart Bill Due Warnings enabled (2 days prior)'
-        : 'Smart Bill Due Warnings paused',
-      hapticsEnabled: nextValue
-        ? 'Tactile Haptics enabled'
-        : 'Tactile Haptics muted',
+        ? 'Smart Bill Warnings enabled'
+        : 'Smart Bill Warnings paused',
+      hapticsEnabled: nextValue ? 'Tactile Haptics enabled' : 'Tactile Haptics muted',
       biometricLockEnabled: nextValue
-        ? 'Biometric App Lock preference saved (enforced on native builds)'
+        ? 'Biometric App Lock saved'
         : 'Biometric App Lock disabled',
     };
 
@@ -123,59 +167,161 @@ export default function ProfileScreen() {
   };
 
   const handleSelectTheme = (theme: 'system' | 'light' | 'dark') => {
+    setPreference(theme);
     updateUserProfile({ themePreference: theme });
     if (theme === 'light') {
-      showFeedback('Theme Environment: Serene Light active');
-    } else if (theme === 'system') {
-      showFeedback(
-        'Theme Environment: System saved (Serene Light palette active)'
-      );
+      showFeedback('Apple Studio Silver (Light) active');
+    } else if (theme === 'dark') {
+      showFeedback('Matte Studio Graphite (Dark) active');
     } else {
-      showFeedback(
-        'Theme Environment: Quiet Dark preference saved (Serene Light palette active)'
-      );
+      showFeedback('Theme synced with System');
     }
   };
 
   return (
-    <>
-      <ScreenContainer contentContainerStyle={styles.scrollContent}>
-        {/* 1. Top Application Bar */}
-        <ProfileTopBar
-          onEditProfilePress={() => setActiveModal('edit_profile')}
-          onNotificationsPress={() => setActiveModal('morning_briefing')}
-        />
+    <View style={[styles.root, { backgroundColor: colors.backgroundPrimary }]}>
+      <ScreenContainer themed contentContainerStyle={styles.scrollContent}>
+        {/* 1. Compact Floating Header Pill */}
+        <SpringEntrance delayMs={0} offsetY={12}>
+          <ProfileTopBar
+            onEditProfilePress={() => setActiveModal('edit_profile')}
+            onNotificationsPress={() => setActiveModal('morning_briefing')}
+          />
+        </SpringEntrance>
 
-        {/* Transient Feedback Toast Banner */}
-        {feedbackMessage && (
-          <View style={styles.feedbackBanner}>
-            <CheckCircle2 size={15} color={Colors.primary} strokeWidth={2.2} />
-            <Text style={styles.feedbackText}>{feedbackMessage}</Text>
+        {/* 2. Sculpted Identity Card */}
+        <SpringEntrance delayMs={55} offsetY={14}>
+          <ProfileIdentityCard
+            user={user}
+            onEditPress={() => setActiveModal('edit_profile')}
+          />
+        </SpringEntrance>
+
+        {/* 3. Grouped Apple Settings Cards (with Live Theme Switcher) */}
+        <SpringEntrance delayMs={110} offsetY={16}>
+          <ProfileSettingsSections
+            user={user}
+            isAuthenticated={isAuthenticated}
+            aiPermissions={aiPermissions}
+            aiPreferences={aiPreferences}
+            onOpenModal={(modalType) => setActiveModal(modalType)}
+            onToggleSetting={handleToggleSetting}
+            onSelectTheme={handleSelectTheme}
+          />
+        </SpringEntrance>
+
+        {/* 4. Currency Selector (Auto-detected + Manual Override) */}
+        <SpringEntrance delayMs={130} offsetY={16}>
+          <View
+            testID="profile-currency-card"
+            style={{
+              padding: 16,
+              borderRadius: 22,
+              borderWidth: 1,
+              borderColor: colors.borderSubtle,
+              backgroundColor: colors.surfacePrimary,
+              marginTop: 12,
+              gap: 10,
+            }}
+          >
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={{ fontWeight: '600', fontSize: 14, color: colors.textPrimary }}>
+                Currency
+              </Text>
+              <Text style={{ fontSize: 12, color: colors.textMuted }}>
+                Auto-detected · {currencyCode}
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {SUPPORTED_CURRENCIES.map((c) => {
+                const selected = c.code === currencyCode;
+                return (
+                  <Pressable
+                    key={c.code}
+                    testID={`profile-currency-${c.code}`}
+                    onPress={() => {
+                      setActiveCurrency(c.code);
+                      showFeedback(`Currency set to ${c.label}`);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Select ${c.label}`}
+                    style={({ pressed }) => ({
+                      paddingVertical: 7,
+                      paddingHorizontal: 12,
+                      borderRadius: 9999,
+                      borderWidth: 1,
+                      borderColor: selected ? colors.accentBlue : colors.borderSubtle,
+                      backgroundColor: selected ? colors.accentBlue : colors.surfaceSecondary,
+                      opacity: pressed ? 0.8 : 1,
+                    })}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: '600',
+                        color: selected ? '#FFFFFF' : colors.textPrimary,
+                      }}
+                    >
+                      {c.symbol.trim()} {c.code}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
-        )}
+        </SpringEntrance>
 
-        {/* 2. Profile Identity Card & Quick Vitality Metrics Grid */}
-        <ProfileIdentityCard
-          user={user}
-          onEditPress={() => setActiveModal('edit_profile')}
-        />
-
-        {/* 3. Five Settings Sections, Sign Out Button & Version Footer */}
-        <ProfileSettingsSections
-          user={user}
-          isAuthenticated={isAuthenticated}
-          aiPermissions={aiPermissions}
-          aiPreferences={aiPreferences}
-          onOpenModal={(modal) => setActiveModal(modal)}
-          onToggleSetting={handleToggleSetting}
-          onSelectTheme={handleSelectTheme}
-        />
+        {/* 5. Replay Guided App Tour */}
+        <SpringEntrance delayMs={140} offsetY={16}>
+          <Pressable
+            testID="profile-replay-app-tour-btn"
+            onPress={() => {
+              OptionalAsyncStorage?.removeItem(APP_TOUR_STORAGE_KEY).catch(() => {});
+              router.push('/?replayTour=1' as never);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Replay App Tour"
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              paddingVertical: 14,
+              paddingHorizontal: 18,
+              borderRadius: 20,
+              borderWidth: 1,
+              borderColor: colors.borderSubtle,
+              backgroundColor: colors.surfacePrimary,
+              marginTop: 12,
+              opacity: pressed ? 0.78 : 1,
+            })}
+          >
+            <Compass size={16} color={colors.accentBlue} strokeWidth={2.2} />
+            <Text
+              style={{
+                fontWeight: '600',
+                fontSize: 14,
+                color: colors.textPrimary,
+              }}
+            >
+              Replay App Tour
+            </Text>
+          </Pressable>
+        </SpringEntrance>
       </ScreenContainer>
 
-      {/* 4. Floating Copilot Trigger */}
+      {/* Floating Copilot Trigger */}
       <FloatingCopilotPill />
 
-      {/* 5. Interactive Settings & Confirmation Modals */}
+      {/* Dark Floating Feedback Toast */}
+      <FloatingUndoToast
+        testID="profile-feedback-toast"
+        visible={Boolean(feedbackMessage)}
+        message={feedbackMessage || ''}
+        bottomOffset={toastBottom}
+      />
+
+      {/* Interactive Profile Action Modals */}
       <ProfileActionModals
         activeModal={activeModal}
         onClose={() => setActiveModal(null)}
@@ -205,29 +351,15 @@ export default function ProfileScreen() {
         onReloadAiSettings={handleReloadAiSettings}
         onClearAiSettingsError={clearAiSettingsError}
       />
-    </>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollContent: {
-    paddingBottom: Spacing.bottomDockOffset + 68,
-  },
-  feedbackBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.secondaryContainer,
-    marginBottom: 12,
-  },
-  feedbackText: {
-    fontFamily: Fonts.medium,
-    fontSize: 12,
-    lineHeight: 16,
-    color: Colors.onSecondaryContainer,
+  root: {
     flex: 1,
+  },
+  scrollContent: {
+    paddingBottom: Spacing.bottomDockOffset + 64,
   },
 });

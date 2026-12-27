@@ -1,4 +1,5 @@
 from app.models.ai_action_confirmation import AIActionConfirmation
+from app.models.ai_conversation import AIConversation, AIMessage
 from app.models.ai_permission import UserAIPermission
 from app.models.calendar_event import CalendarEvent
 from app.models.finance import (
@@ -18,6 +19,8 @@ __all__ = [
     "UserAIPermission",
     "UserPreference",
     "AIActionConfirmation",
+    "AIConversation",
+    "AIMessage",
     "Task",
     "CalendarEvent",
     "FinanceTransaction",

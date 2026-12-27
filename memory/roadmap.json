@@ -1,5 +1,5 @@
 {
-  "currentPhase": "Ready for Phase 4 — Visual Polish Upgrade & Home Dashboard / Tasks Migration",
+  "currentPhase": "All Phases (1B–8) Complete in Apple Studio Minimal — Ready for User Polish Pass",
   "phases": [
     {
       "id": "Phase 1B",
@@ -18,38 +18,35 @@
     },
     {
       "id": "Phase 4",
-      "name": "Visual Polish Upgrade + Home Dashboard & Tasks Migration",
-      "status": "next",
-      "goals": [
-        "Upgrade shared visual primitives with expo-linear-gradient depth, top-edge glass specular highlights, SVG RadialGradient ambient halos, and desktop Web hover states",
-        "Migrate Home Dashboard (index.tsx + src/components/dashboard/*) to Obsidian Dark / Light parity with a hero Daily Focus card, 2-column desktop Bento grid, glowing SVG progress ring, and removal of duplicate notification bell chrome",
-        "Migrate Tasks & Routines (tasks.tsx + src/components/tasks/*) with Emerald/Teal accents while preserving Stage 5.2E filters and FAB coordination",
-        "Update ScreenContainer background and StatusBar synchronization once active tab canvases adopt dark mode"
-      ]
+      "name": "Apple Studio Minimal Visual Polish + Home Dashboard & Tasks Migration",
+      "status": "complete"
     },
     {
       "id": "Phase 5",
       "name": "Calendar & Schedule Migration",
-      "status": "pending",
-      "goals": [
-        "Migrate calendar.tsx + src/components/calendar/* with Blue/Cyan accents, glowing current-time indicator, focus block elevation, and responsive desktop layout"
-      ]
+      "status": "complete"
     },
     {
       "id": "Phase 6",
       "name": "Finance, Bills & Subscriptions Migration",
-      "status": "pending",
-      "goals": [
-        "Migrate finance.tsx + src/components/finance/* with Teal/Blue analytical hierarchy, tabular numerals, gradient SVG sparklines/bars, and multi-column desktop summaries"
-      ]
+      "status": "complete"
     },
     {
       "id": "Phase 7",
       "name": "AI Copilot & Profile/Settings Migration",
-      "status": "pending",
-      "goals": [
-        "Migrate copilot.tsx + src/components/copilot/* with Violet/Cyan intelligence surfaces while strictly preserving explicit confirmation, permission, and privacy workflows",
-        "Migrate profile.tsx + src/components/profile/* and connect Profile's theme selector to ThemeContext.setPreference()"
+      "status": "complete",
+      "completedSubphases": [
+        "Centered Apple Studio AI chat canvas (CopilotTopBar, CopilotHeroSection with breathing orb & 2x2 launch-up prompt grid, ProactiveInsightBanner pill, CopilotMessageItem with spring-animated bubbles & SpringEntrance on all interactive AI cards, CopilotInputDock with tactile send-kick)",
+        "ProfileTopBar pill, ProfileIdentityCard sculpted 26px card, ProfileSettingsSections grouped iOS-style cards, and live Light | Dark | System SlidingSegmentedControl wired directly to ThemeContext.setPreference()"
+      ]
+    },
+    {
+      "id": "Phase 8",
+      "name": "Autonomous Self-Playing Onboarding & Elevated Auth",
+      "status": "complete",
+      "completedSubphases": [
+        "Borderless full-bleed motion stage in (onboarding)/welcome.tsx with expanding pill progress indicator and 5 continuously self-playing product choreography slides (WelcomeScreen, TasksScreen, CalendarScreen, FinancesScreen, CopilotScreen)",
+        "Reusable AuthLivingEmblem breathing halo + orbital ring wired into (auth)/login.tsx and (auth)/register.tsx"
       ]
     }
   ]

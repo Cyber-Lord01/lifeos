@@ -30,6 +30,24 @@ export const LIFEOS_WEB_INPUT_CSS = `
   --lifeos-input-focus-ring: rgba(54, 217, 245, 0.32);
 }
 
+html,
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  scroll-behavior: smooth;
+  overscroll-behavior-y: none;
+}
+
+button,
+[role="button"],
+[role="tab"],
+[role="checkbox"],
+[role="switch"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 [data-testid="lifeos-input-group"] {
   overflow: hidden;
   transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;

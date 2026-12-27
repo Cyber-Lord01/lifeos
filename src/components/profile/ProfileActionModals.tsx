@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
+  Animated,
+  Platform,
   View,
   Text,
   Modal,
@@ -22,7 +24,16 @@ import {
   Trash2,
   Compass,
 } from 'lucide-react-native';
-import { Colors, Fonts, BorderRadius } from '../../constants/theme';
+import { useTheme } from '../../context/ThemeContext';
+import type { ThemeColors } from '../../constants/designTokens';
+
+const HAS_ANIMATED = Boolean(
+  Animated &&
+    typeof Animated.Value === 'function' &&
+    typeof Animated.spring === 'function' &&
+    Animated.View
+);
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 import {
   UserProfile,
   LifeDomain,
@@ -113,53 +124,11 @@ const AI_PERMISSION_CONTROLS: {
   description: string;
 }[] = [
   {
-    field: 'allow_tasks_context',
-    kind: 'read',
-    title: 'Task-Context Access',
-    description:
-      'Allows backend AI tools to read your tasks, priorities, due dates, and completion status.',
-  },
-  {
-    field: 'allow_calendar_context',
-    kind: 'read',
-    title: 'Calendar-Context Access',
-    description:
-      'Allows backend AI tools to read your calendar events, meeting times, and schedule availability.',
-  },
-  {
     field: 'allow_finance_context',
     kind: 'read',
     title: 'Finance-Context Access',
     description:
-      'Controls whether AI tools may access financial summaries, budgets, bills, and transactions.',
-  },
-  {
-    field: 'allow_personal_context',
-    kind: 'read',
-    title: 'Personal-Context Access',
-    description:
-      'Controls whether AI tools may access personal routines, profile preferences, and general context.',
-  },
-  {
-    field: 'allow_private_notes',
-    kind: 'read',
-    title: 'Private-Notes Access',
-    description:
-      'Controls whether AI tools may access private notes and detailed descriptions on your records.',
-  },
-  {
-    field: 'allow_tasks_write',
-    kind: 'write',
-    title: 'AI Task Proposals (Create & Complete)',
-    description:
-      'Allows Copilot to propose creating a Task or marking an existing Task completed (also requires Task-Context Access for completion). Every action still requires your explicit confirmation.',
-  },
-  {
-    field: 'allow_calendar_write',
-    kind: 'write',
-    title: 'AI Calendar Proposals (Create, Update & Delete)',
-    description:
-      'Allows Copilot to propose creating new Calendar events or updating and deleting existing ones (updating and deleting require Calendar-Context Access). Every action still requires your explicit confirmation.',
+      'Controls whether LifeOS Copilot may read your spending summaries, budgets, bills, and transactions. Tasks and Calendar are enabled by default, and every change still asks for your confirmation.',
   },
 ];
 
@@ -220,6 +189,36 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
   onReloadAiSettings,
   onClearAiSettingsError,
 }) => {
+  const { colors, fonts, radii, isDark, prefersReducedMotion } = useTheme();
+  const Colors = useMemo(
+    () => ({
+      primary: colors.accentBlue,
+      onPrimary: colors.onAccentCyan,
+      error: colors.danger,
+      onError: '#FFFFFF',
+      secondary: colors.textSecondary,
+      outline: colors.textMuted,
+      onSurfaceVariant: colors.textSecondary,
+    }),
+    [colors]
+  );
+  const styles = useMemo(
+    () => createStyles(colors, fonts, radii, isDark),
+    [colors, fonts, radii, isDark]
+  );
+  const sheetY = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
+
+  useEffect(() => {
+    if (!activeModal || !HAS_ANIMATED || prefersReducedMotion || !sheetY.current) return;
+    sheetY.current.setValue(36);
+    Animated.spring(sheetY.current, {
+      toValue: 0,
+      stiffness: 260,
+      damping: 26,
+      mass: 0.9,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  }, [activeModal, prefersReducedMotion]);
   const [nameInput, setNameInput] = useState(user.name);
   const [emailInput, setEmailInput] = useState(user.email);
   const [tierInput, setTierInput] = useState(user.tier);
@@ -1426,6 +1425,36 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
     sign_out: `Sign Out of ${firstName}'s LifeOS`,
   };
 
+  const sheetInner = (
+    <>
+      <View style={styles.dragHandleWrap}>
+        <View style={styles.dragHandle} />
+      </View>
+
+      {/* Header */}
+      <View style={styles.sheetHeader}>
+        <Text style={styles.sheetTitle}>{modalTitles[activeModal]}</Text>
+        <Pressable
+          onPress={onClose}
+          style={styles.closeIconBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Close modal"
+          hitSlop={8}
+        >
+          <X size={18} color={colors.textSecondary} />
+        </Pressable>
+      </View>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        style={styles.sheetScrollView}
+        contentContainerStyle={styles.sheetScroll}
+      >
+        {renderModalContent()}
+      </ScrollView>
+    </>
+  );
+
   return (
     <Modal
       visible={Boolean(activeModal)}
@@ -1435,512 +1464,543 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
     >
       <View style={styles.backdrop}>
         <Pressable style={styles.backdropDismiss} onPress={onClose} />
-        <View style={styles.sheetContainer}>
-          {/* Header */}
-          <View style={styles.sheetHeader}>
-            <Text style={styles.sheetTitle}>{modalTitles[activeModal]}</Text>
-            <Pressable
-              onPress={onClose}
-              style={styles.closeIconBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Close modal"
-              hitSlop={8}
-            >
-              <X size={19} color={Colors.onSurfaceVariant} />
-            </Pressable>
-          </View>
-
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            style={styles.sheetScrollView}
-            contentContainerStyle={styles.sheetScroll}
+        {HAS_ANIMATED && sheetY.current && !prefersReducedMotion ? (
+          <Animated.View
+            style={[
+              styles.sheetContainer,
+              { transform: [{ translateY: sheetY.current }] },
+            ]}
           >
-            {renderModalContent()}
-          </ScrollView>
-        </View>
+            {sheetInner}
+          </Animated.View>
+        ) : (
+          <View style={styles.sheetContainer}>{sheetInner}</View>
+        )}
       </View>
     </Modal>
   );
 };
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(24, 28, 35, 0.42)',
-    justifyContent: 'flex-end',
-  },
-  backdropDismiss: {
-    flex: 1,
-  },
-  sheetContainer: {
-    backgroundColor: Colors.surfaceContainerLowest,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: 24,
-    paddingTop: 24,
-    paddingBottom: 34,
-    minHeight: '70%',
-    maxHeight: '92%',
-  },
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 20,
-  },
-  sheetTitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 18,
-    lineHeight: 24,
-    color: Colors.onSurface,
-  },
-  closeIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: Colors.surfaceContainerLow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sheetScrollView: {
-    flexGrow: 1,
-    flexShrink: 1,
-  },
-  sheetScroll: {
-    paddingTop: 6,
-    paddingBottom: 28,
-  },
-  sheetBody: {
-    gap: 22,
-    paddingVertical: 4,
-  },
-  sheetDescription: {
-    fontFamily: Fonts.regular,
-    fontSize: 14,
-    lineHeight: 22,
-    color: Colors.secondary,
-  },
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.errorContainer,
-  },
-  errorBannerText: {
-    fontFamily: Fonts.medium,
-    fontSize: 12,
-    color: Colors.error,
-    flex: 1,
-  },
-  successBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.secondaryContainer,
-  },
-  successBannerText: {
-    fontFamily: Fonts.medium,
-    fontSize: 12,
-    color: Colors.onSecondaryContainer,
-    flex: 1,
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  statusInlineRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  statusInlineText: {
-    fontFamily: Fonts.medium,
-    fontSize: 11,
-    color: Colors.primary,
-  },
-  permissionCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: Colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    gap: 12,
-  },
-  permissionCardEnabled: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.onPrimaryContainer,
-  },
-  permissionStatusText: {
-    fontFamily: Fonts.medium,
-    fontSize: 11,
-    lineHeight: 15,
-    color: Colors.primary,
-    marginTop: 4,
-  },
-  modalSwitchTrack: {
-    width: 44,
-    height: 24,
-    borderRadius: 12,
-    padding: 2,
-    justifyContent: 'center',
-  },
-  modalSwitchTrackActive: {
-    backgroundColor: Colors.primary,
-  },
-  modalSwitchTrackInactive: {
-    backgroundColor: Colors.surfaceContainerHighest,
-  },
-  modalSwitchThumb: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#181C23',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.14,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  modalSwitchThumbActive: {
-    alignSelf: 'flex-end',
-  },
-  modalSwitchThumbInactive: {
-    alignSelf: 'flex-start',
-  },
-  disabledControl: {
-    opacity: 0.55,
-  },
-  timezoneCard: {
-    padding: 16,
-    borderRadius: 14,
-    backgroundColor: Colors.surfaceContainerLow,
-    gap: 12,
-  },
-  timezoneSummaryRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  timezoneInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  timezoneTextInput: {
-    flex: 1,
-    backgroundColor: Colors.surfaceContainerLowest,
-  },
-  timezoneSaveBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    borderRadius: 12,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fieldGroup: {
-    gap: 10,
-  },
-  fieldLabel: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 10,
-    letterSpacing: 0.7,
-    color: Colors.secondary,
-    textTransform: 'uppercase',
-  },
-  textInput: {
-    backgroundColor: Colors.surfaceContainerLow,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    fontFamily: Fonts.medium,
-    fontSize: 14,
-    color: Colors.onSurface,
-    borderWidth: 1,
-    borderColor: Colors.surfaceContainerHighest,
-  },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  choiceChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: Colors.surfaceContainerHighest,
-  },
-  choiceChipSelected: {
-    backgroundColor: Colors.secondaryContainer,
-    borderColor: Colors.primary,
-  },
-  choiceChipText: {
-    fontFamily: Fonts.medium,
-    fontSize: 12,
-    color: Colors.onSurfaceVariant,
-  },
-  choiceChipTextSelected: {
-    fontFamily: Fonts.semiBold,
-    color: Colors.primary,
-  },
-  listStack: {
-    gap: 14,
-  },
-  optionCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 16,
-    borderRadius: 14,
-    backgroundColor: Colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  optionCardSelected: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.onPrimaryContainer,
-  },
-  optionTextCol: {
-    flex: 1,
-    paddingRight: 10,
-  },
-  optionTitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 14,
-    lineHeight: 19,
-    color: Colors.onSurface,
-  },
-  optionSubtitle: {
-    fontFamily: Fonts.regular,
-    fontSize: 12,
-    lineHeight: 16,
-    color: Colors.secondary,
-    marginTop: 2,
-  },
-  checkCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: Colors.outlineVariant,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkCircleActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  honestyCallout: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: Colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: Colors.surfaceContainerHighest,
-  },
-  honestyCalloutText: {
-    flex: 1,
-    fontFamily: Fonts.regular,
-    fontSize: 12,
-    lineHeight: 18,
-    color: Colors.onSurfaceVariant,
-  },
-  integrationItemCard: {
-    padding: 16,
-    borderRadius: 14,
-    backgroundColor: Colors.surfaceContainerLow,
-    gap: 12,
-  },
-  integrationTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  statusBadgeBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: BorderRadius.full,
-  },
-  statusBadgeConnected: {
-    backgroundColor: Colors.secondaryContainer,
-  },
-  statusBadgeDisconnected: {
-    backgroundColor: Colors.surfaceContainerHighest,
-  },
-  statusBadgeBtnText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 11,
-  },
-  statusTextConnected: {
-    color: Colors.onSecondaryContainer,
-  },
-  statusTextDisconnected: {
-    color: Colors.secondary,
-  },
-  inlineConfirmationBox: {
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: Colors.surfaceContainerHighest,
-    gap: 8,
-  },
-  inlineConfirmText: {
-    fontFamily: Fonts.medium,
-    fontSize: 12,
-    color: Colors.error,
-  },
-  inlineConfirmBtns: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  inlineCancelBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: Colors.surfaceContainerHighest,
-    alignItems: 'center',
-  },
-  inlineCancelText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 12,
-    color: Colors.onSurface,
-  },
-  inlineDangerBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: Colors.error,
-    alignItems: 'center',
-  },
-  inlineDangerText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 12,
-    color: Colors.onError,
-  },
-  dangerZoneCard: {
-    padding: 16,
-    borderRadius: 14,
-    backgroundColor: '#FFF8F7',
-    borderWidth: 1,
-    borderColor: Colors.errorContainer,
-    gap: 10,
-  },
-  dangerZoneTitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 13,
-    color: Colors.error,
-  },
-  dangerZoneDesc: {
-    fontFamily: Fonts.regular,
-    fontSize: 12,
-    lineHeight: 16,
-    color: Colors.onSurfaceVariant,
-  },
-  dangerOutlineBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 9,
-    borderRadius: 10,
-    backgroundColor: Colors.errorContainer,
-  },
-  dangerOutlineBtnText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 12,
-    color: Colors.error,
-  },
-  exportActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.secondaryContainer,
-  },
-  exportActionBtnText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 13,
-    color: Colors.primary,
-  },
-  jsonCodeBox: {
-    maxHeight: 150,
-    backgroundColor: '#181C23',
-    borderRadius: 12,
-    padding: 12,
-  },
-  jsonCodeText: {
-    fontFamily: Fonts.regular,
-    fontSize: 11,
-    lineHeight: 15,
-    color: Colors.iceBlue,
-  },
-  actionFooterRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 12,
-  },
-  secondaryButton: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.surfaceContainerLow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryButtonText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 14,
-    color: Colors.onSurfaceVariant,
-  },
-  primaryButton: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fullWidthPrimaryBtn: {
-    width: '100%',
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 4,
-  },
-  primaryButtonText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 14,
-    color: Colors.onPrimary,
-  },
-  dangerSolidButton: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: 6,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: Colors.error,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dangerSolidButtonText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 13,
-    color: Colors.onError,
-  },
-});
+function createStyles(
+  colors: ThemeColors,
+  fonts: { regular: string; medium: string; semiBold: string; bold: string },
+  radii: { pill: number; md: number; lg: number },
+  isDark: boolean
+) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      backgroundColor: colors.overlayBackdrop,
+      justifyContent: 'flex-end',
+    },
+    backdropDismiss: {
+      flex: 1,
+    },
+    sheetContainer: {
+      backgroundColor: colors.surfacePrimary,
+      borderTopLeftRadius: 30,
+      borderTopRightRadius: 30,
+      borderTopWidth: 1,
+      borderColor: colors.borderSubtle,
+      paddingHorizontal: 22,
+      paddingTop: 10,
+      paddingBottom: 32,
+      minHeight: '52%',
+      maxHeight: '92%',
+    },
+    dragHandleWrap: {
+      alignItems: 'center',
+      paddingBottom: 12,
+    },
+    dragHandle: {
+      width: 38,
+      height: 4.5,
+      borderRadius: 2.25,
+      backgroundColor: colors.borderActive,
+    },
+    sheetHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 18,
+      gap: 12,
+    },
+    sheetTitle: {
+      fontFamily: fonts.bold,
+      fontSize: 19,
+      lineHeight: 24,
+      letterSpacing: -0.4,
+      color: colors.textPrimary,
+      flex: 1,
+    },
+    closeIconBtn: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: colors.surfaceSecondary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sheetScrollView: {
+      flexGrow: 1,
+      flexShrink: 1,
+    },
+    sheetScroll: {
+      paddingTop: 4,
+      paddingBottom: 24,
+    },
+    sheetBody: {
+      gap: 18,
+      paddingVertical: 2,
+    },
+    sheetDescription: {
+      fontFamily: fonts.regular,
+      fontSize: 14,
+      lineHeight: 21,
+      color: colors.textSecondary,
+    },
+    errorBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      padding: 13,
+      borderRadius: 16,
+      backgroundColor: colors.dangerTint,
+      borderWidth: 1,
+      borderColor: colors.danger,
+    },
+    errorBannerText: {
+      fontFamily: fonts.medium,
+      fontSize: 12.5,
+      color: colors.danger,
+      flex: 1,
+    },
+    successBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      padding: 13,
+      borderRadius: 16,
+      backgroundColor: colors.successTint,
+      borderWidth: 1,
+      borderColor: colors.success,
+    },
+    successBannerText: {
+      fontFamily: fonts.medium,
+      fontSize: 12.5,
+      color: colors.success,
+      flex: 1,
+    },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    statusInlineRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    statusInlineText: {
+      fontFamily: fonts.medium,
+      fontSize: 11.5,
+      color: colors.accentBlue,
+    },
+    permissionCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      padding: 15,
+      borderRadius: 18,
+      backgroundColor: colors.surfaceSecondary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+      gap: 12,
+    },
+    permissionCardEnabled: {
+      borderColor: colors.borderActive,
+      backgroundColor: colors.surfaceSecondary,
+    },
+    permissionStatusText: {
+      fontFamily: fonts.medium,
+      fontSize: 11.5,
+      lineHeight: 15,
+      color: colors.accentBlue,
+      marginTop: 4,
+    },
+    modalSwitchTrack: {
+      width: 46,
+      height: 26,
+      borderRadius: 13,
+      padding: 2.5,
+      justifyContent: 'center',
+    },
+    modalSwitchTrackActive: {
+      backgroundColor: colors.success,
+    },
+    modalSwitchTrackInactive: {
+      backgroundColor: isDark ? 'rgba(255,255,255,0.16)' : 'rgba(15,23,42,0.14)',
+    },
+    modalSwitchThumb: {
+      width: 21,
+      height: 21,
+      borderRadius: 10.5,
+      backgroundColor: '#FFFFFF',
+      shadowColor: '#000000',
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.18,
+      shadowRadius: 2,
+      elevation: 2,
+    },
+    modalSwitchThumbActive: {
+      alignSelf: 'flex-end',
+    },
+    modalSwitchThumbInactive: {
+      alignSelf: 'flex-start',
+    },
+    disabledControl: {
+      opacity: 0.55,
+    },
+    timezoneCard: {
+      padding: 16,
+      borderRadius: 18,
+      backgroundColor: colors.surfaceSecondary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+      gap: 12,
+    },
+    timezoneSummaryRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 10,
+    },
+    timezoneInputRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    timezoneTextInput: {
+      flex: 1,
+      backgroundColor: colors.surfacePrimary,
+    },
+    timezoneSaveBtn: {
+      paddingHorizontal: 18,
+      paddingVertical: 13,
+      borderRadius: radii.pill,
+      backgroundColor: colors.accentCyan,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    fieldGroup: {
+      gap: 9,
+    },
+    fieldLabel: {
+      fontFamily: fonts.semiBold,
+      fontSize: 11,
+      letterSpacing: 0.8,
+      color: colors.textMuted,
+      textTransform: 'uppercase',
+    },
+    textInput: {
+      backgroundColor: colors.surfaceSecondary,
+      borderRadius: 16,
+      paddingHorizontal: 16,
+      paddingVertical: 13,
+      fontFamily: fonts.medium,
+      fontSize: 14.5,
+      color: colors.textPrimary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+    },
+    chipWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    choiceChip: {
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surfaceSecondary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+    },
+    choiceChipSelected: {
+      backgroundColor: colors.accentCyan,
+      borderColor: colors.accentCyan,
+    },
+    choiceChipText: {
+      fontFamily: fonts.medium,
+      fontSize: 12.5,
+      color: colors.textSecondary,
+    },
+    choiceChipTextSelected: {
+      fontFamily: fonts.semiBold,
+      color: colors.onAccentCyan,
+    },
+    listStack: {
+      gap: 11,
+    },
+    optionCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      padding: 15,
+      borderRadius: 18,
+      backgroundColor: colors.surfaceSecondary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+    },
+    optionCardSelected: {
+      borderColor: colors.accentCyan,
+      backgroundColor: colors.surfacePrimary,
+    },
+    optionTextCol: {
+      flex: 1,
+      paddingRight: 10,
+    },
+    optionTitle: {
+      fontFamily: fonts.semiBold,
+      fontSize: 14.5,
+      lineHeight: 19,
+      color: colors.textPrimary,
+    },
+    optionSubtitle: {
+      fontFamily: fonts.regular,
+      fontSize: 12.5,
+      lineHeight: 17,
+      color: colors.textSecondary,
+      marginTop: 2,
+    },
+    checkCircle: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      borderWidth: 1.5,
+      borderColor: colors.borderActive,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkCircleActive: {
+      backgroundColor: colors.accentCyan,
+      borderColor: colors.accentCyan,
+    },
+    honestyCallout: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 11,
+      padding: 15,
+      borderRadius: 18,
+      backgroundColor: colors.surfaceSecondary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+    },
+    honestyCalloutText: {
+      flex: 1,
+      fontFamily: fonts.regular,
+      fontSize: 13,
+      lineHeight: 19,
+      color: colors.textSecondary,
+    },
+    integrationItemCard: {
+      padding: 15,
+      borderRadius: 18,
+      backgroundColor: colors.surfaceSecondary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+      gap: 12,
+    },
+    integrationTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    statusBadgeBtn: {
+      paddingHorizontal: 11,
+      paddingVertical: 5,
+      borderRadius: radii.pill,
+    },
+    statusBadgeConnected: {
+      backgroundColor: colors.successTint,
+    },
+    statusBadgeDisconnected: {
+      backgroundColor: colors.surfacePrimary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+    },
+    statusBadgeBtnText: {
+      fontFamily: fonts.semiBold,
+      fontSize: 11.5,
+    },
+    statusTextConnected: {
+      color: colors.success,
+    },
+    statusTextDisconnected: {
+      color: colors.textSecondary,
+    },
+    inlineConfirmationBox: {
+      paddingTop: 10,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderSubtle,
+      gap: 8,
+    },
+    inlineConfirmText: {
+      fontFamily: fonts.medium,
+      fontSize: 12.5,
+      color: colors.danger,
+    },
+    inlineConfirmBtns: {
+      flexDirection: 'row',
+      gap: 8,
+    },
+    inlineCancelBtn: {
+      flex: 1,
+      paddingVertical: 9,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surfacePrimary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+      alignItems: 'center',
+    },
+    inlineCancelText: {
+      fontFamily: fonts.semiBold,
+      fontSize: 12.5,
+      color: colors.textPrimary,
+    },
+    inlineDangerBtn: {
+      flex: 1,
+      paddingVertical: 9,
+      borderRadius: radii.pill,
+      backgroundColor: colors.danger,
+      alignItems: 'center',
+    },
+    inlineDangerText: {
+      fontFamily: fonts.semiBold,
+      fontSize: 12.5,
+      color: '#FFFFFF',
+    },
+    dangerZoneCard: {
+      padding: 15,
+      borderRadius: 18,
+      backgroundColor: colors.dangerTint,
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(248,113,113,0.28)' : 'rgba(220,38,38,0.18)',
+      gap: 10,
+    },
+    dangerZoneTitle: {
+      fontFamily: fonts.semiBold,
+      fontSize: 13.5,
+      color: colors.danger,
+    },
+    dangerZoneDesc: {
+      fontFamily: fonts.regular,
+      fontSize: 12.5,
+      lineHeight: 17,
+      color: colors.textSecondary,
+    },
+    dangerOutlineBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      paddingVertical: 10,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surfacePrimary,
+      borderWidth: 1,
+      borderColor: colors.danger,
+    },
+    dangerOutlineBtnText: {
+      fontFamily: fonts.semiBold,
+      fontSize: 12.5,
+      color: colors.danger,
+    },
+    exportActionBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      paddingVertical: 13,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surfaceSecondary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+    },
+    exportActionBtnText: {
+      fontFamily: fonts.semiBold,
+      fontSize: 13.5,
+      color: colors.textPrimary,
+    },
+    jsonCodeBox: {
+      maxHeight: 150,
+      backgroundColor: isDark ? '#0E0F12' : '#15171B',
+      borderRadius: 16,
+      padding: 13,
+    },
+    jsonCodeText: {
+      fontFamily: fonts.regular,
+      fontSize: 11,
+      lineHeight: 15,
+      color: '#D1D5DB',
+    },
+    actionFooterRow: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: 8,
+    },
+    secondaryButton: {
+      flex: 1,
+      paddingVertical: 13,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surfaceSecondary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    secondaryButtonText: {
+      fontFamily: fonts.semiBold,
+      fontSize: 14,
+      color: colors.textPrimary,
+    },
+    primaryButton: {
+      flex: 1,
+      paddingVertical: 13,
+      borderRadius: radii.pill,
+      backgroundColor: colors.accentCyan,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    fullWidthPrimaryBtn: {
+      width: '100%',
+      paddingVertical: 14,
+      borderRadius: radii.pill,
+      backgroundColor: colors.accentCyan,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 4,
+    },
+    primaryButtonText: {
+      fontFamily: fonts.semiBold,
+      fontSize: 14,
+      color: colors.onAccentCyan,
+    },
+    dangerSolidButton: {
+      flex: 1,
+      flexDirection: 'row',
+      gap: 6,
+      paddingVertical: 13,
+      borderRadius: radii.pill,
+      backgroundColor: colors.danger,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    dangerSolidButtonText: {
+      fontFamily: fonts.semiBold,
+      fontSize: 13.5,
+      color: '#FFFFFF',
+    },
+  });
+}

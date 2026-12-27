@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Linking,
   Pressable,
@@ -20,7 +20,9 @@ import {
   Terminal,
   X,
 } from 'lucide-react-native';
-import { BorderRadius, Colors, Fonts as FontFamily, Spacing } from '../../constants/theme';
+import { BorderRadius, Spacing } from '../../constants/theme';
+import { useTheme } from '../../context/ThemeContext';
+import type { ThemeColors } from '../../constants/designTokens';
 import {
   AIActivityItem,
   AIActivityStatus,
@@ -32,6 +34,7 @@ import {
 export interface AIThinkingTraceProps {
   trace: AIOperationTrace;
   defaultExpanded?: boolean;
+  statusOnly?: boolean;
   testID?: string;
 }
 
@@ -41,7 +44,10 @@ function isSettledAutoCollapseStatus(status: AIOperationLifecycleStatus): boolea
   return status === 'completed' || status === 'awaiting_confirmation';
 }
 
-function getHeaderAccentPalette(status: AIOperationLifecycleStatus): {
+function getHeaderAccentPalette(
+  status: AIOperationLifecycleStatus,
+  colors: ThemeColors
+): {
   accent: string;
   borderColor: string;
   chipBg: string;
@@ -50,39 +56,39 @@ function getHeaderAccentPalette(status: AIOperationLifecycleStatus): {
   switch (status) {
     case 'awaiting_confirmation':
       return {
-        accent: '#FBBF24',
-        borderColor: 'rgba(251, 191, 36, 0.34)',
-        chipBg: 'rgba(245, 158, 11, 0.14)',
-        textColor: '#FEF3C7',
+        accent: colors.warning,
+        borderColor: colors.borderSubtle,
+        chipBg: colors.warningTint,
+        textColor: colors.textSecondary,
       };
     case 'failed':
       return {
-        accent: '#F87171',
-        borderColor: 'rgba(248, 113, 113, 0.36)',
-        chipBg: 'rgba(239, 68, 68, 0.14)',
-        textColor: '#FEE2E2',
+        accent: colors.danger,
+        borderColor: colors.danger,
+        chipBg: colors.dangerTint,
+        textColor: colors.danger,
       };
     case 'cancelled':
       return {
-        accent: '#94A3B8',
-        borderColor: 'rgba(148, 163, 184, 0.3)',
-        chipBg: 'rgba(148, 163, 184, 0.14)',
-        textColor: '#E2E8F0',
+        accent: colors.textMuted,
+        borderColor: colors.borderSubtle,
+        chipBg: colors.surfaceSecondary,
+        textColor: colors.textMuted,
       };
     case 'completed':
       return {
-        accent: '#2DD4BF',
-        borderColor: 'rgba(45, 212, 191, 0.28)',
-        chipBg: 'rgba(20, 184, 166, 0.14)',
-        textColor: '#CCFBF1',
+        accent: colors.success,
+        borderColor: colors.borderSubtle,
+        chipBg: colors.successTint,
+        textColor: colors.textSecondary,
       };
     case 'active':
     default:
       return {
-        accent: Colors.cyanBlue,
-        borderColor: 'rgba(56, 189, 248, 0.32)',
-        chipBg: 'rgba(56, 189, 248, 0.14)',
-        textColor: '#ECFEFF',
+        accent: colors.accentBlue,
+        borderColor: colors.borderSubtle,
+        chipBg: colors.blueTint,
+        textColor: colors.textSecondary,
       };
   }
 }
@@ -103,7 +109,11 @@ function getStatusBadgeLabel(status: AIActivityStatus): string {
   }
 }
 
-function renderStatusMarker(status: AIActivityStatus): React.ReactNode {
+function renderStatusMarker(
+  status: AIActivityStatus,
+  styles: ReturnType<typeof createStyles>,
+  colors: ThemeColors
+): React.ReactNode {
   switch (status) {
     case 'active':
       return (
@@ -114,19 +124,19 @@ function renderStatusMarker(status: AIActivityStatus): React.ReactNode {
     case 'completed':
       return (
         <View style={[styles.stepDotWrap, styles.stepDotCompleted]} testID="ai-step-status-completed">
-          <Check size={10} color="#2DD4BF" strokeWidth={2.6} />
+          <Check size={10} color={colors.success} strokeWidth={2.6} />
         </View>
       );
     case 'failed':
       return (
         <View style={[styles.stepDotWrap, styles.stepDotFailed]} testID="ai-step-status-failed">
-          <AlertCircle size={11} color="#F87171" strokeWidth={2.4} />
+          <AlertCircle size={11} color={colors.danger} strokeWidth={2.4} />
         </View>
       );
     case 'cancelled':
       return (
         <View style={[styles.stepDotWrap, styles.stepDotCancelled]} testID="ai-step-status-cancelled">
-          <X size={10} color="#94A3B8" strokeWidth={2.4} />
+          <X size={10} color={colors.textMuted} strokeWidth={2.4} />
         </View>
       );
     case 'pending':
@@ -162,8 +172,15 @@ function renderHeaderIcon(status: AIOperationLifecycleStatus, accent: string): R
 const AIThinkingTraceComponent: React.FC<AIThinkingTraceProps> = ({
   trace,
   defaultExpanded,
+  statusOnly = false,
   testID = 'ai-thinking-trace',
 }) => {
+  const { colors, fonts, isDark } = useTheme();
+  const styles = useMemo(
+    () => createStyles(colors, fonts, isDark),
+    [colors, fonts, isDark]
+  );
+
   const initialExpanded =
     typeof defaultExpanded === 'boolean'
       ? defaultExpanded
@@ -229,7 +246,7 @@ const AIThinkingTraceComponent: React.FC<AIThinkingTraceProps> = ({
     });
   };
 
-  const palette = getHeaderAccentPalette(trace.status);
+  const palette = getHeaderAccentPalette(trace.status, colors);
 
   const headerTitle =
     trace.status === 'awaiting_confirmation'
@@ -237,6 +254,21 @@ const AIThinkingTraceComponent: React.FC<AIThinkingTraceProps> = ({
       : trace.status === 'completed'
         ? trace.summaryText || trace.statusLabel
         : trace.statusLabel;
+
+  if (statusOnly) {
+    return (
+      <View testID={testID} style={styles.statusOnlyRow}>
+        {renderHeaderIcon(trace.status, palette.accent)}
+        <Text
+          testID="ai-trace-header-label"
+          style={[styles.statusOnlyText, { color: colors.textMuted }]}
+          numberOfLines={1}
+        >
+          {headerTitle}
+        </Text>
+      </View>
+    );
+  }
 
   const stepItems = trace.items.filter((item) => item.type === 'step');
   const reasoningItems = trace.items.filter((item) => item.type === 'reasoning');
@@ -335,7 +367,7 @@ const AIThinkingTraceComponent: React.FC<AIThinkingTraceProps> = ({
                           style={styles.timelineRow}
                         >
                           <View style={styles.timelineRailCol}>
-                            {renderStatusMarker(item.status)}
+                            {renderStatusMarker(item.status, styles, colors)}
                             {!isLast ? <View style={styles.timelineConnector} /> : null}
                           </View>
                           <View style={styles.timelineContent}>
@@ -390,7 +422,7 @@ const AIThinkingTraceComponent: React.FC<AIThinkingTraceProps> = ({
                       style={styles.detailCard}
                     >
                       <View style={styles.detailHeaderRow}>
-                        <Search size={13} color={Colors.cyanBlue} strokeWidth={2.1} />
+                        <Search size={13} color={colors.accentBlue} strokeWidth={2.1} />
                         <Text style={styles.itemTitle}>
                           {item.metadata?.searchQuery
                             ? `Query: "${item.metadata.searchQuery}"`
@@ -427,7 +459,7 @@ const AIThinkingTraceComponent: React.FC<AIThinkingTraceProps> = ({
                                       </Text>
                                     ) : null}
                                   </View>
-                                  <ExternalLink size={12} color={Colors.cyanBlue} strokeWidth={2} />
+                                  <ExternalLink size={12} color={colors.accentBlue} strokeWidth={2} />
                                 </Pressable>
                               );
                             }
@@ -469,7 +501,7 @@ const AIThinkingTraceComponent: React.FC<AIThinkingTraceProps> = ({
                         style={styles.detailCard}
                       >
                         <View style={styles.detailHeaderRow}>
-                          {renderStatusMarker(item.status)}
+                          {renderStatusMarker(item.status, styles, colors)}
                           <Text style={styles.itemTitle}>
                             {item.metadata?.toolName
                               ? `${item.title} (${item.metadata.toolName})`
@@ -533,306 +565,330 @@ const AIThinkingTraceComponent: React.FC<AIThinkingTraceProps> = ({
 
 export const AIThinkingTrace = React.memo(AIThinkingTraceComponent);
 
-const styles = StyleSheet.create({
-  container: {
-    width: '100%',
-    borderRadius: BorderRadius.lg,
-    backgroundColor: 'rgba(11, 18, 32, 0.9)',
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-  },
-  headerPressed: {
-    opacity: 0.85,
-  },
-  headerLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minWidth: 0,
-  },
-  headerIconBadge: {
-    width: 22,
-    height: 22,
-    borderRadius: 7,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  headerText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12,
-    lineHeight: 17,
-    flexShrink: 1,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexShrink: 0,
-  },
-  countChip: {
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 999,
-  },
-  countChipText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    lineHeight: 14,
-  },
-  body: {
-    paddingHorizontal: 12,
-    paddingBottom: 12,
-    paddingTop: 4,
-    gap: 10,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(148, 163, 184, 0.14)',
-  },
-  emptyText: {
-    fontFamily: FontFamily.regular,
-    fontSize: 12,
-    lineHeight: 17,
-    color: '#94A3B8',
-    paddingVertical: 4,
-  },
-  sectionBlock: {
-    gap: 6,
-  },
-  sectionTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    lineHeight: 14,
-    letterSpacing: 0.7,
-    color: '#94A3B8',
-    marginTop: 2,
-  },
-  timelineList: {
-    gap: 2,
-  },
-  timelineRow: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    gap: 9,
-  },
-  timelineRailCol: {
-    width: 18,
-    alignItems: 'center',
-  },
-  timelineConnector: {
-    width: 1,
-    flex: 1,
-    minHeight: 10,
-    backgroundColor: 'rgba(148, 163, 184, 0.25)',
-    marginVertical: 2,
-  },
-  timelineContent: {
-    flex: 1,
-    paddingBottom: 6,
-    gap: 2,
-  },
-  stepDotWrap: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-  },
-  stepDotActive: {
-    borderColor: Colors.cyanBlue,
-    backgroundColor: 'rgba(56, 189, 248, 0.16)',
-  },
-  stepDotInnerActive: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Colors.cyanBlue,
-  },
-  stepDotCompleted: {
-    borderColor: 'rgba(45, 212, 191, 0.45)',
-    backgroundColor: 'rgba(20, 184, 166, 0.16)',
-  },
-  stepDotFailed: {
-    borderColor: 'rgba(248, 113, 113, 0.45)',
-    backgroundColor: 'rgba(239, 68, 68, 0.16)',
-  },
-  stepDotCancelled: {
-    borderColor: 'rgba(148, 163, 184, 0.35)',
-    backgroundColor: 'rgba(148, 163, 184, 0.14)',
-  },
-  stepDotPending: {
-    borderColor: 'rgba(148, 163, 184, 0.35)',
-    backgroundColor: 'rgba(15, 23, 42, 0.7)',
-  },
-  stepDotInnerPending: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: '#64748B',
-  },
-  itemTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  itemTitle: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12,
-    lineHeight: 16,
-    color: '#F1F5F9',
-    flexShrink: 1,
-  },
-  itemStatusMeta: {
-    fontFamily: FontFamily.medium,
-    fontSize: 10,
-    lineHeight: 14,
-    color: '#94A3B8',
-    flexShrink: 0,
-  },
-  itemDescription: {
-    fontFamily: FontFamily.regular,
-    fontSize: 12,
-    lineHeight: 17,
-    color: '#CBD5E1',
-  },
-  summaryCard: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: BorderRadius.md,
-    backgroundColor: 'rgba(17, 28, 50, 0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.14)',
-    gap: 3,
-  },
-  detailCard: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: BorderRadius.md,
-    backgroundColor: 'rgba(17, 28, 50, 0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.16)',
-    gap: 6,
-  },
-  detailHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    flexWrap: 'wrap',
-  },
-  sourcesList: {
-    gap: 5,
-    marginTop: 2,
-  },
-  sourceRowPressable: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.2)',
-  },
-  sourceRowStatic: {
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: 'rgba(15, 23, 42, 0.6)',
-  },
-  sourceTextWrap: {
-    flex: 1,
-    minWidth: 0,
-  },
-  sourceTitle: {
-    fontFamily: FontFamily.medium,
-    fontSize: 11,
-    lineHeight: 15,
-    color: '#E0F2FE',
-  },
-  sourceDomain: {
-    fontFamily: FontFamily.regular,
-    fontSize: 10,
-    lineHeight: 13,
-    color: '#94A3B8',
-  },
-  outcomePill: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  outcomeCompleted: {
-    backgroundColor: 'rgba(20, 184, 166, 0.18)',
-    borderColor: 'rgba(45, 212, 191, 0.36)',
-  },
-  outcomePending: {
-    backgroundColor: 'rgba(245, 158, 11, 0.16)',
-    borderColor: 'rgba(251, 191, 36, 0.36)',
-  },
-  outcomeFailed: {
-    backgroundColor: 'rgba(239, 68, 68, 0.16)',
-    borderColor: 'rgba(248, 113, 113, 0.36)',
-  },
-  outcomeCancelled: {
-    backgroundColor: 'rgba(148, 163, 184, 0.16)',
-    borderColor: 'rgba(148, 163, 184, 0.34)',
-  },
-  outcomePillText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    lineHeight: 13,
-    color: '#F8FAFC',
-  },
-  metaChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 5,
-  },
-  metaFileChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
-  },
-  metaFileText: {
-    fontFamily: FontFamily.regular,
-    fontSize: 11,
-    lineHeight: 14,
-    color: '#CBD5E1',
-  },
-  commandList: {
-    gap: 4,
-  },
-  commandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    backgroundColor: 'rgba(11, 18, 32, 0.88)',
-  },
-  commandText: {
-    fontFamily: FontFamily.regular,
-    fontSize: 11,
-    lineHeight: 15,
-    color: '#E0F2FE',
-    flexShrink: 1,
-  },
-});
+function createStyles(
+  colors: ThemeColors,
+  fonts: { regular: string; medium: string; semiBold: string; bold: string },
+  isDark: boolean
+) {
+  return StyleSheet.create({
+    statusOnlyRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingVertical: 2,
+      paddingHorizontal: 2,
+    },
+    statusOnlyText: {
+      fontFamily: fonts.medium,
+      fontSize: 12.5,
+      lineHeight: 17,
+      letterSpacing: -0.1,
+      flexShrink: 1,
+    },
+    container: {
+      width: '100%',
+      borderRadius: 16,
+      backgroundColor: isDark
+        ? 'rgba(255, 255, 255, 0.04)'
+        : 'rgba(255, 255, 255, 0.62)',
+      borderWidth: 1,
+      overflow: 'hidden',
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: Spacing.sm,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    headerPressed: {
+      opacity: 0.72,
+    },
+    headerLeft: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      minWidth: 0,
+    },
+    headerIconBadge: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      borderWidth: 0,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    headerText: {
+      fontFamily: fonts.medium,
+      fontSize: 12.5,
+      lineHeight: 17,
+      flexShrink: 1,
+    },
+    headerRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flexShrink: 0,
+    },
+    countChip: {
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderRadius: 999,
+    },
+    countChipText: {
+      fontFamily: fonts.semiBold,
+      fontSize: 10.5,
+      lineHeight: 14,
+    },
+    body: {
+      paddingHorizontal: 12,
+      paddingBottom: 12,
+      paddingTop: 8,
+      gap: 10,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderSubtle,
+    },
+    emptyText: {
+      fontFamily: fonts.regular,
+      fontSize: 12,
+      lineHeight: 17,
+      color: colors.textMuted,
+      paddingVertical: 4,
+    },
+    sectionBlock: {
+      gap: 6,
+    },
+    sectionTitle: {
+      fontFamily: fonts.semiBold,
+      fontSize: 10,
+      lineHeight: 14,
+      letterSpacing: 0.7,
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    timelineList: {
+      gap: 2,
+    },
+    timelineRow: {
+      flexDirection: 'row',
+      alignItems: 'stretch',
+      gap: 9,
+    },
+    timelineRailCol: {
+      width: 18,
+      alignItems: 'center',
+    },
+    timelineConnector: {
+      width: 1,
+      flex: 1,
+      minHeight: 10,
+      backgroundColor: colors.borderActive,
+      marginVertical: 2,
+    },
+    timelineContent: {
+      flex: 1,
+      paddingBottom: 6,
+      gap: 2,
+    },
+    stepDotWrap: {
+      width: 16,
+      height: 16,
+      borderRadius: 8,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+    },
+    stepDotActive: {
+      borderColor: colors.accentBlue,
+      backgroundColor: colors.blueTint,
+    },
+    stepDotInnerActive: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.accentBlue,
+    },
+    stepDotCompleted: {
+      borderColor: colors.success,
+      backgroundColor: colors.successTint,
+    },
+    stepDotFailed: {
+      borderColor: colors.danger,
+      backgroundColor: colors.dangerTint,
+    },
+    stepDotCancelled: {
+      borderColor: colors.borderActive,
+      backgroundColor: colors.surfaceSecondary,
+    },
+    stepDotPending: {
+      borderColor: colors.borderActive,
+      backgroundColor: colors.surfaceSecondary,
+    },
+    stepDotInnerPending: {
+      width: 5,
+      height: 5,
+      borderRadius: 2.5,
+      backgroundColor: colors.textMuted,
+    },
+    itemTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    itemTitle: {
+      fontFamily: fonts.medium,
+      fontSize: 12.5,
+      lineHeight: 17,
+      color: colors.textPrimary,
+      flexShrink: 1,
+    },
+    itemStatusMeta: {
+      fontFamily: fonts.medium,
+      fontSize: 10.5,
+      lineHeight: 14,
+      color: colors.textMuted,
+      flexShrink: 0,
+    },
+    itemDescription: {
+      fontFamily: fonts.regular,
+      fontSize: 12,
+      lineHeight: 17,
+      color: colors.textSecondary,
+    },
+    summaryCard: {
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: BorderRadius.md,
+      backgroundColor: colors.surfaceSecondary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+      gap: 3,
+    },
+    detailCard: {
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: BorderRadius.md,
+      backgroundColor: colors.surfaceSecondary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+      gap: 6,
+    },
+    detailHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      flexWrap: 'wrap',
+    },
+    sourcesList: {
+      gap: 5,
+      marginTop: 2,
+    },
+    sourceRowPressable: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      paddingHorizontal: 9,
+      paddingVertical: 6,
+      borderRadius: 10,
+      backgroundColor: colors.surfacePrimary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+    },
+    sourceRowStatic: {
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: 10,
+      backgroundColor: colors.surfacePrimary,
+    },
+    sourceTextWrap: {
+      flex: 1,
+      minWidth: 0,
+    },
+    sourceTitle: {
+      fontFamily: fonts.medium,
+      fontSize: 11.5,
+      lineHeight: 15,
+      color: colors.textPrimary,
+    },
+    sourceDomain: {
+      fontFamily: fonts.regular,
+      fontSize: 10.5,
+      lineHeight: 13,
+      color: colors.textMuted,
+    },
+    outcomePill: {
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 999,
+      borderWidth: 1,
+    },
+    outcomeCompleted: {
+      backgroundColor: colors.successTint,
+      borderColor: colors.success,
+    },
+    outcomePending: {
+      backgroundColor: colors.warningTint,
+      borderColor: colors.warning,
+    },
+    outcomeFailed: {
+      backgroundColor: colors.dangerTint,
+      borderColor: colors.danger,
+    },
+    outcomeCancelled: {
+      backgroundColor: colors.surfacePrimary,
+      borderColor: colors.borderActive,
+    },
+    outcomePillText: {
+      fontFamily: fonts.semiBold,
+      fontSize: 10,
+      lineHeight: 13,
+      color: colors.textPrimary,
+    },
+    metaChipsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 5,
+    },
+    metaFileChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 3,
+      borderRadius: 6,
+      backgroundColor: colors.surfacePrimary,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+    },
+    metaFileText: {
+      fontFamily: fonts.regular,
+      fontSize: 11,
+      lineHeight: 14,
+      color: colors.textSecondary,
+    },
+    commandList: {
+      gap: 4,
+    },
+    commandRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 8,
+      paddingVertical: 5,
+      borderRadius: 8,
+      backgroundColor: isDark ? '#0E0F12' : '#15171B',
+    },
+    commandText: {
+      fontFamily: fonts.regular,
+      fontSize: 11,
+      lineHeight: 15,
+      color: '#E5E7EB',
+      flexShrink: 1,
+    },
+  });
+}

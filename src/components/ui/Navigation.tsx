@@ -18,6 +18,7 @@ import {
   Wallet,
 } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
+import { LifeOSLogoMark } from '../common/LifeOSLogoMark';
 
 export type PrimaryNavKey = 'home' | 'tasks' | 'calendar' | 'finance' | 'profile';
 
@@ -132,6 +133,13 @@ export function Navigation({
             paddingHorizontal: isCollapsed ? space.space2 : space.space4,
             paddingVertical: space.space5,
           },
+          Platform.OS === 'web'
+            ? ({
+                transitionProperty: 'width, padding',
+                transitionDuration: '220ms',
+                transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              } as ViewStyle)
+            : undefined,
           style,
         ]}
       >
@@ -142,18 +150,7 @@ export function Navigation({
           ]}
         >
           <View style={styles.brandIdentityRow}>
-            <View
-              style={[
-                styles.brandMark,
-                {
-                  backgroundColor: colors.cyanTint,
-                  borderColor: colors.borderActive,
-                  borderRadius: radii.md,
-                },
-              ]}
-            >
-              <View style={[styles.brandDot, { backgroundColor: colors.accentCyan }]} />
-            </View>
+            <LifeOSLogoMark size={34} />
             {!isCollapsed ? (
               <View>
                 <Text style={typography.h3}>{brandTitle}</Text>

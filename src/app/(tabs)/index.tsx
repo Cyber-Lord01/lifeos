@@ -1,43 +1,459 @@
-import React from 'react';
-import { StyleSheet } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Plus } from 'lucide-react-native';
+import { StatusBar } from 'expo-status-bar';
+import * as ExpoRouter from 'expo-router';
 import { ScreenContainer } from '../../components/common/ScreenContainer';
+
+let OptionalAsyncStorage: {
+  getItem: (key: string) => Promise<string | null>;
+  setItem: (key: string, value: string) => Promise<void>;
+} | null = null;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const mod = require('@react-native-async-storage/async-storage');
+  OptionalAsyncStorage = mod?.default ?? mod ?? null;
+} catch {
+  OptionalAsyncStorage = null;
+}
 import { FloatingCopilotPill } from '../../components/common/FloatingCopilotPill';
+import { PaginatedInsightCard, InsightSlide } from '../../components/common/PaginatedInsightCard';
+import { QuickSearchOverlay } from '../../components/common/QuickSearchOverlay';
+import { LiquidGlassNotificationsSheet } from '../../components/common/LiquidGlassNotificationsSheet';
+import { APP_TOUR_STORAGE_KEY, LiquidGlassAppTour } from '../../components/common/LiquidGlassAppTour';
 import { DashboardTopBar } from '../../components/dashboard/DashboardTopBar';
-import { GreetingHeader } from '../../components/dashboard/GreetingHeader';
+import { MorningBriefingCard } from '../../components/dashboard/MorningBriefingCard';
 import { TodaysFocusCard } from '../../components/dashboard/TodaysFocusCard';
-import { AiInsightCard } from '../../components/dashboard/AiInsightCard';
 import { PriorityTasksSection } from '../../components/dashboard/PriorityTasksSection';
 import { UpNextSection } from '../../components/dashboard/UpNextSection';
 import { FinancialOverviewCard } from '../../components/dashboard/FinancialOverviewCard';
+import {
+  FloatingUndoToast,
+  SlidingSegmentedControl,
+  SpringEntrance,
+} from '../../components/ui/MotionPrimitives';
 import { Spacing } from '../../constants/theme';
+import { useTheme } from '../../context/ThemeContext';
+import { useLifeOS } from '../../context/LifeOSContext';
+import { Task } from '../../types';
+import { formatCurrency } from '../../utils/financeUtils';
+
+type ModuleTab = 'schedule' | 'spending';
+
+const HAS_ANIMATED = Boolean(Animated && typeof Animated.Value === 'function' && Animated.View);
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
+
+const MODULE_OPTIONS = [
+  { key: 'schedule' as const, label: 'Up next' },
+  { key: 'spending' as const, label: 'Spending' },
+];
 
 export default function HomeDashboardScreen() {
+  const router = ExpoRouter.useRouter();
+  const params: { replayTour?: string } =
+    typeof ExpoRouter.useLocalSearchParams === 'function'
+      ? (ExpoRouter.useLocalSearchParams() as { replayTour?: string })
+      : {};
+  const { isDark, isDesktop, layout, colors, fonts, shadows, prefersReducedMotion } = useTheme();
+  const {
+    toggleTask,
+    momentumPercentage,
+    completedTasksCount,
+    totalTasksCount,
+    meetingsCount,
+    currentSpending,
+    budgetLimit,
+  } = useLifeOS();
+
+  const [moduleTab, setModuleTab] = useState<ModuleTab>('schedule');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [tourVisible, setTourVisible] = useState(false);
+  const [toast, setToast] = useState<{ visible: boolean; message: string; undo?: () => void }>({
+    visible: false,
+    message: '',
+  });
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tabSlideX = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
+  const tabOpacity = useRef(HAS_ANIMATED ? new Animated.Value(1) : null);
+  const tabScale = useRef(HAS_ANIMATED ? new Animated.Value(1) : null);
+
+  useEffect(() => {
+    let active = true;
+    if (params?.replayTour === '1') {
+      setTourVisible(true);
+      return;
+    }
+    OptionalAsyncStorage?.getItem(APP_TOUR_STORAGE_KEY)
+      .then((seen) => {
+        if (active && !seen) {
+          setTourVisible(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [params?.replayTour]);
+
+  const handleCompleteTour = useCallback(() => {
+    setTourVisible(false);
+    OptionalAsyncStorage?.setItem(APP_TOUR_STORAGE_KEY, '1').catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showToast = useCallback((message: string, undo?: () => void) => {
+    setToast({ visible: true, message, undo });
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => {
+      setToast((prev) => ({ ...prev, visible: false }));
+    }, 3600);
+  }, []);
+
+  const handleModuleTabChange = useCallback(
+    (next: ModuleTab) => {
+      if (next === moduleTab) return;
+      const dir = next === 'spending' ? 1 : -1;
+
+      if (
+        !HAS_ANIMATED ||
+        !tabSlideX.current ||
+        !tabOpacity.current ||
+        !tabScale.current ||
+        prefersReducedMotion
+      ) {
+        setModuleTab(next);
+        return;
+      }
+
+      Animated.parallel([
+        Animated.timing(tabSlideX.current, {
+          toValue: dir * -32,
+          duration: 110,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(tabOpacity.current, {
+          toValue: 0,
+          duration: 105,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(tabScale.current, {
+          toValue: 0.965,
+          duration: 110,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]).start(() => {
+        setModuleTab(next);
+        tabSlideX.current!.setValue(dir * 42);
+        tabScale.current!.setValue(0.965);
+        Animated.parallel([
+          Animated.spring(tabSlideX.current!, {
+            toValue: 0,
+            stiffness: 230,
+            damping: 22,
+            mass: 0.88,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.spring(tabScale.current!, {
+            toValue: 1,
+            stiffness: 230,
+            damping: 22,
+            mass: 0.88,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.timing(tabOpacity.current!, {
+            toValue: 1,
+            duration: 230,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+        ]).start();
+      });
+    },
+    [moduleTab, prefersReducedMotion]
+  );
+
+  const handleTaskCompleted = useCallback(
+    (task: Task) => {
+      showToast('Task completed', () => {
+        toggleTask(task.id);
+        setToast((prev) => ({ ...prev, visible: false }));
+      });
+    },
+    [showToast, toggleTask]
+  );
+
+  const homeInsightSlides = useMemo<InsightSlide[]>(() => {
+    const remainingBudget = Math.max(0, budgetLimit - currentSpending);
+    const budgetPct = budgetLimit > 0 ? Math.round((remainingBudget / budgetLimit) * 100) : 100;
+    return [
+      {
+        id: 'home-momentum',
+        category: 'Daily Momentum',
+        metricValue: `${momentumPercentage}%`,
+        deltaLabel: `${completedTasksCount}/${totalTasksCount} done`,
+        deltaTone: momentumPercentage >= 50 ? 'positive' : 'neutral',
+        trendPoints: [0.35, 0.5, 0.45, 0.65, 0.72, 0.8, Math.max(0.25, momentumPercentage / 100)],
+        headline:
+          momentumPercentage >= 70
+            ? 'Strong execution pace today'
+            : 'Focus on your top priority next',
+        summary: 'Knock out one high-priority task before your afternoon calendar block.',
+        followUpLabel: 'Ask Copilot to organise my week',
+        onPressFollowUp: () => router.push('/copilot' as any),
+      },
+      {
+        id: 'home-schedule',
+        category: 'Schedule Balance',
+        metricValue: `${meetingsCount}`,
+        deltaLabel: meetingsCount <= 3 ? 'Light load' : 'Busy day',
+        deltaTone: meetingsCount <= 3 ? 'positive' : 'alert',
+        trendPoints: [0.4, 0.6, 0.55, 0.45, 0.7, 0.5, Math.min(1, Math.max(0.25, meetingsCount / 5))],
+        headline: 'Protected focus window available',
+        summary: 'You have open space this afternoon to schedule a 90-minute deep work block.',
+        followUpLabel: 'Schedule a focus session with Copilot',
+        onPressFollowUp: () => router.push('/copilot' as any),
+      },
+      {
+        id: 'home-budget',
+        category: 'Monthly Pace',
+        metricValue: formatCurrency(remainingBudget),
+        deltaLabel: `${budgetPct}% left`,
+        deltaTone: budgetPct >= 25 ? 'positive' : 'alert',
+        trendPoints: [0.88, 0.82, 0.76, 0.7, 0.62, 0.55, Math.max(0.2, budgetPct / 100)],
+        headline: budgetPct >= 25 ? 'Spending is comfortably on track' : 'Approaching monthly budget limit',
+        summary: `${formatCurrency(currentSpending)} spent of your ${formatCurrency(budgetLimit)} monthly target.`,
+        followUpLabel: 'Review spending & bills',
+        onPressFollowUp: () => router.push('/(tabs)/finance' as any),
+      },
+    ];
+  }, [momentumPercentage, completedTasksCount, totalTasksCount, meetingsCount, currentSpending, budgetLimit, router]);
+
+  const moduleSwitcherCard = (
+    <View
+      testID="dashboard-module-switcher-card"
+      style={[
+        styles.moduleCard,
+        shadows.floating,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+          overflow: 'hidden',
+        },
+      ]}
+    >
+      <View style={styles.moduleHeaderRow}>
+        <SlidingSegmentedControl
+          testID="dashboard-module-segmented"
+          options={MODULE_OPTIONS}
+          value={moduleTab}
+          onChange={handleModuleTabChange}
+        />
+        <Text style={[styles.moduleMeta, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+          {moduleTab === 'schedule' ? 'Next 6 hrs' : 'October'}
+        </Text>
+      </View>
+
+      {HAS_ANIMATED &&
+      tabSlideX.current &&
+      tabOpacity.current &&
+      tabScale.current &&
+      !prefersReducedMotion ? (
+        <Animated.View
+          style={{
+            opacity: tabOpacity.current,
+            transform: [
+              { translateX: tabSlideX.current },
+              { scale: tabScale.current },
+            ],
+          }}
+        >
+          {moduleTab === 'schedule' ? (
+            <UpNextSection embedded />
+          ) : (
+            <FinancialOverviewCard embedded onNotify={(msg) => showToast(msg)} />
+          )}
+        </Animated.View>
+      ) : moduleTab === 'schedule' ? (
+        <UpNextSection embedded />
+      ) : (
+        <FinancialOverviewCard embedded onNotify={(msg) => showToast(msg)} />
+      )}
+    </View>
+  );
+
   return (
     <>
-      <ScreenContainer contentContainerStyle={styles.scrollContent}>
-        {/* 1. Top Application Bar */}
-        <DashboardTopBar />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <ScreenContainer themed contentContainerStyle={styles.scrollContent}>
+        {/* Card 1: Compact Apple Floating Header Pill */}
+        <SpringEntrance delayMs={30}>
+          <DashboardTopBar
+            onNotificationsCleared={() => setNotificationsOpen(true)}
+            onSearchPress={() => setSearchOpen(true)}
+          />
+        </SpringEntrance>
 
-        {/* 2. Greeting & Live Status Header */}
-        <GreetingHeader />
+        {/* Quick-Action Shortcuts Row */}
+        <SpringEntrance delayMs={55}>
+          <View
+            testID="home-quick-actions-row"
+            style={{
+              flexDirection: 'row',
+              gap: 10,
+              marginBottom: 14,
+            }}
+          >
+            {[
+              { id: 'task', label: 'New Task', route: '/(tabs)/tasks' },
+              { id: 'event', label: 'New Event', route: '/(tabs)/calendar' },
+              { id: 'expense', label: 'Log Expense', route: '/(tabs)/finance' },
+            ].map((item) => (
+              <Pressable
+                key={item.id}
+                testID={`home-quick-action-${item.id}`}
+                onPress={() => router.push(item.route as never)}
+                accessibilityRole="button"
+                accessibilityLabel={item.label}
+                style={({ pressed }) => ({
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingVertical: 11,
+                  paddingHorizontal: 10,
+                  borderRadius: 18,
+                  borderWidth: 1,
+                  borderColor: colors.borderSubtle,
+                  backgroundColor: colors.surfacePrimary,
+                  opacity: pressed ? 0.78 : 1,
+                })}
+              >
+                <Plus size={14} color={colors.accentBlue} strokeWidth={2.4} />
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontFamily: fonts.semiBold,
+                    fontSize: 12.5,
+                    color: colors.textPrimary,
+                  }}
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </SpringEntrance>
 
-        {/* 3. Today's Focus Card with SVG Progress Ring & Micro Stats */}
-        <TodaysFocusCard />
+        {/* Stage 7.0 Daily Briefing Card */}
+        <SpringEntrance delayMs={70}>
+          <MorningBriefingCard
+            onAskCopilot={() => router.push('/copilot' as never)}
+          />
+        </SpringEntrance>
 
-        {/* 4. Contextual AI Insight Card */}
-        <AiInsightCard />
+        {isDesktop ? (
+          <View
+            testID="dashboard-desktop-bento-grid"
+            style={[styles.bentoGrid, { gap: layout.desktop.cardSpacing }]}
+          >
+            <View testID="dashboard-bento-col-primary" style={styles.bentoPrimaryCol}>
+              {/* Card 2: Sculpted Hero Today Card + Quiet Inline AI Insight */}
+              <SpringEntrance delayMs={90}>
+                <TodaysFocusCard
+                  onSelectScheduleTile={() => handleModuleTabChange('schedule')}
+                  onSelectSpendingTile={() => handleModuleTabChange('spending')}
+                  onNotify={(msg) => showToast(msg)}
+                />
+              </SpringEntrance>
 
-        {/* 5. Priority Tasks Section */}
-        <PriorityTasksSection />
+              {/* Card 4: Up Next / Spending Sliding Switcher */}
+              <SpringEntrance delayMs={160}>{moduleSwitcherCard}</SpringEntrance>
 
-        {/* 6. Upcoming Schedule Preview ("Up Next") */}
-        <UpNextSection />
+              {/* Card 5: Paginated AI Insight Carousel (#20) */}
+              <SpringEntrance delayMs={210}>
+                <PaginatedInsightCard
+                  testID="home-paginated-insight-card"
+                  slides={homeInsightSlides}
+                />
+              </SpringEntrance>
+            </View>
 
-        {/* 7. Financial Overview & Upcoming Bill Card */}
-        <FinancialOverviewCard />
+            <View testID="dashboard-bento-col-secondary" style={styles.bentoSecondaryCol}>
+              {/* Card 3: Priority Tasks with Downward Slide-Out to Completed */}
+              <SpringEntrance delayMs={130}>
+                <PriorityTasksSection onTaskCompleted={handleTaskCompleted} />
+              </SpringEntrance>
+
+              {/* Direct Spending Overview on Desktop alongside Schedule */}
+              <SpringEntrance delayMs={210}>
+                <FinancialOverviewCard onNotify={(msg) => showToast(msg)} />
+              </SpringEntrance>
+            </View>
+          </View>
+        ) : (
+          <View testID="dashboard-mobile-stack">
+            {/* Card 2: Hero Today Card + Inline AI Insight */}
+            <SpringEntrance delayMs={90}>
+              <TodaysFocusCard
+                onSelectScheduleTile={() => handleModuleTabChange('schedule')}
+                onSelectSpendingTile={() => handleModuleTabChange('spending')}
+                onNotify={(msg) => showToast(msg)}
+              />
+            </SpringEntrance>
+
+            {/* Card 3: Priority Tasks with Downward Slide-Out to Completed */}
+            <SpringEntrance delayMs={160}>
+              <PriorityTasksSection onTaskCompleted={handleTaskCompleted} />
+            </SpringEntrance>
+
+            {/* Card 4: Up Next / Spending Sliding Switcher */}
+            <SpringEntrance delayMs={230}>{moduleSwitcherCard}</SpringEntrance>
+
+            {/* Card 5: Paginated AI Insight Carousel (#20) */}
+            <SpringEntrance delayMs={280}>
+              <PaginatedInsightCard
+                testID="home-paginated-insight-card"
+                slides={homeInsightSlides}
+              />
+            </SpringEntrance>
+          </View>
+        )}
       </ScreenContainer>
 
-      {/* Floating Copilot Trigger */}
+      {/* Mobile Liquid Glass Quick Search Overlay (#18) */}
+      <QuickSearchOverlay visible={searchOpen} onClose={() => setSearchOpen(false)} />
+
+      {/* Live Liquid Glass Notifications Center (Part 5 §15) */}
+      <LiquidGlassNotificationsSheet
+        visible={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        onNavigate={(route) => router.push(route as never)}
+        onMarkAllRead={() => showToast('All notifications read')}
+      />
+
+      {/* First-Login Liquid Glass Spotlight Guided Tour */}
+      <LiquidGlassAppTour visible={tourVisible} onComplete={handleCompleteTour} />
+
+      {/* Dark Floating Undo Toast */}
+      <FloatingUndoToast
+        testID="dashboard-undo-toast"
+        visible={toast.visible}
+        message={toast.message}
+        onUndo={toast.undo}
+        bottomOffset={isDesktop ? 28 : Spacing.bottomDockOffset + 16}
+      />
+
+      {/* Compact Circular Charcoal Copilot Trigger (auto-hidden on desktop) */}
       <FloatingCopilotPill />
     </>
   );
@@ -45,6 +461,36 @@ export default function HomeDashboardScreen() {
 
 const styles = StyleSheet.create({
   scrollContent: {
-    paddingBottom: Spacing.bottomDockOffset + 68, // Extra clearance for FloatingCopilotPill + Dock
+    paddingBottom: Spacing.bottomDockOffset + 68,
+  },
+  bentoGrid: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    width: '100%',
+  },
+  bentoPrimaryCol: {
+    flex: 1.05,
+    minWidth: 0,
+  },
+  bentoSecondaryCol: {
+    flex: 0.95,
+    minWidth: 0,
+  },
+  moduleCard: {
+    borderRadius: 26,
+    borderWidth: 1,
+    padding: 20,
+    marginBottom: 16,
+  },
+  moduleHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+    gap: 10,
+  },
+  moduleMeta: {
+    fontSize: 12,
+    lineHeight: 16,
   },
 });

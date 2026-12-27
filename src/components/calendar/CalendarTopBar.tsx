@@ -1,187 +1,225 @@
 import React from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-  Image,
-} from 'react-native';
-import { Bell, Infinity as InfinityIcon } from 'lucide-react-native';
-import { Colors, Fonts as FontFamily, BorderRadius } from '../../constants/theme';
-import { useLifeOS } from '../../context/LifeOSContext';
-import { getUserInitials } from '../../utils/userUtils';
+import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Plus } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
 
-interface CalendarTopBarProps {
-  onNotificationPress?: () => void;
+export interface CalendarTopBarProps {
+  headerTitle?: string;
+  onPrev?: () => void;
+  onNext?: () => void;
+  onTodayPress?: () => void;
+  onAddEventPress?: () => void;
   onProfilePress?: () => void;
 }
 
+/**
+ * Compact Apple Studio floating header pill for Calendar & Schedule.
+ * Unifies active date/month navigation, Today jump, and New Event (+) action
+ * into one clean monochrome bar without stacking multiple headers.
+ */
 export const CalendarTopBar: React.FC<CalendarTopBarProps> = ({
-  onNotificationPress,
-  onProfilePress,
+  headerTitle = 'Calendar',
+  onPrev,
+  onNext,
+  onTodayPress,
+  onAddEventPress,
 }) => {
-  const { user, unreadNotificationsCount, markNotificationsRead } = useLifeOS();
-
-  const handleBellPress = () => {
-    markNotificationsRead();
-    onNotificationPress?.();
-  };
+  const { colors, fonts, radii, shadows } = useTheme();
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
 
   return (
-    <View style={styles.container}>
-      <View style={styles.leftRow}>
-        <View style={styles.emblemBox}>
-          <InfinityIcon size={18} color={Colors.primary} strokeWidth={2.2} />
-          <Text style={styles.emblemSubtext}>LifeOS</Text>
+    <View
+      testID="calendar-top-bar"
+      style={[
+        styles.pillCard,
+        shadows.floating,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+          borderRadius: radii.pill,
+        },
+      ]}
+    >
+      {/* Left: Calendar Icon + Active Period Heading */}
+      <View style={styles.leftGroup}>
+        <View
+          style={[
+            styles.iconCircle,
+            { backgroundColor: colors.accentCyan },
+          ]}
+        >
+          <CalendarIcon size={16} color={colors.onAccentCyan} strokeWidth={2.2} />
         </View>
-        <View style={styles.titleStack}>
-          <Text style={styles.overlineText}>LIFEOS</Text>
-          <Text style={styles.screenTitle}>Calendar</Text>
+
+        <View style={styles.titleCol}>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.title,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            {headerTitle}
+          </Text>
         </View>
       </View>
 
-      <View style={styles.rightRow}>
-        <Pressable
-          onPress={handleBellPress}
-          style={({ pressed }) => [
-            styles.bellButton,
-            pressed && styles.buttonPressed,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={
-            unreadNotificationsCount > 0
-              ? `Notifications, ${unreadNotificationsCount} unread`
-              : 'Notifications, no unread'
-          }
-          hitSlop={10}
-        >
-          <Bell size={20} color="#424846" strokeWidth={2} />
-          {unreadNotificationsCount > 0 && <View style={styles.unreadDot} />}
-        </Pressable>
+      {/* Right: Prev / Next Chevrons, Today Pill, + Add Button */}
+      <View style={styles.rightGroup}>
+        {onPrev && onNext ? (
+          <View style={styles.chevronPair}>
+            <Pressable
+              testID="calendar-prev-btn"
+              onPress={onPrev}
+              style={({ pressed }) => [
+                styles.iconBtn,
+                { backgroundColor: colors.surfaceSecondary },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Previous period"
+              hitSlop={6}
+            >
+              <ChevronLeft size={16} color={colors.textPrimary} strokeWidth={2.2} />
+            </Pressable>
+            <Pressable
+              testID="calendar-next-btn"
+              onPress={onNext}
+              style={({ pressed }) => [
+                styles.iconBtn,
+                { backgroundColor: colors.surfaceSecondary },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Next period"
+              hitSlop={6}
+            >
+              <ChevronRight size={16} color={colors.textPrimary} strokeWidth={2.2} />
+            </Pressable>
+          </View>
+        ) : null}
 
-        <Pressable
-          onPress={onProfilePress}
-          style={({ pressed }) => [
-            styles.avatarButton,
-            pressed && styles.buttonPressed,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={`Profile, ${user.name}`}
-          hitSlop={8}
-        >
-          {user.avatarUrl ? (
-            <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />
-          ) : (
-            <View style={styles.avatarFallback}>
-              <Text style={styles.avatarInitials}>{getUserInitials(user.name)}</Text>
-            </View>
-          )}
-        </Pressable>
+        {onTodayPress ? (
+          <Pressable
+            testID="calendar-today-btn"
+            onPress={onTodayPress}
+            style={({ pressed }) => [
+              styles.todayBtn,
+              {
+                backgroundColor: colors.surfaceSecondary,
+                borderRadius: radii.pill,
+              },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Jump to today"
+            hitSlop={6}
+          >
+            <Text
+              style={[
+                styles.todayText,
+                { fontFamily: fonts.semiBold, color: colors.textPrimary },
+              ]}
+            >
+              Today
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {onAddEventPress ? (
+          <Pressable
+            testID="calendar-add-event-btn"
+            onPress={onAddEventPress}
+            style={({ pressed }) => [
+              styles.addBtn,
+              { backgroundColor: colors.accentCyan },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Add new event"
+            hitSlop={6}
+          >
+            <Plus size={17} color={colors.onAccentCyan} strokeWidth={2.4} />
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  pillCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 12,
-    backgroundColor: 'rgba(250, 249, 254, 0.85)',
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderWidth: 1,
+    marginBottom: 14,
+    gap: 8,
   },
-  leftRow: {
+  leftGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flex: 1,
+    minWidth: 0,
   },
-  emblemBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: Colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.35)',
+  iconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emblemSubtext: {
-    fontFamily: FontFamily.bold,
-    fontSize: 6.5,
-    color: Colors.primary,
-    marginTop: -2,
-    letterSpacing: 0.2,
+  titleCol: {
+    flex: 1,
+    minWidth: 0,
   },
-  titleStack: {
-    justifyContent: 'center',
-  },
-  overlineText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    lineHeight: 12,
-    letterSpacing: 1.0,
-    color: Colors.secondary,
-    textTransform: 'uppercase',
-  },
-  screenTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 16,
+  title: {
+    fontSize: 15,
     lineHeight: 20,
-    color: Colors.onSurface,
-    letterSpacing: -0.2,
+    letterSpacing: -0.25,
   },
-  rightRow: {
+  rightGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
-  bellButton: {
-    width: 40,
-    height: 40,
-    borderRadius: BorderRadius.full,
+  chevronPair: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  iconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
   },
-  unreadDot: {
-    position: 'absolute',
-    top: 10,
-    right: 11,
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: Colors.primary,
-    borderWidth: 1.5,
-    borderColor: Colors.background,
+  todayBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
   },
-  avatarButton: {
+  todayText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  addBtn: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.4)',
-    backgroundColor: Colors.surfaceContainerHigh,
-  },
-  avatarImage: {
-    width: '100%',
-    height: '100%',
-  },
-  avatarFallback: {
-    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.secondaryContainer,
   },
-  avatarInitials: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 12,
-    color: Colors.onSecondaryContainer,
-  },
-  buttonPressed: {
-    opacity: 0.72,
-    transform: [{ scale: 0.97 }],
+  pressed: {
+    opacity: 0.84,
+    transform: [{ scale: 0.94 }],
   },
 });

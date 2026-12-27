@@ -1,14 +1,14 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { Video, MapPin, Clock, CalendarDays, Sparkles } from 'lucide-react-native';
-import { Colors, Fonts as FontFamily, BorderRadius } from '../../constants/theme';
+import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Plus } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
 import { CalendarEvent } from '../../types';
 import {
-  parseIsoDate,
+  calculateBookedAndFreeHours,
   formatSelectedDateHeading,
   getTodayIsoDate,
-  getCategoryDotColor,
-  calculateBookedAndFreeHours,
+  parseIsoDate,
+  sortEventsChronologically,
 } from '../../utils/dateUtils';
 
 interface CalendarWeekScheduleViewProps {
@@ -20,6 +20,10 @@ interface CalendarWeekScheduleViewProps {
   onAddEventOnDate: (dateStr: string) => void;
 }
 
+/**
+ * Sculpted 26px Apple Studio 7-day Week Schedule card with hairline day rows
+ * and quick + add per day.
+ */
 export const CalendarWeekScheduleView: React.FC<CalendarWeekScheduleViewProps> = ({
   weekDays,
   selectedDate,
@@ -28,71 +32,134 @@ export const CalendarWeekScheduleView: React.FC<CalendarWeekScheduleViewProps> =
   onPressEvent,
   onAddEventOnDate,
 }) => {
+  const { colors, fonts, radii, shadows, typography } = useTheme();
   const todayStr = getTodayIsoDate();
 
-  // Calculate week-wide stats
   const weekEvents = events.filter((e) => weekDays.includes(e.date));
   const { bookedHoursFormatted } = calculateBookedAndFreeHours(weekEvents, 45.0);
 
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
+
+  const getAccent = (category: CalendarEvent['category']) => {
+    switch (category) {
+      case 'work':
+      case 'product':
+        return colors.accentBlue;
+      case 'health':
+        return colors.success;
+      case 'finance':
+      case 'deep-work':
+        return colors.accentTeal;
+      default:
+        return colors.textMuted;
+    }
+  };
+
   return (
-    <View style={styles.container}>
-      {/* Week Overview Header */}
-      <View style={styles.weekHeaderCard}>
-        <View style={styles.weekHeaderLeft}>
-          <View style={styles.weekIconBox}>
-            <CalendarDays size={18} color={Colors.primary} strokeWidth={2.2} />
-          </View>
-          <View>
-            <Text style={styles.weekHeaderTitle}>7-Day Weekly Schedule</Text>
-            <Text style={styles.weekHeaderSubtitle}>
-              {weekEvents.length} {weekEvents.length === 1 ? 'commitment' : 'commitments'} scheduled across the week
-            </Text>
-          </View>
+    <View
+      testID="calendar-week-card"
+      style={[
+        styles.card,
+        shadows.subtle,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+          borderRadius: radii.card,
+        },
+      ]}
+    >
+      {/* Card Header */}
+      <View style={[styles.headerRow, { borderBottomColor: colors.borderSubtle }]}>
+        <View>
+          <Text
+            style={[
+              styles.headerTitle,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            Week Overview
+          </Text>
+          <Text
+            style={[
+              styles.headerSub,
+              typography.tabular,
+              { fontFamily: fonts.regular, color: colors.textMuted },
+            ]}
+          >
+            {weekEvents.length} {weekEvents.length === 1 ? 'event' : 'events'} scheduled
+          </Text>
         </View>
 
-        <View style={styles.weekBookedPill}>
-          <Text style={styles.weekBookedText}>{bookedHoursFormatted}h Booked</Text>
+        <View
+          style={[
+            styles.bookedPill,
+            { backgroundColor: colors.surfaceSecondary, borderRadius: radii.pill },
+          ]}
+        >
+          <Text
+            style={[
+              styles.bookedText,
+              typography.tabular,
+              { fontFamily: fonts.medium, color: colors.textSecondary },
+            ]}
+          >
+            {bookedHoursFormatted}h booked
+          </Text>
         </View>
       </View>
 
-      {/* 7 Days Stack */}
-      <View style={styles.daysStack}>
-        {weekDays.map((dayDateStr) => {
+      {/* 7 Hairline Day Rows */}
+      <View>
+        {weekDays.map((dayDateStr, idx) => {
           const isSelected = dayDateStr === selectedDate;
-          const isCurrentToday = dayDateStr === todayStr || dayDateStr === '2024-10-24';
-          const dayDateObj = parseIsoDate(dayDateStr);
-          const dayNumber = dayDateObj.getDate();
-          const dayEvents = events.filter((e) => e.date === dayDateStr);
+          const isToday = dayDateStr === todayStr;
+          const dayNumber = parseIsoDate(dayDateStr).getDate();
+          const dayEvents = sortEventsChronologically(
+            events.filter((e) => e.date === dayDateStr)
+          );
           const heading = formatSelectedDateHeading(dayDateStr);
+          const isLast = idx === weekDays.length - 1;
 
           return (
             <View
               key={dayDateStr}
               style={[
-                styles.dayCard,
-                isSelected && styles.dayCardSelected,
+                styles.dayRow,
+                !isLast && { borderBottomWidth: 1, borderBottomColor: colors.borderSubtle },
               ]}
             >
-              {/* Day Header Row */}
-              <Pressable
-                onPress={() => onSelectDate(dayDateStr)}
-                style={styles.dayTopRow}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isSelected }}
-                accessibilityLabel={`${heading}, ${dayEvents.length} events${isSelected ? ', selected' : ''}`}
-                hitSlop={6}
-              >
-                <View style={styles.dayTitleGroup}>
+              {/* Day Header */}
+              <View style={styles.dayHeaderRow}>
+                <Pressable
+                  onPress={() => onSelectDate(dayDateStr)}
+                  style={[styles.dayHeaderLeft, webPointer]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  accessibilityLabel={`${heading}, ${dayEvents.length} events`}
+                >
                   <View
                     style={[
-                      styles.dayNumberCircle,
-                      isSelected && styles.dayNumberCircleSelected,
+                      styles.dayCircle,
+                      {
+                        backgroundColor: isSelected
+                          ? colors.accentCyan
+                          : colors.surfaceSecondary,
+                      },
                     ]}
                   >
                     <Text
                       style={[
-                        styles.dayNumberText,
-                        isSelected && styles.dayNumberTextSelected,
+                        styles.dayCircleText,
+                        typography.tabular,
+                        {
+                          fontFamily: fonts.semiBold,
+                          color: isSelected
+                            ? colors.onAccentCyan
+                            : isToday
+                              ? colors.accentBlue
+                              : colors.textPrimary,
+                        },
                       ]}
                     >
                       {dayNumber}
@@ -101,91 +168,96 @@ export const CalendarWeekScheduleView: React.FC<CalendarWeekScheduleViewProps> =
 
                   <Text
                     style={[
-                      styles.dayHeadingText,
-                      isSelected && styles.dayHeadingTextSelected,
+                      styles.dayTitle,
+                      {
+                        fontFamily: isSelected ? fonts.semiBold : fonts.medium,
+                        color: colors.textPrimary,
+                      },
                     ]}
                   >
                     {heading}
                   </Text>
 
-                  {isCurrentToday && (
-                    <View style={styles.todayPill}>
-                      <Text style={styles.todayPillText}>Today</Text>
-                    </View>
-                  )}
-                </View>
+                  {isToday ? (
+                    <Text
+                      style={[
+                        styles.todayLabel,
+                        { fontFamily: fonts.semiBold, color: colors.accentBlue },
+                      ]}
+                    >
+                      Today
+                    </Text>
+                  ) : null}
+                </Pressable>
 
-                <Text style={styles.dayEventsCount}>
-                  {dayEvents.length > 0
-                    ? `${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}`
-                    : 'Open'}
-                </Text>
-              </Pressable>
-
-              {/* Day Events List */}
-              {dayEvents.length > 0 ? (
-                <View style={styles.eventsList}>
-                  {dayEvents.map((ev) => {
-                    const dotColor = getCategoryDotColor(ev.category);
-                    return (
-                      <Pressable
-                        key={ev.id}
-                        onPress={() => onPressEvent(ev)}
-                        style={({ pressed }) => [
-                          styles.eventRow,
-                          pressed && styles.eventRowPressed,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${ev.title}, ${ev.startTime} to ${ev.endTime}`}
-                        hitSlop={6}
-                      >
-                        <View style={[styles.categoryIndicatorBar, { backgroundColor: dotColor }]} />
-
-                        <View style={styles.eventContent}>
-                          <View style={styles.eventTimeRow}>
-                            <Text style={styles.eventTimeText}>
-                              {ev.startTime} – {ev.endTime}
-                            </Text>
-
-                            {ev.tagLabel && (
-                              <View style={styles.eventTagBadge}>
-                                <Text style={styles.eventTagText}>{ev.tagLabel}</Text>
-                              </View>
-                            )}
-                          </View>
-
-                          <Text style={styles.eventTitle} numberOfLines={1}>
-                            {ev.title}
-                          </Text>
-
-                          {ev.location && (
-                            <View style={styles.locationRow}>
-                              {ev.hasVideoCall ? (
-                                <Video size={11} color={Colors.onSurfaceVariant} strokeWidth={2} />
-                              ) : (
-                                <MapPin size={11} color={Colors.onSurfaceVariant} strokeWidth={2} />
-                              )}
-                              <Text style={styles.locationText} numberOfLines={1}>
-                                {ev.location}
-                              </Text>
-                            </View>
-                          )}
-                        </View>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : (
                 <Pressable
                   onPress={() => onAddEventOnDate(dayDateStr)}
-                  style={styles.emptyDayRow}
+                  style={({ pressed }) => [
+                    styles.quickAddBtn,
+                    { backgroundColor: colors.surfaceSecondary },
+                    webPointer,
+                    pressed && styles.pressed,
+                  ]}
                   accessibilityRole="button"
-                  accessibilityLabel={`No scheduled events on ${heading}. Tap to add event`}
-                  hitSlop={8}
+                  accessibilityLabel={`Add event on ${heading}`}
+                  hitSlop={6}
                 >
-                  <Sparkles size={13} color={Colors.secondary} strokeWidth={1.8} />
-                  <Text style={styles.emptyDayText}>No scheduled events · Open focus day</Text>
+                  <Plus size={13} color={colors.textSecondary} strokeWidth={2.2} />
                 </Pressable>
+              </View>
+
+              {/* Day Events */}
+              {dayEvents.length > 0 ? (
+                <View style={styles.eventsList}>
+                  {dayEvents.map((ev) => (
+                    <Pressable
+                      key={ev.id}
+                      onPress={() => onPressEvent(ev)}
+                      style={({ pressed }) => [
+                        styles.eventChip,
+                        { backgroundColor: colors.surfaceSecondary },
+                        webPointer,
+                        pressed && { opacity: 0.78 },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${ev.title}, ${ev.startTime} to ${ev.endTime}`}
+                    >
+                      <View
+                        style={[
+                          styles.eventDot,
+                          { backgroundColor: getAccent(ev.category) },
+                        ]}
+                      />
+                      <Text
+                        style={[
+                          styles.eventTime,
+                          typography.tabular,
+                          { fontFamily: fonts.medium, color: colors.textMuted },
+                        ]}
+                      >
+                        {ev.displayStartTime || ev.startTime}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.eventTitle,
+                          { fontFamily: fonts.medium, color: colors.textPrimary },
+                        ]}
+                      >
+                        {ev.calendarTitle || ev.title}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : (
+                <Text
+                  style={[
+                    styles.openDayText,
+                    { fontFamily: fonts.regular, color: colors.textMuted },
+                  ]}
+                >
+                  Open day
+                </Text>
               )}
             </View>
           );
@@ -196,216 +268,111 @@ export const CalendarWeekScheduleView: React.FC<CalendarWeekScheduleViewProps> =
 };
 
 const styles = StyleSheet.create({
-  container: {
-    paddingHorizontal: 20,
-    marginTop: 12,
+  card: {
+    borderWidth: 1,
+    overflow: 'hidden',
   },
-  weekHeaderCard: {
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    marginBottom: 16,
-    shadowColor: '#181C23',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 8,
-    elevation: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
   },
-  weekHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    flex: 1,
-  },
-  weekIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: Colors.secondaryContainer,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  weekHeaderTitle: {
-    fontFamily: FontFamily.semiBold,
+  headerTitle: {
     fontSize: 15,
     lineHeight: 20,
-    color: Colors.onSurface,
+    letterSpacing: -0.2,
   },
-  weekHeaderSubtitle: {
-    fontFamily: FontFamily.regular,
+  headerSub: {
     fontSize: 12,
     lineHeight: 16,
-    color: Colors.onSurfaceVariant,
     marginTop: 1,
   },
-  weekBookedPill: {
-    backgroundColor: Colors.surfaceContainerHigh,
+  bookedPill: {
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: BorderRadius.full,
+    paddingVertical: 4,
   },
-  weekBookedText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 11,
-    color: Colors.primary,
+  bookedText: {
+    fontSize: 11.5,
+    lineHeight: 15,
   },
-  daysStack: {
-    gap: 12,
+  dayRow: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 8,
   },
-  dayCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.16)',
-    padding: 14,
-    shadowColor: '#181C23',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.02,
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  dayCardSelected: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.onPrimaryContainer,
-  },
-  dayTopRow: {
+  dayHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 6,
   },
-  dayTitleGroup: {
+  dayHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 9,
+    flex: 1,
   },
-  dayNumberCircle: {
+  dayCircle: {
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: Colors.surfaceContainerHigh,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dayNumberCircleSelected: {
-    backgroundColor: Colors.primary,
-  },
-  dayNumberText: {
-    fontFamily: FontFamily.bold,
+  dayCircleText: {
     fontSize: 12,
-    color: Colors.onSurface,
+    lineHeight: 15,
   },
-  dayNumberTextSelected: {
-    color: '#FFFFFF',
-  },
-  dayHeadingText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 14,
+  dayTitle: {
+    fontSize: 13.5,
     lineHeight: 18,
-    color: Colors.onSurface,
   },
-  dayHeadingTextSelected: {
-    color: Colors.primary,
-  },
-  todayPill: {
-    backgroundColor: Colors.secondaryContainer,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.full,
-  },
-  todayPillText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 9,
-    color: Colors.onSecondaryContainer,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  dayEventsCount: {
-    fontFamily: FontFamily.medium,
-    fontSize: 11,
-    color: Colors.secondary,
-  },
-  eventsList: {
-    marginTop: 6,
-    gap: 6,
-  },
-  eventRow: {
-    flexDirection: 'row',
-    backgroundColor: Colors.surfaceContainerLow,
-    borderRadius: 10,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.12)',
-  },
-  eventRowPressed: {
-    opacity: 0.85,
-  },
-  categoryIndicatorBar: {
-    width: 4,
-  },
-  eventContent: {
-    flex: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 2,
-  },
-  eventTimeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  eventTimeText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
-    lineHeight: 13,
-    color: Colors.primary,
-    letterSpacing: 0.3,
-  },
-  eventTagBadge: {
-    backgroundColor: 'rgba(255, 255, 255, 0.8)',
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: BorderRadius.full,
-  },
-  eventTagText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 9,
-    color: Colors.secondary,
-  },
-  eventTitle: {
-    fontFamily: FontFamily.medium,
-    fontSize: 13,
-    lineHeight: 17,
-    color: Colors.onSurface,
-  },
-  locationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 1,
-  },
-  locationText: {
-    fontFamily: FontFamily.regular,
+  todayLabel: {
     fontSize: 11,
     lineHeight: 14,
-    color: Colors.onSurfaceVariant,
   },
-  emptyDayRow: {
+  quickAddBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  eventsList: {
+    paddingLeft: 35,
+    gap: 6,
+  },
+  eventChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 4,
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 11,
   },
-  emptyDayText: {
-    fontFamily: FontFamily.regular,
+  eventDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  eventTime: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
+  eventTitle: {
+    fontSize: 13,
+    lineHeight: 17,
+    flex: 1,
+  },
+  openDayText: {
+    paddingLeft: 35,
     fontSize: 12,
-    color: Colors.secondary,
-    fontStyle: 'italic',
+    lineHeight: 16,
+  },
+  pressed: {
+    opacity: 0.78,
+    transform: [{ scale: 0.94 }],
   },
 });

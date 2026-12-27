@@ -9,6 +9,8 @@ import {
   TextStyle,
 } from 'react-native';
 import { Colors, Fonts as FontFamily } from '../../constants/theme';
+import { useTheme } from '../../context/ThemeContext';
+import type { ThemeColors } from '../../constants/designTokens';
 import {
   MarkdownBlock,
   MarkdownInline,
@@ -127,13 +129,16 @@ function getHeadingStyle(level: 1 | 2 | 3 | 4 | 5 | 6): TextStyle {
 export const MarkdownMessageText: React.FC<MarkdownMessageTextProps> = ({
   text,
 }) => {
+  const { colors } = useTheme();
   const blocks: MarkdownBlock[] = useMemo(
     () => parseMarkdownBlocks(text),
     [text]
   );
+  const themedPrimary = { color: colors.textPrimary };
+  const themedSecondary = { color: colors.textSecondary };
 
   if (blocks.length === 0) {
-    return <Text style={styles.paragraphText}>{text}</Text>;
+    return <Text style={[styles.paragraphText, themedPrimary]}>{text}</Text>;
   }
 
   return (
@@ -144,7 +149,7 @@ export const MarkdownMessageText: React.FC<MarkdownMessageTextProps> = ({
         switch (block.type) {
           case 'paragraph':
             return (
-              <Text key={key} style={styles.paragraphText}>
+              <Text key={key} style={[styles.paragraphText, themedPrimary]}>
                 {renderInlineNodes(block.inlines, key)}
               </Text>
             );
@@ -153,7 +158,10 @@ export const MarkdownMessageText: React.FC<MarkdownMessageTextProps> = ({
             return (
               <Text
                 key={key}
-                style={getHeadingStyle(block.level)}
+                style={[
+                  getHeadingStyle(block.level),
+                  block.level >= 5 ? themedSecondary : themedPrimary,
+                ]}
                 accessibilityRole="header"
               >
                 {renderInlineNodes(block.inlines, key)}

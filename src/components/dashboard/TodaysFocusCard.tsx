@@ -1,15 +1,33 @@
 import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Target, Users, CreditCard, Receipt } from 'lucide-react-native';
-import { GlassCard } from '../common/GlassCard';
-import { CalmProgressRing } from '../common/CalmProgressRing';
-import { Colors, Fonts, Spacing, BorderRadius } from '../../constants/theme';
+import { ArrowRight } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
 import { useLifeOS } from '../../context/LifeOSContext';
 import { formatCurrency } from '../../utils/financeUtils';
+import { OdometerCounter, SegmentedProgressBar } from '../ui/MotionPrimitives';
+import { AiInsightCard } from './AiInsightCard';
 
-export const TodaysFocusCard: React.FC = () => {
+export interface TodaysFocusCardProps {
+  onSelectScheduleTile?: () => void;
+  onSelectSpendingTile?: () => void;
+  onNotify?: (message: string, onUndo?: () => void) => void;
+  hideInlineInsight?: boolean;
+}
+
+/**
+ * Apple-style sculpted Hero Today Card featuring an oversized rolling odometer counter,
+ * 5-segment Royal Blue -> Emerald progress bar, 2 soft gray inset tiles,
+ * solid charcoal pill CTA, and quiet expandable inline AI Insight strip.
+ */
+export const TodaysFocusCard: React.FC<TodaysFocusCardProps> = ({
+  onSelectScheduleTile,
+  onSelectSpendingTile,
+  onNotify,
+  hideInlineInsight = false,
+}) => {
   const router = useRouter();
+  const { colors, fonts, radii, shadows, typography } = useTheme();
   const {
     tasks,
     priorityTasks,
@@ -18,229 +36,342 @@ export const TodaysFocusCard: React.FC = () => {
     momentumPercentage,
     meetingsCount,
     todaySpent,
-    dueTomorrowCount,
   } = useLifeOS();
 
-  const remainingTasksCount = totalTasksCount - completedTasksCount;
-  const remainingPrioritiesCount = priorityTasks.filter((t) => !t.completed).length;
+  const remainingCount = Math.max(totalTasksCount - completedTasksCount, 0);
+  const allDone = remainingCount === 0 && totalTasksCount > 0;
   const nextUncompletedTask =
     priorityTasks.find((t) => !t.completed) || tasks.find((t) => !t.completed);
 
-  const getStatusHeadline = () => {
-    if (remainingTasksCount === 0) return 'All goals conquered!';
-    if (remainingPrioritiesCount === 1 || remainingTasksCount === 1) return 'Final stretch';
-    return 'Steady momentum';
-  };
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
 
-  const getStatusDescription = () => {
-    if (remainingTasksCount === 0) {
-      return 'Every milestone completed. Excellent work today!';
+  const handlePrimaryCta = () => {
+    if (allDone) {
+      router.push('/(tabs)/calendar' as any);
+    } else {
+      router.push('/(tabs)/tasks' as any);
     }
-    if (remainingPrioritiesCount === 1 || remainingTasksCount === 1) {
-      return 'Just 1 milestone remaining before wrap-up.';
-    }
-    return `${remainingTasksCount} core milestones pending before 5:00 PM review block.`;
-  };
-
-  const getNextMilestoneText = () => {
-    if (!nextUncompletedTask) {
-      return 'All daily milestones completed';
-    }
-    if (nextUncompletedTask.id === 't-1') {
-      return `Next: Q4 Roadmap (${nextUncompletedTask.timeSlot || '11:30 AM'})`;
-    }
-    const shortTitle =
-      nextUncompletedTask.title.length > 22
-        ? `${nextUncompletedTask.title.slice(0, 22)}…`
-        : nextUncompletedTask.title;
-    return `Next: ${shortTitle}${nextUncompletedTask.timeSlot ? ` (${nextUncompletedTask.timeSlot})` : ''}`;
   };
 
   return (
-    <GlassCard style={styles.card}>
-      {/* Top Header Row */}
+    <View
+      testID="todays-focus-hero-card"
+      style={[
+        styles.heroCard,
+        shadows.floating,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+        },
+      ]}
+    >
+      {/* Top Eyebrow + Soft Status Pill */}
       <View style={styles.headerRow}>
-        <View style={styles.titleRow}>
-          <Target size={19} color={Colors.primary} strokeWidth={2.2} />
-          <Text style={styles.cardTitle}>Today's Focus</Text>
-        </View>
-        <View style={styles.percentageBadge}>
-          <Text style={styles.percentageBadgeText}>{momentumPercentage}% Finished</Text>
+        <Text
+          style={[
+            styles.eyebrow,
+            { fontFamily: fonts.semiBold, color: colors.textMuted },
+          ]}
+        >
+          TODAY&apos;S FOCUS
+        </Text>
+
+        <View
+          style={[
+            styles.statusPill,
+            {
+              borderRadius: radii.pill,
+              backgroundColor: allDone ? colors.successTint : colors.blueTint,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.statusPillText,
+              {
+                fontFamily: fonts.semiBold,
+                color: allDone ? colors.success : colors.accentBlue,
+              },
+            ]}
+          >
+            {allDone ? 'ALL SET' : 'ON TRACK'}
+          </Text>
         </View>
       </View>
 
-      {/* Progress Dial & Contextual Summary */}
-      <View style={styles.dialRow}>
-        <CalmProgressRing
-          progress={momentumPercentage}
-          completedCount={completedTasksCount}
-          totalCount={totalTasksCount}
-          size={80}
-          strokeWidth={5}
+      {/* Centered Oversized Odometer Metric */}
+      <View style={styles.heroCenter}>
+        <Text
+          style={[
+            styles.heroTitle,
+            { fontFamily: fonts.semiBold, color: colors.textPrimary },
+          ]}
+        >
+          {allDone ? "You're all set" : 'Deep work & priorities'}
+        </Text>
+
+        <OdometerCounter
+          testID="daily-focus-odometer"
+          value={allDone ? '✓' : String(remainingCount)}
+          color={allDone ? colors.success : colors.textPrimary}
         />
 
-        <View style={styles.summaryCol}>
-          <Text style={styles.statusHeadline}>{getStatusHeadline()}</Text>
-          <Text style={styles.statusDescription}>{getStatusDescription()}</Text>
-          <View style={styles.nextRow}>
-            <View style={styles.nextDot} />
-            <Text style={styles.nextText} numberOfLines={1}>
-              {getNextMilestoneText()}
-            </Text>
-          </View>
+        <Text
+          style={[
+            styles.heroSubtitle,
+            { fontFamily: fonts.regular, color: colors.textSecondary },
+          ]}
+        >
+          {allDone
+            ? 'Every priority completed today'
+            : remainingCount === 1
+              ? 'Task remaining'
+              : 'Tasks remaining'}
+        </Text>
+      </View>
+
+      {/* 5-Segment Apple Royal Blue -> Emerald Progress Bar */}
+      <View style={styles.progressBlock}>
+        <View style={styles.progressHeader}>
+          <Text
+            style={[
+              styles.progressCaption,
+              typography.tabular,
+              { fontFamily: fonts.medium, color: colors.textSecondary },
+            ]}
+          >
+            {allDone
+              ? 'All milestones complete'
+              : `Milestone ${completedTasksCount} of ${totalTasksCount}`}
+          </Text>
+          <Text
+            style={[
+              styles.progressPct,
+              typography.tabular,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            {momentumPercentage}%
+          </Text>
         </View>
+
+        <SegmentedProgressBar
+          testID="daily-focus-segmented-bar"
+          completed={completedTasksCount}
+          total={Math.max(1, totalTasksCount)}
+          segments={5}
+        />
       </View>
 
-      {/* Micro Stat Badges Pill Strip */}
-      <View style={styles.statsStrip}>
+      {/* 2 Soft Gray Inset Tiles */}
+      <View style={styles.tilesRow}>
         <Pressable
-          onPress={() => router.push('/(tabs)/calendar' as any)}
-          style={styles.statBox}
+          testID="focus-stat-meetings"
+          onPress={
+            onSelectScheduleTile ?? (() => router.push('/(tabs)/calendar' as any))
+          }
+          style={({ pressed }) => [
+            styles.insetTile,
+            { backgroundColor: colors.surfaceSecondary },
+            webPointer,
+            pressed && styles.pressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={`Meetings today: ${meetingsCount}`}
         >
-          <View style={styles.statValueRow}>
-            <Users size={14} color={Colors.primary} strokeWidth={2.2} />
-            <Text style={styles.statValueText}>{meetingsCount}</Text>
-          </View>
-          <Text style={styles.statLabelText}>Meetings</Text>
+          <Text
+            style={[
+              styles.tileLabel,
+              { fontFamily: fonts.regular, color: colors.textMuted },
+            ]}
+          >
+            Meetings today
+          </Text>
+          <Text
+            style={[
+              styles.tileValue,
+              typography.tabular,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            {meetingsCount} {meetingsCount === 1 ? 'event' : 'events'}
+          </Text>
         </Pressable>
 
         <Pressable
-          onPress={() => router.push('/(tabs)/finance' as any)}
-          style={styles.statBox}
+          testID="focus-stat-spent"
+          onPress={
+            onSelectSpendingTile ?? (() => router.push('/(tabs)/finance' as any))
+          }
+          style={({ pressed }) => [
+            styles.insetTile,
+            { backgroundColor: colors.surfaceSecondary },
+            webPointer,
+            pressed && styles.pressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={`Spent today: ${formatCurrency(todaySpent)}`}
         >
-          <View style={styles.statValueRow}>
-            <CreditCard size={14} color={Colors.primary} strokeWidth={2.2} />
-            <Text style={styles.statValueText}>{formatCurrency(todaySpent)}</Text>
-          </View>
-          <Text style={styles.statLabelText}>Spent today</Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => router.push('/(tabs)/finance' as any)}
-          style={styles.statBox}
-        >
-          <View style={styles.statValueRow}>
-            <Receipt
-              size={14}
-              color={dueTomorrowCount > 0 ? Colors.error : Colors.primary}
-              strokeWidth={2.2}
-            />
-            <Text style={styles.statValueText}>{dueTomorrowCount} Due</Text>
-          </View>
-          <Text style={styles.statLabelText}>Tomorrow</Text>
+          <Text
+            style={[
+              styles.tileLabel,
+              { fontFamily: fonts.regular, color: colors.textMuted },
+            ]}
+          >
+            Spent today
+          </Text>
+          <Text
+            style={[
+              styles.tileValue,
+              typography.tabular,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            {formatCurrency(todaySpent)}
+          </Text>
         </Pressable>
       </View>
-    </GlassCard>
+
+      {/* Adaptive Solid Charcoal Pill CTA */}
+      <Pressable
+        testID="todays-focus-cta"
+        onPress={handlePrimaryCta}
+        style={({ pressed }) => [
+          styles.pillCta,
+          {
+            backgroundColor: colors.accentCyan,
+            borderRadius: radii.pill,
+          },
+          webPointer,
+          pressed && styles.ctaPressed,
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel={
+          allDone ? 'Review schedule' : nextUncompletedTask ? `Focus on ${nextUncompletedTask.title}` : 'Open tasks'
+        }
+      >
+        <View style={styles.ctaSpacer} />
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.ctaLabel,
+            { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+          ]}
+        >
+          {allDone ? 'Review tomorrow' : 'Focus on next task'}
+        </Text>
+        <ArrowRight size={16} color={colors.onAccentCyan} strokeWidth={2.2} />
+      </Pressable>
+
+      {/* Quiet Expandable Inline AI Insight Strip */}
+      {!hideInlineInsight ? <AiInsightCard inline onNotify={onNotify} /> : null}
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  card: {
-    padding: 20,
-    marginBottom: 28,
+  heroCard: {
+    borderRadius: 26,
+    borderWidth: 1,
+    padding: 22,
+    marginBottom: 16,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 12,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  cardTitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 16,
-    lineHeight: 22,
-    color: Colors.onSurface,
-  },
-  percentageBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.secondaryContainer,
-  },
-  percentageBadgeText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 10,
-    lineHeight: 14,
-    color: Colors.onSecondaryContainer,
-    letterSpacing: 0.3,
-  },
-  dialRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 18,
-    marginBottom: 16,
-  },
-  summaryCol: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  statusHeadline: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 15,
-    lineHeight: 20,
-    color: Colors.onSurface,
-    marginBottom: 4,
-  },
-  statusDescription: {
-    fontFamily: Fonts.regular,
-    fontSize: 12,
-    lineHeight: 17,
-    color: Colors.onSurfaceVariant,
-    marginBottom: 6,
-  },
-  nextRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  nextDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Colors.primary,
-  },
-  nextText: {
-    fontFamily: Fonts.medium,
+  eyebrow: {
     fontSize: 11,
     lineHeight: 15,
-    color: Colors.primary,
-    flex: 1,
+    letterSpacing: 1.1,
   },
-  statsStrip: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingTop: 2,
+  statusPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
   },
-  statBox: {
-    flex: 1,
-    backgroundColor: Colors.surfaceContainerLow,
-    borderRadius: 12,
-    paddingVertical: 9,
-    paddingHorizontal: 6,
+  statusPillText: {
+    fontSize: 10.5,
+    lineHeight: 14,
+    letterSpacing: 0.5,
+  },
+  heroCenter: {
     alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: 6,
   },
-  statValueRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+  heroTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.2,
     marginBottom: 2,
   },
-  statValueText: {
-    fontFamily: Fonts.semiBold,
+  heroSubtitle: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    marginTop: 2,
+  },
+  progressBlock: {
+    marginTop: 18,
+    marginBottom: 16,
+  },
+  progressHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  progressCaption: {
     fontSize: 12,
     lineHeight: 16,
-    color: Colors.onSurface,
   },
-  statLabelText: {
-    fontFamily: Fonts.medium,
-    fontSize: 10,
-    lineHeight: 14,
-    color: Colors.secondary,
+  progressPct: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  tilesRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 18,
+  },
+  insetTile: {
+    flex: 1,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  tileLabel: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
+  tileValue: {
+    fontSize: 15.5,
+    lineHeight: 21,
+    marginTop: 3,
+  },
+  pillCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    minHeight: 48,
+  },
+  ctaSpacer: {
+    width: 16,
+  },
+  ctaLabel: {
+    fontSize: 14.5,
+    lineHeight: 20,
+    letterSpacing: -0.1,
+  },
+  pressed: {
+    transform: [{ scale: 0.97 }],
+    opacity: 0.9,
+  },
+  ctaPressed: {
+    transform: [{ scale: 0.975 }],
+    opacity: 0.92,
   },
 });

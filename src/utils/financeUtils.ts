@@ -1,4 +1,5 @@
 import { Transaction, Bill, SubscriptionService } from '../types';
+import { CURRENCY_SYMBOL_MAP, getActiveCurrency } from './currencyUtils';
 
 export interface CurrencyFormatOptions {
   currency?: string;
@@ -7,15 +8,10 @@ export interface CurrencyFormatOptions {
   maximumFractionDigits?: number;
 }
 
-const DEFAULT_CURRENCY = 'USD';
 const DEFAULT_LOCALE = 'en-US';
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
-  USD: '$',
-  EUR: '€',
-  GBP: '£',
-  CAD: 'CA$',
-  AUD: 'A$',
+  ...CURRENCY_SYMBOL_MAP,
 };
 
 /**
@@ -26,7 +22,7 @@ export function formatCurrency(
   options: CurrencyFormatOptions = {}
 ): string {
   const {
-    currency = DEFAULT_CURRENCY,
+    currency = getActiveCurrency(),
     locale = DEFAULT_LOCALE,
     minimumFractionDigits = 2,
     maximumFractionDigits = 2,
@@ -49,7 +45,7 @@ export function formatCurrency(
 export function formatSignedWholeCurrency(
   amount: number,
   signMode: 'plus' | 'minus' | 'auto' = 'auto',
-  currency: string = DEFAULT_CURRENCY,
+  currency: string = getActiveCurrency(),
   locale: string = DEFAULT_LOCALE
 ): string {
   const safeAmount = Number.isFinite(amount) ? amount : 0;
@@ -81,7 +77,7 @@ export function formatSignedWholeCurrency(
 export function formatTransactionAmount(
   amount: number,
   transactionType: 'debit' | 'credit',
-  currency: string = DEFAULT_CURRENCY,
+  currency: string = getActiveCurrency(),
   locale: string = DEFAULT_LOCALE
 ): string {
   const safeAmount = Math.abs(Number.isFinite(amount) ? amount : 0);

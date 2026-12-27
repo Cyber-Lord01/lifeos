@@ -94,3 +94,7 @@ build/
 *.sqlite3
 *.bak
 
+
+# Cloud Run staging & web export artifacts
+deploy_cloudrun/
+dist/

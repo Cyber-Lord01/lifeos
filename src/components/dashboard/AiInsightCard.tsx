@@ -1,16 +1,25 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  Pressable,
-  Modal,
-  StyleSheet,
-} from 'react-native';
-import { Sparkles, X, CalendarClock, CheckCircle2 } from 'lucide-react-native';
-import { Colors, Fonts, Spacing, BorderRadius } from '../../constants/theme';
+import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Sparkles, X } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { AnimatedDisclosure } from '../ui/MotionPrimitives';
 
-export const AiInsightCard: React.FC = () => {
+export interface AiInsightCardProps {
+  /** Renders as a quiet inline strip tucked inside the Hero Today card. */
+  inline?: boolean;
+  onNotify?: (message: string, onUndo?: () => void) => void;
+}
+
+/**
+ * Quiet, matte expandable AI Insight strip with inline confirmation drawer.
+ * Preserves explicit confirmation before mutating schedule and respects
+ * companionInsightFrequency === 'Paused' and dismiss state.
+ */
+export const AiInsightCard: React.FC<AiInsightCardProps> = ({
+  inline = true,
+  onNotify,
+}) => {
   const {
     user,
     hasInsightDismissed,
@@ -18,307 +27,253 @@ export const AiInsightCard: React.FC = () => {
     dismissInsight,
     rescheduleConflictingMeeting,
   } = useLifeOS();
+  const { colors, fonts, radii } = useTheme();
+  const [reviewOpen, setReviewOpen] = useState(false);
 
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
-
-  // Suppress insight if dismissed or if the user has paused companion insights in Profile settings
   if (hasInsightDismissed || user.companionInsightFrequency === 'Paused') {
     return null;
   }
 
-  const handleConfirmReschedule = () => {
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
+
+  const handleConfirm = () => {
     rescheduleConflictingMeeting();
-    setShowConfirmModal(false);
+    setReviewOpen(false);
+    onNotify?.('Schedule adjusted to 7:45 PM');
+  };
+
+  const handleDismiss = () => {
+    setReviewOpen(false);
+    dismissInsight();
+    onNotify?.('Suggestion dismissed');
   };
 
   return (
-    <>
-      <View style={styles.card}>
-        {/* Header Row */}
-        <View style={styles.headerRow}>
-          <View style={styles.badgeRow}>
-            <View style={styles.iconCircle}>
-              <Sparkles size={14} color={Colors.primary} strokeWidth={2.2} />
-            </View>
-            <Text style={styles.insightLabel}>AI INSIGHT</Text>
+    <View
+      testID="dashboard-ai-insight-card"
+      style={[
+        inline
+          ? [styles.inlineStrip, { borderTopColor: colors.borderSubtle }]
+          : [
+              styles.standaloneCard,
+              {
+                backgroundColor: colors.surfacePrimary,
+                borderColor: colors.borderSubtle,
+              },
+            ],
+      ]}
+    >
+      <View style={styles.topRow}>
+        <View style={styles.leftRow}>
+          <View style={[styles.iconCircle, { backgroundColor: colors.surfaceSecondary }]}>
+            <Sparkles size={12} color={colors.textPrimary} strokeWidth={2.2} />
           </View>
 
+          {isInsightRescheduled ? (
+            <Text
+              numberOfLines={2}
+              style={[styles.summaryText, { fontFamily: fonts.regular, color: colors.textSecondary }]}
+            >
+              <Text style={{ fontFamily: fonts.semiBold, color: colors.success }}>Moved</Text> ·
+              Evening cardio set to 7:45 PM
+            </Text>
+          ) : (
+            <Text
+              numberOfLines={2}
+              style={[styles.summaryText, { fontFamily: fonts.regular, color: colors.textSecondary }]}
+            >
+              Move evening run to{' '}
+              <Text style={{ fontFamily: fonts.semiBold, color: colors.textPrimary }}>7:45 PM</Text>?
+            </Text>
+          )}
+        </View>
+
+        <View style={styles.rightActions}>
+          {!isInsightRescheduled ? (
+            <Pressable
+              testID="ai-insight-reschedule-btn"
+              onPress={() => setReviewOpen((prev) => !prev)}
+              style={({ pressed }) => [
+                styles.reviewPill,
+                {
+                  backgroundColor: colors.surfaceSecondary,
+                  borderRadius: radii.pill,
+                },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Review suggested schedule adjustment"
+            >
+              <Text
+                style={[
+                  styles.reviewText,
+                  { fontFamily: fonts.semiBold, color: colors.textPrimary },
+                ]}
+              >
+                {reviewOpen ? 'Close' : 'Review'}
+              </Text>
+            </Pressable>
+          ) : null}
+
           <Pressable
-            onPress={dismissInsight}
-            hitSlop={10}
-            style={({ pressed }) => [
-              styles.closeBtn,
-              pressed && styles.pressed,
-            ]}
+            testID="ai-insight-dismiss-btn"
+            onPress={handleDismiss}
+            hitSlop={8}
+            style={({ pressed }) => [styles.dismissBtn, webPointer, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel="Dismiss suggestion"
           >
-            <X size={18} color={Colors.secondary} strokeWidth={2} />
+            <X size={15} color={colors.textMuted} strokeWidth={2} />
           </Pressable>
         </View>
-
-        {/* Body Copy */}
-        {isInsightRescheduled ? (
-          <View style={styles.confirmedRow}>
-            <CheckCircle2 size={16} color={Colors.success} strokeWidth={2.2} />
-            <Text style={styles.bodyText}>
-              Afternoon schedule adjusted. Your cardio run and evening routines have been moved to{' '}
-              <Text style={styles.boldText}>7:45 PM</Text> to protect your 3:00 PM Deep Work block and preserve evening Tennis.
-            </Text>
-          </View>
-        ) : (
-          <Text style={styles.bodyText}>
-            You have a busy afternoon ahead with back-to-back reviews. Consider moving your workout to{' '}
-            <Text style={styles.boldText}>7:45 PM</Text> (post-tennis) to safeguard deep focus.
-          </Text>
-        )}
-
-        {/* Action Buttons */}
-        {!isInsightRescheduled && (
-          <View style={styles.actionsRow}>
-            <Pressable
-              onPress={() => setShowConfirmModal(true)}
-              style={({ pressed }) => [
-                styles.primaryButton,
-                pressed && styles.pressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Reschedule with confirmation"
-            >
-              <CalendarClock size={15} color={Colors.onPrimary} strokeWidth={2} />
-              <Text style={styles.primaryButtonText}>Reschedule (1 tap)</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={dismissInsight}
-              style={({ pressed }) => [
-                styles.secondaryButton,
-                pressed && styles.pressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Dismiss insight"
-            >
-              <Text style={styles.secondaryButtonText}>Dismiss</Text>
-            </Pressable>
-          </View>
-        )}
       </View>
 
-      {/* Explicit Confirmation Modal for Schedule Mutation */}
-      <Modal
-        visible={showConfirmModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowConfirmModal(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <View style={styles.iconCircle}>
-                <CalendarClock size={16} color={Colors.primary} />
-              </View>
-              <Text style={styles.modalTitle}>Confirm Schedule Adjustment</Text>
-            </View>
+      {/* Inline Smooth Confirmation Drawer (explicit confirmation preserved) */}
+      <AnimatedDisclosure open={reviewOpen && !isInsightRescheduled} testID="ai-insight-confirm-drawer">
+        <View
+          style={[
+            styles.confirmBox,
+            { backgroundColor: colors.surfaceSecondary },
+          ]}
+        >
+          <Text
+            style={[
+              styles.confirmDescription,
+              { fontFamily: fonts.regular, color: colors.textSecondary },
+            ]}
+          >
+            Moves <Text style={{ fontFamily: fonts.semiBold, color: colors.textPrimary }}>Evening Cardio</Text>{' '}
+            from 5:30 PM to 7:45 PM so your 3:00 PM Deep Work block stays uninterrupted.
+          </Text>
 
-            <Text style={styles.modalDescription}>
-              LifeOS will move your evening cardio run from{' '}
-              <Text style={styles.boldText}>5:30 PM</Text> to{' '}
-              <Text style={styles.boldText}>7:45 PM</Text> (following Tennis with Marcus) so your 3:00 PM Deep Work block remains uninterrupted.
-            </Text>
+          <View style={styles.confirmActions}>
+            <Pressable
+              onPress={() => setReviewOpen(false)}
+              style={({ pressed }) => [
+                styles.cancelPill,
+                { backgroundColor: colors.surfacePrimary, borderRadius: radii.pill },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel schedule adjustment"
+            >
+              <Text style={[styles.actionLabel, { fontFamily: fonts.medium, color: colors.textSecondary }]}>
+                Cancel
+              </Text>
+            </Pressable>
 
-            <View style={styles.modalActions}>
-              <Pressable
-                onPress={() => setShowConfirmModal(false)}
-                style={({ pressed }) => [
-                  styles.modalCancelBtn,
-                  pressed && styles.pressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel schedule adjustment"
-                hitSlop={8}
-              >
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </Pressable>
-
-              <Pressable
-                onPress={handleConfirmReschedule}
-                style={({ pressed }) => [
-                  styles.modalConfirmBtn,
-                  pressed && styles.pressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Confirm schedule adjustment to 7:45 PM"
-                hitSlop={8}
-              >
-                <Text style={styles.modalConfirmText}>Confirm Move</Text>
-              </Pressable>
-            </View>
+            <Pressable
+              testID="ai-insight-confirm-move-btn"
+              onPress={handleConfirm}
+              style={({ pressed }) => [
+                styles.confirmPill,
+                { backgroundColor: colors.accentCyan, borderRadius: radii.pill },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Confirm schedule adjustment to 7:45 PM"
+            >
+              <Text style={[styles.actionLabel, { fontFamily: fonts.semiBold, color: colors.onAccentCyan }]}>
+                Confirm move
+              </Text>
+            </Pressable>
           </View>
         </View>
-      </Modal>
-    </>
+      </AnimatedDisclosure>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: 'rgba(228, 225, 239, 0.45)',
-    borderRadius: BorderRadius.card,
-    borderWidth: 1,
-    borderColor: 'rgba(228, 225, 239, 0.9)',
-    padding: 18,
-    marginBottom: 28,
+  inlineStrip: {
+    marginTop: 18,
+    paddingTop: 16,
+    borderTopWidth: 1,
   },
-  headerRow: {
+  standaloneCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    padding: 16,
+    marginBottom: 16,
+  },
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    gap: 10,
   },
-  badgeRow: {
+  leftRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
+    flex: 1,
+    minWidth: 0,
   },
   iconCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: Colors.tertiaryFixed,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  insightLabel: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 10,
-    lineHeight: 14,
-    letterSpacing: 0.7,
-    color: Colors.onTertiaryFixed,
-    textTransform: 'uppercase',
-  },
-  closeBtn: {
-    padding: 2,
-  },
-  confirmedRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-  },
-  bodyText: {
-    fontFamily: Fonts.regular,
+  summaryText: {
     fontSize: 12.5,
-    lineHeight: 19,
-    color: Colors.onSurface,
+    lineHeight: 17,
     flex: 1,
   },
-  boldText: {
-    fontFamily: Fonts.bold,
-    color: Colors.onSurface,
-  },
-  actionsRow: {
+  rightActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginTop: 14,
+    gap: 4,
   },
-  primaryButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.primary,
-  },
-  primaryButtonText: {
-    fontFamily: Fonts.medium,
-    fontSize: 12,
-    lineHeight: 16,
-    color: Colors.onPrimary,
-  },
-  secondaryButton: {
+  reviewPill: {
     paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: BorderRadius.full,
-    backgroundColor: 'rgba(255, 255, 255, 0.82)',
+    paddingVertical: 5,
   },
-  secondaryButtonText: {
-    fontFamily: Fonts.medium,
+  reviewText: {
     fontSize: 12,
     lineHeight: 16,
-    color: Colors.secondary,
   },
-  pressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.96 }],
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(24, 28, 35, 0.45)',
+  dismissBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
   },
-  modalCard: {
-    width: '100%',
-    maxWidth: 360,
-    minHeight: 280,
-    justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    shadowColor: '#20242C',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.12,
-    shadowRadius: 24,
-    elevation: 10,
+  confirmBox: {
+    marginTop: 12,
+    borderRadius: 16,
+    padding: 14,
+    gap: 12,
   },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 18,
+  confirmDescription: {
+    fontSize: 12.5,
+    lineHeight: 18,
   },
-  modalTitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 16,
-    lineHeight: 22,
-    color: Colors.onSurface,
-  },
-  modalDescription: {
-    fontFamily: Fonts.regular,
-    fontSize: 14,
-    lineHeight: 22,
-    color: Colors.onSurfaceVariant,
-    marginBottom: 28,
-  },
-  modalActions: {
+  confirmActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    gap: 10,
+    gap: 8,
   },
-  modalCancelBtn: {
+  cancelPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  confirmPill: {
     paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.surfaceContainerLow,
+    paddingVertical: 7,
   },
-  modalCancelText: {
-    fontFamily: Fonts.medium,
-    fontSize: 13,
-    color: Colors.secondary,
+  actionLabel: {
+    fontSize: 12,
+    lineHeight: 16,
   },
-  modalConfirmBtn: {
-    paddingHorizontal: 18,
-    paddingVertical: 9,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.primary,
-  },
-  modalConfirmText: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 13,
-    color: Colors.onPrimary,
+  pressed: {
+    opacity: 0.82,
+    transform: [{ scale: 0.96 }],
   },
 });

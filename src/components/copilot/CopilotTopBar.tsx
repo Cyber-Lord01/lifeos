@@ -1,72 +1,181 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
+  Animated,
+  Platform,
   Pressable,
-  Image,
+  StyleSheet,
+  Text,
+  View,
+  ViewStyle,
 } from 'react-native';
-import { ChevronLeft, Infinity as InfinityIcon } from 'lucide-react-native';
-import { Colors, Fonts as FontFamily, BorderRadius } from '../../constants/theme';
-import { useLifeOS } from '../../context/LifeOSContext';
+import { ChevronLeft, PanelLeft, SquarePen } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
+
+const HAS_ANIMATED = Boolean(
+  Animated &&
+    typeof Animated.Value === 'function' &&
+    typeof Animated.Value.prototype?.interpolate === 'function' &&
+    typeof Animated.loop === 'function' &&
+    Animated.View
+);
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 interface CopilotTopBarProps {
   onBackPress: () => void;
+  onToggleSidebar?: () => void;
+  isSidebarOpen?: boolean;
   onProfilePress?: () => void;
+  onNewChatPress?: () => void;
+  contextSubtitle?: string;
 }
 
+/**
+ * Minimal transparent Apple Studio top bar for AI Copilot.
+ * Left: Back + ChatGPT-style Sidebar toggle, Center: LifeOS + breathing dot, Right: New Chat.
+ */
 export const CopilotTopBar: React.FC<CopilotTopBarProps> = ({
   onBackPress,
+  onToggleSidebar,
+  isSidebarOpen = false,
+  onNewChatPress,
   onProfilePress,
+  contextSubtitle = 'Synced',
 }) => {
-  const { user } = useLifeOS();
+  const { colors, fonts, shadows, prefersReducedMotion } = useTheme();
+  const pulseAnim = useRef(HAS_ANIMATED ? new Animated.Value(1) : null);
+
+  useEffect(() => {
+    if (!HAS_ANIMATED || !pulseAnim.current || prefersReducedMotion) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim.current, {
+          toValue: 1.45,
+          duration: 1100,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(pulseAnim.current, {
+          toValue: 1,
+          duration: 1100,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [prefersReducedMotion]);
+
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
 
   return (
-    <View style={styles.container}>
-      <View style={styles.leftRow}>
+    <View testID="copilot-top-bar" style={styles.container}>
+      {/* Left: Back + Sidebar Toggle */}
+      <View style={styles.leftCluster}>
         <Pressable
           onPress={onBackPress}
           style={({ pressed }) => [
-            styles.backButton,
-            pressed && styles.buttonPressed,
+            styles.circleBtn,
+            shadows.subtle,
+            {
+              backgroundColor: colors.surfacePrimary,
+              borderColor: colors.borderSubtle,
+            },
+            webPointer,
+            pressed && styles.pressed,
           ]}
-          hitSlop={10}
+          hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Go back to previous screen"
         >
-          <ChevronLeft size={22} color={Colors.onSurface} strokeWidth={2.2} />
+          <ChevronLeft size={19} color={colors.textPrimary} strokeWidth={2.2} />
         </Pressable>
 
-        <View style={styles.emblemBox}>
-          <InfinityIcon size={16} color={Colors.primary} strokeWidth={2.2} />
-          <Text style={styles.emblemSubtext}>LifeOS</Text>
-        </View>
-
-        <Text style={styles.screenTitle}>Ai Companion Chat</Text>
+        {onToggleSidebar ? (
+          <Pressable
+            testID="copilot-sidebar-toggle-btn"
+            onPress={onToggleSidebar}
+            style={({ pressed }) => [
+              styles.circleBtn,
+              shadows.subtle,
+              {
+                backgroundColor: isSidebarOpen
+                  ? colors.surfaceSecondary
+                  : colors.surfacePrimary,
+                borderColor: colors.borderSubtle,
+              },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: isSidebarOpen }}
+            accessibilityLabel={isSidebarOpen ? 'Hide chat history sidebar' : 'Show chat history sidebar'}
+          >
+            <PanelLeft size={17} color={colors.textPrimary} strokeWidth={2} />
+          </Pressable>
+        ) : null}
       </View>
 
-      <Pressable
-        onPress={onProfilePress}
-        style={({ pressed }) => [
-          styles.avatarButton,
-          pressed && styles.buttonPressed,
-        ]}
-        accessibilityRole="button"
-        accessibilityLabel={`User Profile, ${user.name}`}
-        hitSlop={8}
-      >
-        {user.avatarUrl ? (
-          <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />
-        ) : (
-          <View style={styles.avatarFallback}>
-            <Text style={styles.avatarInitials}>
-              {user.name
-                .split(' ')
-                .map((n) => n[0])
-                .join('') || 'AM'}
-            </Text>
+      {/* Center: LifeOS + Live Breathing Green Dot */}
+      <View style={styles.centerCol}>
+        <View style={styles.titleRow}>
+          <View style={styles.dotHost}>
+            {HAS_ANIMATED && pulseAnim.current && !prefersReducedMotion ? (
+              <Animated.View
+                style={[
+                  styles.dotHalo,
+                  {
+                    backgroundColor: colors.success,
+                    transform: [{ scale: pulseAnim.current }],
+                    opacity: pulseAnim.current.interpolate({
+                      inputRange: [1, 1.45],
+                      outputRange: [0.35, 0],
+                    }),
+                  },
+                ]}
+              />
+            ) : null}
+            <View style={[styles.liveDot, { backgroundColor: colors.success }]} />
           </View>
-        )}
+          <Text
+            style={[
+              styles.title,
+              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+            ]}
+          >
+            LifeOS Copilot
+          </Text>
+        </View>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.subtitle,
+            { fontFamily: fonts.medium, color: colors.textMuted },
+          ]}
+        >
+          {contextSubtitle}
+        </Text>
+      </View>
+
+      {/* Right: New Chat Button */}
+      <Pressable
+        testID="copilot-new-chat-btn"
+        onPress={onNewChatPress ?? onProfilePress}
+        style={({ pressed }) => [
+          styles.circleBtn,
+          shadows.subtle,
+          {
+            backgroundColor: colors.surfacePrimary,
+            borderColor: colors.borderSubtle,
+          },
+          webPointer,
+          pressed && styles.pressed,
+        ]}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel={onNewChatPress ? 'Start a new chat' : 'Open profile'}
+      >
+        <SquarePen size={16.5} color={colors.textPrimary} strokeWidth={2} />
       </Pressable>
     </View>
   );
@@ -77,76 +186,60 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingTop: 10,
-    paddingBottom: 12,
-    backgroundColor: 'rgba(249, 249, 255, 0.88)',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(223, 226, 237, 0.35)',
+    paddingBottom: 8,
   },
-  leftRow: {
+  leftCluster: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  backButton: {
+  circleBtn: {
     width: 38,
     height: 38,
-    borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: -8,
-  },
-  emblemBox: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    backgroundColor: Colors.surfaceContainerLow,
+    borderRadius: 19,
     borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.35)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emblemSubtext: {
-    fontFamily: FontFamily.bold,
-    fontSize: 5.5,
-    color: Colors.primary,
-    marginTop: -2,
-    letterSpacing: 0.2,
+  centerCol: {
+    alignItems: 'center',
+    gap: 1,
   },
-  screenTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 16,
-    lineHeight: 22,
-    color: Colors.onSurface,
-    marginLeft: 2,
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
-  avatarButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    overflow: 'hidden',
-    borderWidth: 2,
-    borderColor: Colors.surfaceContainerHighest,
-    backgroundColor: Colors.surfaceContainerHigh,
-  },
-  avatarImage: {
-    width: '100%',
-    height: '100%',
-  },
-  avatarFallback: {
-    flex: 1,
+  dotHost: {
+    width: 12,
+    height: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.secondaryContainer,
   },
-  avatarInitials: {
-    fontFamily: FontFamily.semiBold,
+  dotHalo: {
+    position: 'absolute',
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  title: {
+    fontSize: 15.5,
+    lineHeight: 20,
+    letterSpacing: -0.25,
+  },
+  subtitle: {
     fontSize: 11,
-    color: Colors.onSecondaryContainer,
+    lineHeight: 14,
   },
-  buttonPressed: {
-    opacity: 0.72,
-    transform: [{ scale: 0.96 }],
+  pressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.92 }],
   },
 });

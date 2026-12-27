@@ -1,26 +1,40 @@
-import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { Colors, Fonts as FontFamily } from '../../constants/theme';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  LayoutChangeEvent,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  ViewStyle,
+} from 'react-native';
+import { useTheme } from '../../context/ThemeContext';
 import { CalendarEvent } from '../../types';
 import { CalendarViewMode } from './CalendarHeaderControls';
 import {
   CalendarGridCell,
   buildDynamicMonthGrid,
+  getTodayIsoDate,
   WEEKDAY_HEADERS_MONDAY_FIRST,
-  DOT_WORK,
-  DOT_PRODUCT,
-  DOT_HEALTH,
-  DOT_FINANCE,
 } from '../../utils/dateUtils';
 
+const HAS_ANIMATED = Boolean(Animated && typeof Animated.Value === 'function' && Animated.View);
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
+
 interface CalendarMonthCardProps {
-  monthKey: string; // e.g. "2024-10" or any "YYYY-MM"
+  monthKey: string; // YYYY-MM
   selectedDate: string; // YYYY-MM-DD
   viewMode: CalendarViewMode;
   events: CalendarEvent[];
   onSelectDate: (dateStr: string) => void;
 }
 
+/**
+ * Sculpted 26px Apple Studio date picker card.
+ * - Day / Week mode: compact 7-day strip with a spring-sliding active date circle.
+ * - Month mode: full month grid with tabular numerals and quiet event dots.
+ */
 export const CalendarMonthCard: React.FC<CalendarMonthCardProps> = ({
   monthKey,
   selectedDate,
@@ -28,6 +42,8 @@ export const CalendarMonthCard: React.FC<CalendarMonthCardProps> = ({
   events,
   onSelectDate,
 }) => {
+  const { colors, fonts, radii, shadows, typography, prefersReducedMotion } = useTheme();
+  const todayStr = getTodayIsoDate();
   const allCells = buildDynamicMonthGrid(monthKey, events);
 
   // Group cells into 7-day rows
@@ -36,120 +52,182 @@ export const CalendarMonthCard: React.FC<CalendarMonthCardProps> = ({
     allRows.push(allCells.slice(i, i + 7));
   }
 
-  // In 'week' or 'day' view mode, display only the 7-day row containing the selectedDate
-  const visibleRows =
-    viewMode === 'month'
-      ? allRows
-      : allRows.filter((row) => row.some((c) => c.dateStr === selectedDate)).length > 0
+  const isStripMode = viewMode !== 'month';
+  const visibleRows = isStripMode
+    ? allRows.filter((row) => row.some((c) => c.dateStr === selectedDate)).length > 0
       ? allRows.filter((row) => row.some((c) => c.dateStr === selectedDate))
-      : [allRows[0] || []];
+      : [allRows[0] || []]
+    : allRows;
+
+  // Spring-sliding active date circle for compact 7-day strip mode
+  const [stripCellLayouts, setStripCellLayouts] = useState<Record<string, { x: number; width: number }>>({});
+  const activeCircleX = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
+  const initializedRef = useRef(false);
+
+  const selectedLayout = isStripMode ? stripCellLayouts[selectedDate] : undefined;
+
+  useEffect(() => {
+    if (!isStripMode || !selectedLayout || !activeCircleX.current) return;
+    const targetX = selectedLayout.x + (selectedLayout.width - 34) / 2;
+    if (!initializedRef.current || prefersReducedMotion) {
+      activeCircleX.current.setValue(targetX);
+      initializedRef.current = true;
+      return;
+    }
+    Animated.spring(activeCircleX.current, {
+      toValue: targetX,
+      stiffness: 300,
+      damping: 24,
+      mass: 0.82,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  }, [isStripMode, selectedLayout, prefersReducedMotion]);
+
+  const handleStripCellLayout = (dateStr: string) => (event: LayoutChangeEvent) => {
+    const { x, width } = event.nativeEvent.layout;
+    setStripCellLayouts((prev) => {
+      if (prev[dateStr] && Math.abs(prev[dateStr].x - x) < 0.5 && Math.abs(prev[dateStr].width - width) < 0.5) {
+        return prev;
+      }
+      return { ...prev, [dateStr]: { x, width } };
+    });
+  };
+
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
 
   return (
-    <View style={styles.outerWrap}>
-      <View style={styles.card}>
-        {/* Weekday Column Headers (Monday to Sunday) */}
-        <View style={styles.weekdayHeaderRow}>
-          {WEEKDAY_HEADERS_MONDAY_FIRST.map((letter, idx) => (
-            <View key={`${letter}-${idx}`} style={styles.weekdayCell}>
-              <Text style={styles.weekdayText}>{letter}</Text>
-            </View>
-          ))}
-        </View>
+    <View
+      testID="calendar-month-card"
+      style={[
+        styles.card,
+        shadows.subtle,
+        {
+          backgroundColor: colors.surfacePrimary,
+          borderColor: colors.borderSubtle,
+          borderRadius: radii.card,
+        },
+      ]}
+    >
+      {/* Weekday Column Headers (Monday to Sunday) */}
+      <View style={styles.weekdayHeaderRow}>
+        {WEEKDAY_HEADERS_MONDAY_FIRST.map((letter, idx) => (
+          <View key={`${letter}-${idx}`} style={styles.weekdayCell}>
+            <Text
+              style={[
+                styles.weekdayText,
+                { fontFamily: fonts.medium, color: colors.textMuted },
+              ]}
+            >
+              {letter}
+            </Text>
+          </View>
+        ))}
+      </View>
 
-        {/* Calendar Date Matrix */}
-        <View style={styles.matrixContainer}>
-          {visibleRows.map((row, rIdx) => (
-            <View key={`row-${rIdx}`} style={styles.weekRow}>
-              {row.map((cell) => {
-                const isSelected = cell.dateStr === selectedDate;
-                return (
-                  <Pressable
-                    key={cell.dateStr}
-                    onPress={() => onSelectDate(cell.dateStr)}
+      {/* Date Matrix (7-day strip or full Month grid) */}
+      <View style={styles.matrixContainer}>
+        {visibleRows.map((row, rIdx) => (
+          <View key={`row-${rIdx}`} style={styles.weekRow}>
+            {/* Spring-sliding active circle indicator in compact 7-day strip mode */}
+            {isStripMode && HAS_ANIMATED && selectedLayout && activeCircleX.current ? (
+              <Animated.View
+                pointerEvents="none"
+                style={[
+                  styles.slidingActiveCircle,
+                  shadows.subtle,
+                  {
+                    backgroundColor: colors.accentCyan,
+                    transform: [{ translateX: activeCircleX.current }],
+                  },
+                ]}
+              />
+            ) : null}
+
+            {row.map((cell) => {
+              const isSelected = cell.dateStr === selectedDate;
+              const isToday = cell.dateStr === todayStr;
+              const showStaticSelectedBg = isSelected && (!isStripMode || !selectedLayout || !HAS_ANIMATED);
+
+              return (
+                <Pressable
+                  key={cell.dateStr}
+                  testID={`calendar-day-${cell.dateStr}`}
+                  onLayout={isStripMode ? handleStripCellLayout(cell.dateStr) : undefined}
+                  onPress={() => onSelectDate(cell.dateStr)}
+                  style={[
+                    styles.dayCell,
+                    !cell.inCurrentMonth && !isSelected && styles.dayCellMuted,
+                    webPointer,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Date ${cell.dateStr}${isSelected ? ', selected' : ''}`}
+                  accessibilityState={{ selected: isSelected }}
+                  hitSlop={4}
+                >
+                  <View
                     style={[
-                      styles.dayCell,
-                      !cell.inCurrentMonth && !isSelected && styles.dayCellMuted,
+                      styles.dayNumberCircle,
+                      showStaticSelectedBg
+                        ? { backgroundColor: colors.accentCyan }
+                        : isToday && !isSelected
+                          ? { borderWidth: 1.5, borderColor: colors.accentBlue }
+                          : null,
                     ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Date ${cell.dateStr}${isSelected ? ', selected' : ''}`}
-                    accessibilityState={{ selected: isSelected }}
-                    hitSlop={4}
                   >
-                    <View
+                    <Text
                       style={[
-                        styles.dayNumberCircle,
-                        isSelected && styles.dayNumberCircleSelected,
+                        styles.dayNumberText,
+                        typography.tabular,
+                        {
+                          fontFamily: isSelected || isToday ? fonts.semiBold : fonts.medium,
+                          color: isSelected
+                            ? colors.onAccentCyan
+                            : isToday
+                              ? colors.accentBlue
+                              : !cell.inCurrentMonth
+                                ? colors.textMuted
+                                : colors.textPrimary,
+                        },
                       ]}
                     >
-                      <Text
+                      {cell.dayNumber}
+                    </Text>
+                  </View>
+
+                  {/* Subtle Event Indicator Dots (capped at 3) */}
+                  <View style={styles.dotsRow}>
+                    {cell.dots.slice(0, 3).map((_, dIdx) => (
+                      <View
+                        key={`${cell.dateStr}-dot-${dIdx}`}
                         style={[
-                          styles.dayNumberText,
-                          !cell.inCurrentMonth && styles.dayNumberTextMuted,
-                          isSelected && styles.dayNumberTextSelected,
+                          styles.dot,
+                          {
+                            backgroundColor: isSelected
+                              ? colors.accentBlue
+                              : dIdx === 0
+                                ? colors.accentBlue
+                                : colors.textMuted,
+                          },
                         ]}
-                      >
-                        {cell.dayNumber}
-                      </Text>
-                    </View>
-
-                    {/* Category Indicator Dots */}
-                    <View style={styles.dotsRow}>
-                      {cell.dots.map((dotColor, dIdx) => (
-                        <View
-                          key={`${cell.dateStr}-dot-${dIdx}`}
-                          style={[styles.dot, { backgroundColor: dotColor }]}
-                        />
-                      ))}
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ))}
-        </View>
-
-        {/* Category Micro-Legend Footer (rendered in month view) */}
-        {viewMode === 'month' && (
-          <View style={styles.legendRow}>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: DOT_WORK }]} />
-              <Text style={styles.legendText}>Work</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: DOT_PRODUCT }]} />
-              <Text style={styles.legendText}>Product</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: DOT_FINANCE }]} />
-              <Text style={styles.legendText}>Finance</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: DOT_HEALTH }]} />
-              <Text style={styles.legendText}>Health</Text>
-            </View>
+                      />
+                    ))}
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
-        )}
+        ))}
       </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  outerWrap: {
-    paddingHorizontal: 20,
-    marginTop: 14,
-  },
   card: {
-    backgroundColor: Colors.surfaceContainerLowest, // #FFFFFF
-    borderRadius: 16,
-    padding: 16,
     borderWidth: 1,
-    borderColor: 'rgba(194, 200, 197, 0.12)',
-    shadowColor: '#181C23',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 14,
   },
   weekdayHeaderRow: {
     flexDirection: 'row',
@@ -161,98 +239,59 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   weekdayText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 10,
+    fontSize: 11,
     lineHeight: 14,
-    letterSpacing: 0.8,
-    color: Colors.outline, // #727876
-    textTransform: 'uppercase',
+    letterSpacing: 0.4,
   },
   matrixContainer: {
     gap: 4,
   },
   weekRow: {
     flexDirection: 'row',
+    position: 'relative',
+  },
+  slidingActiveCircle: {
+    position: 'absolute',
+    top: 2,
+    left: 0,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    zIndex: 0,
   },
   dayCell: {
     flex: 1,
-    height: 44,
+    height: 46,
     alignItems: 'center',
     justifyContent: 'flex-start',
     paddingTop: 2,
-    borderRadius: 12,
+    zIndex: 1,
   },
   dayCellMuted: {
     opacity: 0.35,
   },
   dayNumberCircle: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dayNumberCircleSelected: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: Colors.primary,
-    shadowColor: '#181C23',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.12,
-    shadowRadius: 3,
-    elevation: 2,
-  },
   dayNumberText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 16,
-    lineHeight: 20,
-    color: Colors.onSurface,
-  },
-  dayNumberTextMuted: {
-    color: '#424846',
-  },
-  dayNumberTextSelected: {
-    fontFamily: FontFamily.semiBold,
-    color: '#FFFFFF',
+    fontSize: 14.5,
+    lineHeight: 18,
   },
   dotsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2.5,
-    marginTop: 2,
+    gap: 3,
+    marginTop: 3,
     minHeight: 5,
   },
   dot: {
     width: 4,
     height: 4,
     borderRadius: 2,
-  },
-  legendRow: {
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: Colors.surfaceContainerLow, // #F1F3FE
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 4,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  legendDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  legendText: {
-    fontFamily: FontFamily.regular,
-    fontSize: 10,
-    lineHeight: 14,
-    color: '#424846',
   },
 });

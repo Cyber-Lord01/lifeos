@@ -1323,6 +1323,9 @@ test('Stage 5.2E-5: End-to-end Copilot Task Composer -> edit -> Review Task -> C
       await ctxRef.sendChatMessage('I need to study tomorrow at 10 AM');
       await flushReact(4);
     });
+    await React.act(async () => {
+      await new Promise((r) => setTimeout(r, 450));
+    });
 
     // Draft displayed, activity trace awaits confirmation, NO task created yet
     assert.strictEqual(ctxRef.tasks.length, initialTasksCount);
@@ -1348,6 +1351,18 @@ test('Stage 5.2E-5: End-to-end Copilot Task Composer -> edit -> Review Task -> C
       harness.getTextHandler('task-composer-date-draft-e2e-1').onChangeText('2026-12-05');
       harness.getTextHandler('task-composer-time-draft-e2e-1').onChangeText('2:30 pm');
       harness.getPressHandler('task-composer-priority-urgent-draft-e2e-1').onPress();
+      await flushReact(2);
+    });
+
+    await React.act(async () => {
+      const moreBtn = harness.getPressHandler('task-composer-more-draft-e2e-1');
+      if (moreBtn) {
+        moreBtn.onPress();
+      }
+      await flushReact(4);
+    });
+
+    await React.act(async () => {
       harness.getPressHandler('task-composer-domain-growth-draft-e2e-1').onPress();
       harness.getPressHandler('task-composer-ritual-anytime-draft-e2e-1').onPress();
       harness.getPressHandler('task-composer-bucket-someday-draft-e2e-1').onPress();

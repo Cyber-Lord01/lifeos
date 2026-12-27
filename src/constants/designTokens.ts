@@ -75,84 +75,85 @@ export interface ThemeColors {
 }
 
 /**
- * Primary Design Direction: Obsidian Intelligence (Dark)
- * Every core hex matches Stage 6.0-B Section 2.1 exactly.
+ * Matte Studio Graphite (Dark Parity)
+ * True neutral charcoal surfaces with crisp monochrome CTAs and zero neon glow.
  */
 export const DARK_THEME_COLORS: ThemeColors = Object.freeze({
-  backgroundPrimary: '#080B12',
-  backgroundSecondary: '#0D1220',
-  surfacePrimary: '#121A29',
-  surfaceSecondary: '#182235',
-  surfaceTertiary: '#202D42',
+  backgroundPrimary: '#0E0F12',
+  backgroundSecondary: '#16181D',
+  surfacePrimary: '#15171B',
+  surfaceSecondary: '#1E2127',
+  surfaceTertiary: '#262A32',
 
-  borderSubtle: '#26364A',
-  borderActive: '#2E8FA5',
+  borderSubtle: 'rgba(255, 255, 255, 0.07)',
+  borderActive: 'rgba(255, 255, 255, 0.18)',
 
-  textPrimary: '#F2F7FC',
-  textSecondary: '#A4B3C5',
-  textMuted: '#718197',
+  textPrimary: '#F5F6F8',
+  textSecondary: '#9CA3AF',
+  textMuted: '#6B7280',
 
-  accentCyan: '#36D9F5',
-  accentTeal: '#25C6AE',
-  accentViolet: '#9878FF',
-  accentBlue: '#438BFF',
+  accentCyan: '#F5F6F8',
+  accentTeal: '#14B8A6',
+  accentViolet: '#818CF8',
+  accentBlue: '#3B82F6',
 
-  success: '#32D69A',
-  warning: '#F4B94F',
-  danger: '#F16F79',
+  success: '#22C55E',
+  warning: '#FBBF24',
+  danger: '#F87171',
 
-  onAccentCyan: '#06131D',
+  onAccentCyan: '#0B0C0E',
   onAccentTeal: '#051916',
   onAccentViolet: '#FFFFFF',
   onAccentBlue: '#FFFFFF',
   onDanger: '#1E070A',
 
-  surfaceFloating: 'rgba(13, 18, 32, 0.86)',
-  surfaceIntelligence: 'rgba(24, 34, 53, 0.88)',
-  surfaceIntelligenceBorder: 'rgba(152, 120, 255, 0.36)',
-  overlayBackdrop: 'rgba(4, 7, 13, 0.72)',
+  surfaceFloating: 'rgba(24, 26, 31, 0.86)',
+  surfaceIntelligence: '#15171B',
+  surfaceIntelligenceBorder: 'rgba(255, 255, 255, 0.09)',
+  overlayBackdrop: 'rgba(0, 0, 0, 0.65)',
 
-  cyanTint: 'rgba(54, 217, 245, 0.14)',
-  tealTint: 'rgba(37, 198, 174, 0.14)',
-  violetTint: 'rgba(152, 120, 255, 0.16)',
-  blueTint: 'rgba(67, 139, 255, 0.16)',
-  successTint: 'rgba(50, 214, 154, 0.14)',
-  warningTint: 'rgba(244, 185, 79, 0.16)',
-  dangerTint: 'rgba(241, 111, 121, 0.16)',
+  cyanTint: 'rgba(245, 246, 248, 0.10)',
+  tealTint: 'rgba(20, 184, 166, 0.14)',
+  violetTint: 'rgba(129, 140, 248, 0.14)',
+  blueTint: 'rgba(59, 130, 246, 0.16)',
+  successTint: 'rgba(34, 197, 94, 0.15)',
+  warningTint: 'rgba(251, 191, 36, 0.15)',
+  dangerTint: 'rgba(248, 113, 113, 0.14)',
 
-  domainWork: '#36D9F5',
-  domainHealth: '#25C6AE',
-  domainFinance: '#438BFF',
-  domainPersonal: '#9878FF',
-  domainGrowth: '#32D69A',
+  domainWork: '#3B82F6',
+  domainHealth: '#22C55E',
+  domainFinance: '#14B8A6',
+  domainPersonal: '#818CF8',
+  domainGrowth: '#22C55E',
 
-  shadowColor: '#020408',
+  shadowColor: '#000000',
 });
 
 /**
- * Light Theme Parity Tokens (Section 2.3)
- * Maps identically to every ThemeColors token so components remain 100% theme-agnostic.
+ * Primary Design Direction: Apple Studio Silver (Light-First Default)
+ * Cool studio-silver backdrop with sculpted off-white floating cards, soft gray inset tiles,
+ * solid charcoal pill CTAs, and Apple Royal Blue / Emerald / Red semantic accents.
  */
 export const LIGHT_THEME_COLORS: ThemeColors = Object.freeze({
-  backgroundPrimary: '#F7F9FC',
-  backgroundSecondary: '#EEF3F9',
-  surfacePrimary: '#FFFFFF',
-  surfaceSecondary: '#F1F5FB',
-  surfaceTertiary: '#E4ECF7',
+  backgroundPrimary: '#DFE3EA',
+  backgroundSecondary: '#ECEEF3',
+  surfacePrimary: '#FBFBFD',
+  surfaceSecondary: '#ECEEF3',
+  surfaceTertiary: '#E2E6EE',
 
-  borderSubtle: '#DCE4F0',
-  borderActive: '#0891B2',
+  borderSubtle: 'rgba(15, 23, 42, 0.06)',
+  borderActive: 'rgba(15, 23, 42, 0.16)',
 
-  textPrimary: '#0F172A',
-  textSecondary: '#475569',
-  textMuted: '#64748B',
+  textPrimary: '#111214',
+  textSecondary: '#525760',
+  textMuted: '#8C929D',
 
-  accentCyan: '#0891B2',
+  accentCyan: '#111214',
   accentTeal: '#0D9488',
-  accentViolet: '#7C3AED',
+  accentViolet: '#4F46E5',
   accentBlue: '#2563EB',
 
-  success: '#059669',
+  success: '#16A34A',
   warning: '#D97706',
   danger: '#DC2626',
 
@@ -162,24 +163,24 @@ export const LIGHT_THEME_COLORS: ThemeColors = Object.freeze({
   onAccentBlue: '#FFFFFF',
   onDanger: '#FFFFFF',
 
-  surfaceFloating: 'rgba(255, 255, 255, 0.92)',
-  surfaceIntelligence: 'rgba(245, 243, 255, 0.94)',
-  surfaceIntelligenceBorder: 'rgba(124, 58, 237, 0.28)',
-  overlayBackdrop: 'rgba(15, 23, 42, 0.45)',
+  surfaceFloating: 'rgba(255, 255, 255, 0.84)',
+  surfaceIntelligence: '#FBFBFD',
+  surfaceIntelligenceBorder: 'rgba(15, 23, 42, 0.08)',
+  overlayBackdrop: 'rgba(15, 23, 42, 0.36)',
 
-  cyanTint: 'rgba(8, 145, 178, 0.10)',
+  cyanTint: 'rgba(17, 18, 20, 0.07)',
   tealTint: 'rgba(13, 148, 136, 0.10)',
-  violetTint: 'rgba(124, 58, 237, 0.10)',
-  blueTint: 'rgba(37, 99, 235, 0.10)',
-  successTint: 'rgba(5, 150, 105, 0.10)',
+  violetTint: 'rgba(79, 70, 229, 0.10)',
+  blueTint: 'rgba(37, 99, 235, 0.11)',
+  successTint: 'rgba(22, 163, 74, 0.12)',
   warningTint: 'rgba(217, 119, 6, 0.12)',
   dangerTint: 'rgba(220, 38, 38, 0.10)',
 
-  domainWork: '#0891B2',
-  domainHealth: '#0D9488',
-  domainFinance: '#2563EB',
-  domainPersonal: '#7C3AED',
-  domainGrowth: '#059669',
+  domainWork: '#2563EB',
+  domainHealth: '#16A34A',
+  domainFinance: '#0D9488',
+  domainPersonal: '#4F46E5',
+  domainGrowth: '#16A34A',
 
   shadowColor: '#0F172A',
 });
@@ -395,16 +396,16 @@ export function createThemeShadows(colors: ThemeColors, isDark: boolean): ThemeS
     },
     floating: {
       shadowColor: colors.shadowColor,
-      shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: isDark ? 0.48 : 0.12,
-      shadowRadius: 24,
+      shadowOffset: { width: 0, height: 12 },
+      shadowOpacity: isDark ? 0.50 : 0.14,
+      shadowRadius: 28,
       elevation: 6,
     },
     intelligenceGlow: {
-      shadowColor: isDark ? colors.accentCyan : colors.accentViolet,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: isDark ? 0.16 : 0.08,
-      shadowRadius: 18,
+      shadowColor: colors.shadowColor,
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: isDark ? 0.42 : 0.10,
+      shadowRadius: 22,
       elevation: 4,
     },
   };
@@ -576,6 +577,49 @@ export function createModuleAccents(colors: ThemeColors): ModuleAccentMap {
   });
 }
 
+export interface SurfaceVisuals {
+  cardGradient: readonly [string, string];
+  elevatedGradient: readonly [string, string];
+  intelligenceGradient: readonly [string, string];
+  heroGradient: readonly [string, string, string];
+  primaryCyanGradient: readonly [string, string];
+  primaryBlueGradient: readonly [string, string];
+  specularTopEdge: string;
+  specularIntelligenceEdge: string;
+  hoverBorder: string;
+  hoverSurface: string;
+}
+
+export function createSurfaceVisuals(colors: ThemeColors, isDark: boolean): SurfaceVisuals {
+  if (isDark) {
+    return Object.freeze({
+      cardGradient: ['#15171B', '#15171B'] as const,
+      elevatedGradient: ['#1A1D22', '#15171B'] as const,
+      intelligenceGradient: ['#17191E', '#15171B'] as const,
+      heroGradient: ['#191B20', '#0E0F12', '#08090B'] as const,
+      primaryCyanGradient: ['#F5F6F8', '#E5E7EB'] as const,
+      primaryBlueGradient: ['#3B82F6', '#2563EB'] as const,
+      specularTopEdge: 'rgba(255, 255, 255, 0.06)',
+      specularIntelligenceEdge: 'rgba(255, 255, 255, 0.08)',
+      hoverBorder: 'rgba(255, 255, 255, 0.16)',
+      hoverSurface: '#1B1E24',
+    });
+  }
+
+  return Object.freeze({
+    cardGradient: ['#FBFBFD', '#FBFBFD'] as const,
+    elevatedGradient: ['#FFFFFF', '#F8F9FB'] as const,
+    intelligenceGradient: ['#FBFBFD', '#F7F8FA'] as const,
+    heroGradient: ['#EFF1F5', '#DFE3EA', '#CFD4DC'] as const,
+    primaryCyanGradient: ['#111214', '#111214'] as const,
+    primaryBlueGradient: ['#2563EB', '#1D4ED8'] as const,
+    specularTopEdge: 'rgba(255, 255, 255, 0.90)',
+    specularIntelligenceEdge: 'rgba(255, 255, 255, 0.90)',
+    hoverBorder: colors.borderActive,
+    hoverSurface: '#F3F5F8',
+  });
+}
+
 export interface ObsidianTheme {
   mode: DesignThemeMode;
   isDark: boolean;
@@ -588,6 +632,7 @@ export interface ObsidianTheme {
   borders: typeof BORDERS;
   shadows: ThemeShadows;
   elevation: ElevationLayerMap;
+  visuals: SurfaceVisuals;
   motion: typeof MOTION;
   chart: ChartTheme;
   layout: typeof LAYOUT_RULES;
@@ -609,6 +654,7 @@ export function createObsidianTheme(mode: DesignThemeMode = 'dark'): ObsidianThe
     borders: BORDERS,
     shadows,
     elevation: createElevationLayers(colors, shadows),
+    visuals: createSurfaceVisuals(colors, isDark),
     motion: MOTION,
     chart: createChartTheme(colors),
     layout: LAYOUT_RULES,

@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -25,14 +26,26 @@ import {
 } from 'lucide-react-native';
 import { useLifeOS } from '../../context/LifeOSContext';
 import { useTheme } from '../../context/ThemeContext';
+import { AuthLivingEmblem } from '../../components/common/AuthLivingEmblem';
 import { ApiError } from '../../services/apiClient';
 import { applyWebThemeAttribute } from '../../utils/webInputStyles';
+
+const HAS_ANIMATED = Boolean(
+  Animated &&
+    typeof Animated.Value === 'function' &&
+    typeof Animated.sequence === 'function' &&
+    typeof Animated.timing === 'function' &&
+    typeof Animated.spring === 'function' &&
+    Animated.View
+);
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 export default function LoginScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { login, isLoading: isGlobalLoading } = useLifeOS();
-  const { mode, colors, fonts, radii, space, layout, shadows, isDesktop } = useTheme();
+  const { mode, colors, fonts, radii, space, layout, shadows, isDesktop, prefersReducedMotion } =
+    useTheme();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -42,6 +55,35 @@ export default function LoginScreen() {
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [focusedInput, setFocusedInput] = useState<'email' | 'password' | null>(null);
+
+  const shakeX = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
+  const errorBannerAnim = useRef(HAS_ANIMATED ? new Animated.Value(1) : null);
+
+  const triggerErrorShake = useCallback(() => {
+    if (!HAS_ANIMATED || prefersReducedMotion || !shakeX.current) return;
+    shakeX.current.setValue(0);
+    Animated.sequence([
+      Animated.timing(shakeX.current, { toValue: 11, duration: 52, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(shakeX.current, { toValue: -10, duration: 54, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(shakeX.current, { toValue: 8, duration: 54, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(shakeX.current, { toValue: -6, duration: 52, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(shakeX.current, { toValue: 3, duration: 48, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(shakeX.current, { toValue: 0, duration: 46, useNativeDriver: USE_NATIVE_DRIVER }),
+    ]).start();
+  }, [prefersReducedMotion]);
+
+  useEffect(() => {
+    if (!errorMessage || !HAS_ANIMATED || prefersReducedMotion || !errorBannerAnim.current) {
+      return;
+    }
+    errorBannerAnim.current.setValue(0);
+    Animated.spring(errorBannerAnim.current, {
+      toValue: 1,
+      stiffness: 280,
+      damping: 20,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  }, [errorMessage, prefersReducedMotion]);
 
   useEffect(() => {
     if (Platform.OS === 'web') {
@@ -78,6 +120,7 @@ export default function LoginScreen() {
     if (isSubmitting || isGlobalLoading) return;
 
     if (!validate()) {
+      triggerErrorShake();
       return;
     }
 
@@ -106,17 +149,14 @@ export default function LoginScreen() {
       } else {
         setErrorMessage('An unexpected error occurred. Please try again.');
       }
+      triggerErrorShake();
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleForgotPassword = () => {
-    Alert.alert(
-      'Password Recovery',
-      'Password recovery is not available yet. Please contact support for assistance.',
-      [{ text: 'OK' }]
-    );
+    router.push('/(auth)/forgot-password' as never);
   };
 
   const isBusy = isSubmitting || isGlobalLoading;
@@ -132,16 +172,6 @@ export default function LoginScreen() {
         },
       ]}
     >
-      {/* Background Ambient Radial Glow Accents */}
-      <View
-        style={[styles.ambientGlowTop, { backgroundColor: colors.cyanTint }]}
-        pointerEvents="none"
-      />
-      <View
-        style={[styles.ambientGlowBottom, { backgroundColor: colors.violetTint }]}
-        pointerEvents="none"
-      />
-
       <KeyboardAvoidingView
         style={styles.keyboardAvoid}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -154,79 +184,34 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Top Brand Identity & Ambient Glow */}
+          {/* Living Brand Identity */}
           <View style={styles.brandContainer}>
-            <View style={styles.nodeWrapper}>
-              <View style={[styles.diffuseGlowOuter, { backgroundColor: colors.cyanTint }]} />
-              <View style={[styles.diffuseGlowInner, { backgroundColor: colors.violetTint }]} />
-              <View
-                style={[
-                  shadows.intelligenceGlow,
-                  styles.nodeCircle,
-                  {
-                    backgroundColor: colors.surfaceSecondary,
-                    borderColor: colors.borderActive,
-                  },
-                ]}
-              >
-                <Svg width={32} height={32} viewBox="0 0 32 32" fill="none">
-                  <Path
-                    d="M8 16C8 12.6863 10.6863 10 14 10C16.2091 10 18.1408 11.196 19.1623 12.9818C19.7891 14.078 20.8434 16 22 16C24.2091 16 26 17.7909 26 20C26 22.2091 24.2091 24 22 24C19.7909 24 17.8592 22.804 16.8377 21.0182C16.2109 19.922 15.1566 18 14 18C11.7909 18 10 16.2091 10 14"
-                    stroke={colors.accentCyan}
-                    strokeWidth={2.2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <Circle cx={14} cy={10} r={1.5} fill={colors.accentCyan} />
-                  <Circle cx={22} cy={24} r={1.5} fill={colors.accentCyan} />
-                  <Circle cx={16} cy={16} r={2} fill={colors.accentViolet} />
-                </Svg>
-              </View>
-            </View>
-
-            {/* LifeOS Core Status Badge */}
-            <View
-              style={[
-                styles.statusBadge,
-                {
-                  borderRadius: radii.pill,
-                  backgroundColor: colors.cyanTint,
-                  borderColor: colors.borderActive,
-                },
-              ]}
-            >
-              <View style={[styles.statusBadgeDot, { backgroundColor: colors.accentCyan }]} />
-              <Text
-                style={[
-                  styles.statusBadgeText,
-                  { fontFamily: fonts.semiBold, color: colors.accentCyan },
-                ]}
-              >
-                LifeOS Core 4.2
-              </Text>
-            </View>
+            <AuthLivingEmblem />
 
             {/* Headline and Narrative */}
             <Text style={[styles.headline, { fontFamily: fonts.bold, color: colors.textPrimary }]}>
               Welcome Back.
             </Text>
             <Text style={[styles.subhead, { fontFamily: fonts.regular, color: colors.textSecondary }]}>
-              Your personal space is ready. Sign in and continue where you left off.
+              Sign in to your LifeOS workspace.
             </Text>
           </View>
 
           {/* Login Module Card */}
-          <View
+          <Animated.View
             testID="login-form-card"
             style={[
-              shadows.elevated,
+              shadows.floating,
               styles.loginCard,
               {
                 backgroundColor: colors.surfacePrimary,
-                borderRadius: radii.dialog,
-                borderColor: colors.borderSubtle,
-                padding: isDesktop ? space.space6 + 4 : space.space5,
+                borderRadius: 26,
+                borderColor: errorMessage ? colors.danger : colors.borderSubtle,
+                padding: isDesktop ? space.space6 + 4 : space.space6,
               },
+              HAS_ANIMATED && shakeX.current && !prefersReducedMotion
+                ? { transform: [{ translateX: shakeX.current }] }
+                : undefined,
             ]}
           >
             {/* Form Fields */}
@@ -389,7 +374,7 @@ export default function LoginScreen() {
 
               {/* Error Notice Banner */}
               {errorMessage && (
-                <View
+                <Animated.View
                   style={[
                     styles.errorNoticeBanner,
                     {
@@ -397,6 +382,19 @@ export default function LoginScreen() {
                       backgroundColor: colors.dangerTint,
                       borderColor: colors.danger,
                     },
+                    HAS_ANIMATED && errorBannerAnim.current && !prefersReducedMotion
+                      ? {
+                          opacity: errorBannerAnim.current,
+                          transform: [
+                            {
+                              scale: errorBannerAnim.current.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [0.95, 1],
+                              }),
+                            },
+                          ],
+                        }
+                      : undefined,
                   ]}
                 >
                   <AlertCircle size={16} color={colors.danger} />
@@ -408,7 +406,7 @@ export default function LoginScreen() {
                   >
                     {errorMessage}
                   </Text>
-                </View>
+                </Animated.View>
               )}
 
               {/* Primary Action Button */}
@@ -419,7 +417,7 @@ export default function LoginScreen() {
                   shadows.intelligenceGlow,
                   styles.submitButton,
                   {
-                    borderRadius: radii.lg,
+                    borderRadius: radii.pill,
                     backgroundColor: colors.accentCyan,
                   },
                   isBusy && styles.submitButtonDisabled,
@@ -455,7 +453,7 @@ export default function LoginScreen() {
                 )}
               </Pressable>
             </View>
-          </View>
+          </Animated.View>
 
           {/* Bottom Routing & Security Trust Badge */}
           <View style={styles.bottomRoutingContainer}>

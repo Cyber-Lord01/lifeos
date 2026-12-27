@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -20,6 +20,8 @@ import {
   X,
 } from 'lucide-react-native';
 import { BorderRadius, Colors, Fonts as FontFamily, Spacing } from '../../constants/theme';
+import { useTheme } from '../../context/ThemeContext';
+import type { ThemeColors } from '../../constants/designTokens';
 import {
   AIApprovalAnswersMap,
   AIApprovalPromptState,
@@ -51,6 +53,11 @@ export const AIApprovalCard: React.FC<AIApprovalCardProps> = ({
   onSubmit,
   onDismiss,
 }) => {
+  const { colors, fonts, radii } = useTheme();
+  const styles = useMemo(
+    () => createStyles(colors, fonts, radii),
+    [colors, fonts, radii]
+  );
   const [stepIndex, setStepIndex] = useState<number>(() =>
     Math.max(0, Math.min(approvalPrompt.currentStepIndex, approvalPrompt.questions.length - 1))
   );
@@ -462,279 +469,285 @@ export const AIApprovalCard: React.FC<AIApprovalCardProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
-  card: {
-    marginTop: Spacing.sm,
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.28)',
-    backgroundColor: 'rgba(13, 23, 42, 0.94)',
-    padding: Spacing.md,
-    gap: Spacing.xs + 3,
-  },
-  dismissedContainer: {
-    marginTop: Spacing.sm,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.16)',
-    backgroundColor: 'rgba(15, 23, 42, 0.6)',
-    paddingHorizontal: Spacing.sm + 2,
-    paddingVertical: Spacing.xs + 2,
-  },
-  dismissedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  dismissedText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12,
-    color: DARK_TEXT_MUTED,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flex: 1,
-  },
-  cardTitle: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 14.5,
-    color: DARK_TEXT_PRIMARY,
-    flex: 1,
-  },
-  stepCounter: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 11.5,
-    color: Colors.cyanBlue,
-  },
-  cardSubtitle: {
-    fontFamily: FontFamily.regular,
-    fontSize: 12.5,
-    lineHeight: 18,
-    color: DARK_TEXT_SECONDARY,
-  },
-  progressTrack: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(148, 163, 184, 0.2)',
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Colors.cyanBlue,
-  },
-  questionBody: {
-    gap: Spacing.xs + 3,
-    marginTop: 2,
-  },
-  promptRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  questionPrompt: {
-    flex: 1,
-    fontFamily: FontFamily.medium,
-    fontSize: 14,
-    lineHeight: 20,
-    color: DARK_TEXT_PRIMARY,
-  },
-  requirementTag: {
-    fontFamily: FontFamily.medium,
-    fontSize: 11,
-    color: DARK_TEXT_MUTED,
-    paddingTop: 3,
-  },
-  helperText: {
-    fontFamily: FontFamily.regular,
-    fontSize: 12,
-    lineHeight: 17,
-    color: DARK_TEXT_MUTED,
-  },
-  optionsList: {
-    gap: 7,
-  },
-  optionCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.22)',
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
-    paddingHorizontal: 11,
-    paddingVertical: 10,
-  },
-  optionCardSelected: {
-    borderColor: Colors.cyanBlue,
-    backgroundColor: 'rgba(56, 189, 248, 0.13)',
-  },
-  radioIndicator: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1.5,
-    borderColor: DARK_TEXT_MUTED,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 1,
-  },
-  checkboxIndicator: {
-    width: 18,
-    height: 18,
-    borderRadius: 4,
-    borderWidth: 1.5,
-    borderColor: DARK_TEXT_MUTED,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 1,
-  },
-  indicatorSelected: {
-    backgroundColor: Colors.cyanBlue,
-    borderColor: Colors.cyanBlue,
-  },
-  optionTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  optionLabel: {
-    fontFamily: FontFamily.medium,
-    fontSize: 13.5,
-    color: DARK_TEXT_PRIMARY,
-  },
-  optionLabelSelected: {
-    color: Colors.cyanBlue,
-  },
-  optionDescription: {
-    fontFamily: FontFamily.regular,
-    fontSize: 12,
-    lineHeight: 17,
-    color: DARK_TEXT_MUTED,
-  },
-  textInputSection: {
-    gap: 5,
-  },
-  customTextLabel: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12,
-    color: DARK_TEXT_SECONDARY,
-  },
-  textInput: {
-    minHeight: 68,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.26)',
-    backgroundColor: 'rgba(15, 23, 42, 0.8)',
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    fontFamily: FontFamily.regular,
-    fontSize: 13.5,
-    color: DARK_TEXT_PRIMARY,
-    textAlignVertical: 'top',
-  },
-  submittedBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderRadius: BorderRadius.sm,
-    backgroundColor: 'rgba(52, 211, 153, 0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(52, 211, 153, 0.25)',
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-  },
-  submittedText: {
-    flex: 1,
-    fontFamily: FontFamily.medium,
-    fontSize: 12.5,
-    lineHeight: 18,
-    color: '#A7F3D0',
-  },
-  errorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: BorderRadius.sm,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.28)',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  errorText: {
-    flex: 1,
-    fontFamily: FontFamily.medium,
-    fontSize: 12,
-    color: '#FCA5A5',
-  },
-  footerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 4,
-  },
-  navLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  navRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginLeft: 'auto',
-  },
-  primaryButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.cyanBlue,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-  },
-  buttonDisabled: {
-    opacity: 0.55,
-  },
-  primaryButtonText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 13,
-    color: Colors.deepNavy,
-  },
-  secondaryButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.28)',
-    backgroundColor: 'rgba(30, 41, 59, 0.72)',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  secondaryButtonText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12.5,
-    color: DARK_TEXT_SECONDARY,
-  },
-  dismissButton: {
-    paddingHorizontal: 9,
-    paddingVertical: 7,
-  },
-  dismissButtonText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 12.5,
-    color: DARK_TEXT_MUTED,
-  },
-});
+function createStyles(
+  colors: ThemeColors,
+  fonts: { regular: string; medium: string; semiBold: string; bold: string },
+  radii: { pill: number; md: number; lg: number }
+) {
+  return StyleSheet.create({
+    card: {
+      marginTop: Spacing.sm,
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+      backgroundColor: colors.surfacePrimary,
+      padding: 16,
+      gap: 10,
+    },
+    dismissedContainer: {
+      marginTop: Spacing.sm,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+      backgroundColor: colors.surfaceSecondary,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    dismissedRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    dismissedText: {
+      fontFamily: fonts.medium,
+      fontSize: 12,
+      color: colors.textMuted,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    titleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flex: 1,
+    },
+    cardTitle: {
+      fontFamily: fonts.semiBold,
+      fontSize: 14.5,
+      color: colors.textPrimary,
+      flex: 1,
+    },
+    stepCounter: {
+      fontFamily: fonts.semiBold,
+      fontSize: 11.5,
+      color: colors.accentBlue,
+    },
+    cardSubtitle: {
+      fontFamily: fonts.regular,
+      fontSize: 12.5,
+      lineHeight: 18,
+      color: colors.textSecondary,
+    },
+    progressTrack: {
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.surfaceSecondary,
+      overflow: 'hidden',
+    },
+    progressFill: {
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.accentBlue,
+    },
+    questionBody: {
+      gap: 9,
+      marginTop: 2,
+    },
+    promptRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    questionPrompt: {
+      flex: 1,
+      fontFamily: fonts.medium,
+      fontSize: 14,
+      lineHeight: 20,
+      color: colors.textPrimary,
+    },
+    requirementTag: {
+      fontFamily: fonts.medium,
+      fontSize: 11,
+      color: colors.textMuted,
+      paddingTop: 3,
+    },
+    helperText: {
+      fontFamily: fonts.regular,
+      fontSize: 12,
+      lineHeight: 17,
+      color: colors.textMuted,
+    },
+    optionsList: {
+      gap: 7,
+    },
+    optionCard: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 10,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+      backgroundColor: colors.surfaceSecondary,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    optionCardSelected: {
+      borderColor: colors.accentBlue,
+      backgroundColor: colors.blueTint,
+    },
+    radioIndicator: {
+      width: 18,
+      height: 18,
+      borderRadius: 9,
+      borderWidth: 1.5,
+      borderColor: colors.borderActive,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 1,
+    },
+    checkboxIndicator: {
+      width: 18,
+      height: 18,
+      borderRadius: 4,
+      borderWidth: 1.5,
+      borderColor: colors.borderActive,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 1,
+    },
+    indicatorSelected: {
+      backgroundColor: colors.accentBlue,
+      borderColor: colors.accentBlue,
+    },
+    optionTextWrap: {
+      flex: 1,
+      gap: 2,
+    },
+    optionLabel: {
+      fontFamily: fonts.medium,
+      fontSize: 13.5,
+      color: colors.textPrimary,
+    },
+    optionLabelSelected: {
+      color: colors.accentBlue,
+    },
+    optionDescription: {
+      fontFamily: fonts.regular,
+      fontSize: 12,
+      lineHeight: 17,
+      color: colors.textMuted,
+    },
+    textInputSection: {
+      gap: 5,
+    },
+    customTextLabel: {
+      fontFamily: fonts.medium,
+      fontSize: 12,
+      color: colors.textSecondary,
+    },
+    textInput: {
+      minHeight: 68,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+      backgroundColor: colors.surfaceSecondary,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontFamily: fonts.regular,
+      fontSize: 13.5,
+      color: colors.textPrimary,
+      textAlignVertical: 'top',
+    },
+    submittedBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      borderRadius: 12,
+      backgroundColor: colors.successTint,
+      borderWidth: 1,
+      borderColor: colors.success,
+      paddingHorizontal: 10,
+      paddingVertical: 9,
+    },
+    submittedText: {
+      flex: 1,
+      fontFamily: fonts.medium,
+      fontSize: 12.5,
+      lineHeight: 18,
+      color: colors.success,
+    },
+    errorRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      borderRadius: 12,
+      backgroundColor: colors.dangerTint,
+      borderWidth: 1,
+      borderColor: colors.danger,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+    },
+    errorText: {
+      flex: 1,
+      fontFamily: fonts.medium,
+      fontSize: 12,
+      color: colors.danger,
+    },
+    footerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginTop: 4,
+    },
+    navLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    navRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginLeft: 'auto',
+    },
+    primaryButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      borderRadius: radii.pill,
+      backgroundColor: colors.accentCyan,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+    },
+    buttonDisabled: {
+      opacity: 0.55,
+    },
+    primaryButtonText: {
+      fontFamily: fonts.semiBold,
+      fontSize: 13,
+      color: colors.onAccentCyan,
+    },
+    secondaryButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: colors.borderSubtle,
+      backgroundColor: colors.surfaceSecondary,
+      paddingHorizontal: 11,
+      paddingVertical: 8,
+    },
+    secondaryButtonText: {
+      fontFamily: fonts.medium,
+      fontSize: 12.5,
+      color: colors.textPrimary,
+    },
+    dismissButton: {
+      paddingHorizontal: 9,
+      paddingVertical: 7,
+    },
+    dismissButtonText: {
+      fontFamily: fonts.medium,
+      fontSize: 12.5,
+      color: colors.textMuted,
+    },
+  });
+}

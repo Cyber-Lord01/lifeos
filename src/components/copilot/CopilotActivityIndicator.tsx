@@ -1,11 +1,10 @@
 import React, { useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { CheckCircle2 } from 'lucide-react-native';
-import { BorderRadius, Colors, Fonts as FontFamily } from '../../constants/theme';
+import { useTheme } from '../../context/ThemeContext';
 import {
   CopilotActivityPresentation,
   CopilotActivityStage,
-  CopilotActivityTone,
 } from '../../utils/chatStreaming';
 import {
   AIActivityLoader,
@@ -19,35 +18,6 @@ interface CopilotActivityIndicatorProps {
   startedAtMs?: number;
 }
 
-const TONE_PALETTE: Record<
-  CopilotActivityTone,
-  {
-    accent: string;
-    borderColor: string;
-    badgeBg: string;
-    textColor: string;
-  }
-> = {
-  cyan: {
-    accent: Colors.cyanBlue,
-    borderColor: 'rgba(56, 189, 248, 0.34)',
-    badgeBg: 'rgba(20, 184, 166, 0.16)',
-    textColor: '#ECFEFF',
-  },
-  amber: {
-    accent: '#FBBF24',
-    borderColor: 'rgba(251, 191, 36, 0.36)',
-    badgeBg: 'rgba(245, 158, 11, 0.16)',
-    textColor: '#FEF3C7',
-  },
-  emerald: {
-    accent: '#2DD4BF',
-    borderColor: 'rgba(45, 212, 191, 0.38)',
-    badgeBg: 'rgba(20, 184, 166, 0.22)',
-    textColor: '#CCFBF1',
-  },
-};
-
 const INITIATING_LOADING_STAGES: ReadonlySet<CopilotActivityStage> = new Set([
   'thinking',
   'understanding',
@@ -58,8 +28,8 @@ const INITIATING_LOADING_STAGES: ReadonlySet<CopilotActivityStage> = new Set([
 ]);
 
 /**
- * Dark cyber/glass AI activity indicator powered by AIActivityLoader for in-flight
- * operations and a crisp completion pill for finished actions.
+ * Beautiful UI theme-matched AI activity indicator powered by AIActivityLoader
+ * for in-flight operations and a whisper-light completion pill for finished actions.
  */
 export const CopilotActivityIndicator: React.FC<CopilotActivityIndicatorProps> = ({
   activity,
@@ -67,6 +37,7 @@ export const CopilotActivityIndicator: React.FC<CopilotActivityIndicatorProps> =
   operationKey,
   startedAtMs,
 }) => {
+  const { colors, fonts, isDark } = useTheme();
   const isVisible = activity.stage !== 'idle' && Boolean(activity.label);
 
   const fallbackCycleRef = useRef<number>(0);
@@ -95,7 +66,27 @@ export const CopilotActivityIndicator: React.FC<CopilotActivityIndicatorProps> =
     return null;
   }
 
-  const palette = TONE_PALETTE[activity.tone];
+  const palette =
+    activity.tone === 'amber'
+      ? {
+          accent: colors.warning,
+          borderColor: colors.borderSubtle,
+          badgeBg: colors.warningTint,
+          textColor: colors.textSecondary,
+        }
+      : activity.tone === 'emerald'
+        ? {
+            accent: colors.success,
+            borderColor: colors.borderSubtle,
+            badgeBg: colors.successTint,
+            textColor: colors.textPrimary,
+          }
+        : {
+            accent: colors.accentBlue,
+            borderColor: colors.borderSubtle,
+            badgeBg: colors.blueTint,
+            textColor: colors.textSecondary,
+          };
 
   if (!activity.isAnimated) {
     return (
@@ -108,8 +99,11 @@ export const CopilotActivityIndicator: React.FC<CopilotActivityIndicatorProps> =
       >
         <View
           style={[
-            styles.glassPill,
+            styles.inlinePill,
             {
+              backgroundColor: isDark
+                ? 'rgba(255, 255, 255, 0.05)'
+                : 'rgba(255, 255, 255, 0.72)',
               borderColor: palette.borderColor,
             },
           ]}
@@ -119,14 +113,16 @@ export const CopilotActivityIndicator: React.FC<CopilotActivityIndicatorProps> =
               styles.iconBadge,
               {
                 backgroundColor: palette.badgeBg,
-                borderColor: palette.borderColor,
               },
             ]}
           >
-            <CheckCircle2 size={14} color={palette.accent} strokeWidth={2.3} />
+            <CheckCircle2 size={13} color={palette.accent} strokeWidth={2.3} />
           </View>
           <Text
-            style={[styles.labelText, { color: palette.textColor }]}
+            style={[
+              styles.labelText,
+              { fontFamily: fonts.medium, color: palette.textColor },
+            ]}
             testID="copilot-activity-label"
             numberOfLines={1}
           >
@@ -165,36 +161,27 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'flex-start',
   },
-  glassPill: {
+  inlinePill: {
     flexDirection: 'row',
     alignItems: 'center',
     maxWidth: '100%',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: BorderRadius.xl,
-    borderTopLeftRadius: BorderRadius.sm,
-    backgroundColor: 'rgba(11, 18, 32, 0.92)',
+    gap: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
     borderWidth: 1,
-    shadowColor: Colors.deepNavy,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 14,
-    elevation: 3,
   },
   iconBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: BorderRadius.md - 2,
-    borderWidth: 1,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   labelText: {
-    fontFamily: FontFamily.medium,
     fontSize: 13,
     lineHeight: 18,
-    letterSpacing: 0.1,
+    letterSpacing: -0.1,
     flexShrink: 1,
   },
 });
