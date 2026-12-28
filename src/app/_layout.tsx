@@ -39,6 +39,10 @@ function RootNavigationGuard() {
 
     const inAuthGroup = segments[0] === '(auth)';
     const inOnboardingGroup = segments[0] === '(onboarding)';
+    const firstSegment = segments[0] as string;
+    const inPublicLegalRoute = firstSegment === 'privacy' || firstSegment === 'terms';
+
+    if (inPublicLegalRoute) return;
 
     // State A — First-time guest
     // Not authenticated, onboarding incomplete -> Destination: /(onboarding)/welcome
@@ -104,6 +108,8 @@ function RootNavigationGuard() {
           headerShown: false,
         }}
       />
+      <Stack.Screen name="privacy" options={{ headerShown: false }} />
+      <Stack.Screen name="terms" options={{ headerShown: false }} />
     </Stack>
   );
 }

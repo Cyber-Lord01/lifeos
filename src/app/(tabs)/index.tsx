@@ -37,6 +37,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useLifeOS } from '../../context/LifeOSContext';
 import { Task } from '../../types';
 import { formatCurrency } from '../../utils/financeUtils';
+import { checkAndFireTaskAlarms } from '../../utils/taskReminderAlarm';
 
 type ModuleTab = 'schedule' | 'spending';
 
@@ -56,6 +57,7 @@ export default function HomeDashboardScreen() {
       : {};
   const { isDark, isDesktop, layout, colors, fonts, shadows, prefersReducedMotion } = useTheme();
   const {
+    tasks,
     toggleTask,
     momentumPercentage,
     completedTasksCount,
@@ -118,6 +120,13 @@ export default function HomeDashboardScreen() {
       setToast((prev) => ({ ...prev, visible: false }));
     }, 3600);
   }, []);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      checkAndFireTaskAlarms(tasks, (msg) => showToast(msg));
+    }, 30000);
+    return () => clearInterval(id);
+  }, [tasks, showToast]);
 
   const handleModuleTabChange = useCallback(
     (next: ModuleTab) => {

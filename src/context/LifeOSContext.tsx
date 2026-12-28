@@ -272,6 +272,7 @@ export interface NewTaskInput {
   timeSlot?: string;
   isPriority?: boolean;
   isRoutine?: boolean;
+  reminderEnabled?: boolean;
 }
 
 export interface NewCalendarEventInput {
@@ -2233,6 +2234,7 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         completed: false,
         isPriority: input.isPriority || input.priority === 'high',
         isRoutine: input.isRoutine || false,
+        reminderEnabled: input.reminderEnabled ?? false,
         timeSlot: input.timeSlot,
         dueLabel: input.dueLabel || 'Today',
         createdAt: nowIso,

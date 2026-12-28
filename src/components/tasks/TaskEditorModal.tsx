@@ -11,7 +11,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { Check, Plus, Trash2, X } from 'lucide-react-native';
+import { Bell, Check, Plus, Trash2, X } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { NewTaskInput } from '../../context/LifeOSContext';
 import { LifeDomain, RitualTime, Task, TaskPriority } from '../../types';
@@ -72,6 +72,7 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
   const [domain, setDomain] = useState<LifeDomain>('work');
   const [projectTag, setProjectTag] = useState('Strategy');
   const [timeSlot, setTimeSlot] = useState('3:30 PM');
+  const [reminderEnabled, setReminderEnabled] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const sheetAnim = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
@@ -87,6 +88,7 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
           editingTask.domain.charAt(0).toUpperCase() + editingTask.domain.slice(1)
       );
       setTimeSlot(editingTask.timeSlot || '3:30 PM');
+      setReminderEnabled(Boolean(editingTask.reminderEnabled));
       setConfirmDelete(false);
     } else {
       setTitle('');
@@ -95,6 +97,7 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
       setDomain('work');
       setProjectTag('Strategy');
       setTimeSlot('4:00 PM');
+      setReminderEnabled(false);
       setConfirmDelete(false);
     }
   }, [editingTask, visible]);
@@ -134,6 +137,7 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
           ? `Due ${timeSlot.trim() || '6:45 PM'}`
           : `Today, ${timeSlot.trim() || '4:00 PM'}`,
         isPriority: priority === 'high' || priority === 'urgent' || editingTask.isPriority,
+        reminderEnabled,
       });
     } else {
       onSaveNew({
@@ -150,6 +154,7 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
             : `Today, ${timeSlot.trim() || '4:00 PM'}`,
         isPriority: priority === 'high' || priority === 'urgent',
         isRoutine: ritualTime === 'evening',
+        reminderEnabled,
       });
     }
     onClose();
@@ -348,6 +353,79 @@ export const TaskEditorModal: React.FC<TaskEditorModalProps> = ({
             />
           </View>
         </View>
+
+        {/* Remind me (Alarm) toggle */}
+        <Pressable
+          onPress={() => setReminderEnabled((prev) => !prev)}
+          testID="task-editor-reminder-toggle"
+          accessibilityRole="switch"
+          accessibilityState={{ checked: reminderEnabled }}
+          accessibilityLabel="Remind me with an alarm at the scheduled time"
+          style={[
+            {
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 14,
+              paddingVertical: 11,
+              borderRadius: 12,
+              backgroundColor: reminderEnabled ? colors.blueTint : colors.surfaceSecondary,
+              borderWidth: 1,
+              borderColor: reminderEnabled ? colors.accentBlue : colors.borderSubtle,
+              marginBottom: 14,
+            },
+            webPointer,
+          ]}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Bell
+              size={18}
+              color={reminderEnabled ? colors.accentBlue : colors.textSecondary}
+            />
+            <View>
+              <Text
+                style={{
+                  fontFamily: fonts.medium,
+                  fontSize: 14,
+                  color: colors.textPrimary,
+                }}
+              >
+                Remind me (Alarm)
+              </Text>
+              <Text
+                style={{
+                  fontFamily: fonts.regular,
+                  fontSize: 12,
+                  color: colors.textMuted,
+                }}
+              >
+                {reminderEnabled
+                  ? `Chime & alert at ${timeSlot.trim() || '4:00 PM'}`
+                  : 'Off — tap to enable alert chime'}
+              </Text>
+            </View>
+          </View>
+          <View
+            style={{
+              width: 40,
+              height: 24,
+              borderRadius: 12,
+              padding: 2,
+              justifyContent: 'center',
+              alignItems: reminderEnabled ? 'flex-end' : 'flex-start',
+              backgroundColor: reminderEnabled ? colors.accentBlue : colors.borderSubtle,
+            }}
+          >
+            <View
+              style={{
+                width: 20,
+                height: 20,
+                borderRadius: 10,
+                backgroundColor: '#FFFFFF',
+              }}
+            />
+          </View>
+        </Pressable>
 
         {/* Interactive Checklist Subtasks */}
         {editingTask?.checklist && editingTask.checklist.length > 0 ? (

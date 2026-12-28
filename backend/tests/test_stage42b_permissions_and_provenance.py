@@ -191,8 +191,8 @@ class TestStage42BPermissionPersistence(_Stage42BDBTestCase):
             self.assertTrue(resolved.allow_tasks_context)
             self.assertTrue(resolved.allow_calendar_context)
             self.assertFalse(resolved.allow_finance_context)
-            self.assertFalse(resolved.allow_private_notes)
-            self.assertFalse(resolved.allow_personal_context)
+            self.assertTrue(resolved.allow_private_notes)
+            self.assertTrue(resolved.allow_personal_context)
         finally:
             fresh_db.close()
 

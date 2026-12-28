@@ -62,7 +62,8 @@ function computeTableColumnWidths(
 
 function renderInlineNodes(
   nodes: MarkdownInline[],
-  keyPrefix: string
+  keyPrefix: string,
+  styles: ReturnType<typeof createStyles>,
 ): React.ReactNode {
   return nodes.map((node, index) => {
     const key = `${keyPrefix}-${index}`;
@@ -72,19 +73,19 @@ function renderInlineNodes(
       case 'bold':
         return (
           <Text key={key} style={styles.boldText}>
-            {renderInlineNodes(node.children, key)}
+            {renderInlineNodes(node.children, key, styles)}
           </Text>
         );
       case 'italic':
         return (
           <Text key={key} style={styles.italicText}>
-            {renderInlineNodes(node.children, key)}
+            {renderInlineNodes(node.children, key, styles)}
           </Text>
         );
       case 'bold_italic':
         return (
           <Text key={key} style={[styles.boldText, styles.italicText]}>
-            {renderInlineNodes(node.children, key)}
+            {renderInlineNodes(node.children, key, styles)}
           </Text>
         );
       case 'code':
@@ -108,7 +109,7 @@ function renderInlineNodes(
   });
 }
 
-function getHeadingStyle(level: 1 | 2 | 3 | 4 | 5 | 6): TextStyle {
+function getHeadingStyle(level: 1 | 2 | 3 | 4 | 5 | 6, styles: ReturnType<typeof createStyles>): TextStyle {
   switch (level) {
     case 1:
       return styles.heading1;
@@ -130,6 +131,7 @@ export const MarkdownMessageText: React.FC<MarkdownMessageTextProps> = ({
   text,
 }) => {
   const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const blocks: MarkdownBlock[] = useMemo(
     () => parseMarkdownBlocks(text),
     [text]
@@ -150,7 +152,7 @@ export const MarkdownMessageText: React.FC<MarkdownMessageTextProps> = ({
           case 'paragraph':
             return (
               <Text key={key} style={[styles.paragraphText, themedPrimary]}>
-                {renderInlineNodes(block.inlines, key)}
+                {renderInlineNodes(block.inlines, key, styles)}
               </Text>
             );
 
@@ -159,12 +161,12 @@ export const MarkdownMessageText: React.FC<MarkdownMessageTextProps> = ({
               <Text
                 key={key}
                 style={[
-                  getHeadingStyle(block.level),
+                  getHeadingStyle(block.level, styles),
                   block.level >= 5 ? themedSecondary : themedPrimary,
                 ]}
                 accessibilityRole="header"
               >
-                {renderInlineNodes(block.inlines, key)}
+                {renderInlineNodes(block.inlines, key, styles)}
               </Text>
             );
 
@@ -190,7 +192,7 @@ export const MarkdownMessageText: React.FC<MarkdownMessageTextProps> = ({
                     </Text>
                     <View style={styles.listItemBody}>
                       <Text style={styles.paragraphText}>
-                        {renderInlineNodes(item.inlines, `${key}-i-${itemIdx}`)}
+                        {renderInlineNodes(item.inlines, `${key}-i-${itemIdx}`, styles)}
                       </Text>
                     </View>
                   </View>
@@ -247,7 +249,7 @@ export const MarkdownMessageText: React.FC<MarkdownMessageTextProps> = ({
                         ]}
                       >
                         <Text style={styles.tableHeaderText}>
-                          {renderInlineNodes(cellNodes, `${key}-h-${colIdx}`)}
+                          {renderInlineNodes(cellNodes, `${key}-h-${colIdx}`, styles)}
                         </Text>
                       </View>
                     ))}
@@ -276,9 +278,8 @@ export const MarkdownMessageText: React.FC<MarkdownMessageTextProps> = ({
                         >
                           <Text style={styles.tableCellText}>
                             {renderInlineNodes(
-                              cellNodes,
-                              `${key}-r-${rowIdx}-c-${colIdx}`
-                            )}
+                              cellNodes, `${key}-r-${rowIdx}-c-${colIdx}`
+                            , styles)}
                           </Text>
                         </View>
                       ))}
@@ -293,7 +294,7 @@ export const MarkdownMessageText: React.FC<MarkdownMessageTextProps> = ({
             return (
               <View key={key} style={styles.blockquoteCard}>
                 <Text style={styles.blockquoteText}>
-                  {renderInlineNodes(block.inlines, key)}
+                  {renderInlineNodes(block.inlines, key, styles)}
                 </Text>
               </View>
             );
@@ -306,7 +307,7 @@ export const MarkdownMessageText: React.FC<MarkdownMessageTextProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   markdownStack: {
     width: '100%',
     minWidth: 0,
@@ -316,7 +317,7 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.regular,
     fontSize: 16,
     lineHeight: 24,
-    color: Colors.onSurface,
+    color: colors.textPrimary,
     textAlign: 'left',
   },
   heading1: {
@@ -324,7 +325,7 @@ const styles = StyleSheet.create({
     fontSize: 19,
     lineHeight: 26,
     letterSpacing: -0.2,
-    color: Colors.onSurface,
+    color: colors.textPrimary,
     marginTop: 4,
   },
   heading2: {
@@ -332,28 +333,28 @@ const styles = StyleSheet.create({
     fontSize: 17.5,
     lineHeight: 24,
     letterSpacing: -0.15,
-    color: Colors.onSurface,
+    color: colors.textPrimary,
     marginTop: 4,
   },
   heading3: {
     fontFamily: FontFamily.semiBold,
     fontSize: 16,
     lineHeight: 23,
-    color: Colors.onSurface,
+    color: colors.textPrimary,
     marginTop: 2,
   },
   heading4: {
     fontFamily: FontFamily.semiBold,
     fontSize: 15,
     lineHeight: 21,
-    color: Colors.onSurface,
+    color: colors.textPrimary,
     marginTop: 2,
   },
   heading5: {
     fontFamily: FontFamily.semiBold,
     fontSize: 14,
     lineHeight: 20,
-    color: Colors.onSurfaceVariant,
+    color: colors.textSecondary,
     marginTop: 2,
   },
   heading6: {
@@ -361,26 +362,26 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     letterSpacing: 0.2,
-    color: Colors.onSurfaceVariant,
+    color: colors.textSecondary,
     marginTop: 2,
   },
   boldText: {
     fontFamily: FontFamily.bold,
-    color: Colors.onSurface,
+    color: colors.textPrimary,
   },
   italicText: {
     fontStyle: 'italic',
-    color: Colors.onSurfaceVariant,
+    color: colors.textSecondary,
   },
   inlineCode: {
     fontFamily: MONOSPACE_FONT,
     fontSize: 14,
-    backgroundColor: Colors.surfaceContainerLow,
-    color: Colors.primaryDark,
+    backgroundColor: colors.surfaceSecondary,
+    color: colors.accentBlue,
   },
   linkText: {
     fontFamily: FontFamily.medium,
-    color: Colors.primary,
+    color: colors.accentBlue,
     textDecorationLine: 'underline',
   },
   listStack: {
@@ -396,13 +397,13 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 24,
     minWidth: 12,
-    color: Colors.primary,
+    color: colors.accentBlue,
   },
   orderedListMarker: {
     minWidth: 22,
   },
   nestedListMarker: {
-    color: Colors.onSurfaceVariant,
+    color: colors.textSecondary,
   },
   listItemBody: {
     flex: 1,
@@ -415,16 +416,16 @@ const styles = StyleSheet.create({
     width: '100%',
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surfaceContainerLow,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.surfaceSecondary,
     overflow: 'hidden',
   },
   codeBlockHeader: {
     paddingHorizontal: 12,
     paddingVertical: 6,
-    backgroundColor: Colors.surfaceContainer,
+    backgroundColor: colors.surfaceSecondary,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomColor: colors.borderSubtle,
   },
   codeBlockLang: {
     fontFamily: FontFamily.semiBold,
@@ -432,7 +433,7 @@ const styles = StyleSheet.create({
     lineHeight: 14,
     letterSpacing: 0.6,
     textTransform: 'uppercase',
-    color: Colors.onSurfaceVariant,
+    color: colors.textSecondary,
   },
   codeBlockScrollContent: {
     paddingHorizontal: 14,
@@ -442,31 +443,31 @@ const styles = StyleSheet.create({
     fontFamily: MONOSPACE_FONT,
     fontSize: 13,
     lineHeight: 20,
-    color: Colors.onSurface,
+    color: colors.textPrimary,
   },
   tableContainer: {
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.borderSubtle,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: Colors.surfaceContainerLowest,
+    backgroundColor: colors.surfacePrimary,
   },
   tableHeaderRow: {
     flexDirection: 'row',
-    backgroundColor: Colors.surfaceContainerLow,
+    backgroundColor: colors.surfaceSecondary,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomColor: colors.borderSubtle,
   },
   tableBodyRow: {
     flexDirection: 'row',
-    backgroundColor: Colors.surfaceContainerLowest,
+    backgroundColor: colors.surfacePrimary,
   },
   tableBodyRowAlt: {
     backgroundColor: 'rgba(241, 243, 254, 0.45)',
   },
   tableRowBottomBorder: {
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomColor: colors.borderSubtle,
   },
   tableCell: {
     paddingHorizontal: 12,
@@ -475,23 +476,23 @@ const styles = StyleSheet.create({
   },
   tableCellRightBorder: {
     borderRightWidth: 1,
-    borderRightColor: Colors.border,
+    borderRightColor: colors.borderSubtle,
   },
   tableHeaderText: {
     fontFamily: FontFamily.semiBold,
     fontSize: 13.5,
     lineHeight: 19,
-    color: Colors.onSurface,
+    color: colors.textPrimary,
   },
   tableCellText: {
     fontFamily: FontFamily.regular,
     fontSize: 14,
     lineHeight: 20,
-    color: Colors.onSurface,
+    color: colors.textPrimary,
   },
   blockquoteCard: {
     borderLeftWidth: 3,
-    borderLeftColor: Colors.primaryFixedDim,
+    borderLeftColor: colors.accentBlue,
     paddingLeft: 12,
     paddingVertical: 2,
   },
@@ -499,12 +500,12 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.regular,
     fontSize: 15,
     lineHeight: 22,
-    color: Colors.onSurfaceVariant,
+    color: colors.textSecondary,
     textAlign: 'left',
   },
   dividerLine: {
     height: 1,
-    backgroundColor: Colors.border,
+    backgroundColor: colors.borderSubtle,
     marginVertical: 2,
   },
 });
