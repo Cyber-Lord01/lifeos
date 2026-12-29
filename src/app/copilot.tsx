@@ -359,6 +359,69 @@ export default function CopilotModal() {
     [sendChatMessage, stopSpeechOutput, stopVoiceHardware]
   );
 
+  const finalizeAndTranscribeRecording = useCallback(async () => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state === 'inactive') {
+      stopVoiceHardware();
+      setVoiceState('idle');
+      setVoiceStatusLabel('Tap the orb to speak');
+      return;
+    }
+
+    setVoiceState('thinking');
+    setVoiceStatusLabel('Transcribing...');
+    await new Promise<void>((resolve) => {
+      recorder.onstop = () => resolve();
+      try {
+        recorder.requestData?.();
+      } catch {
+        // Ignore
+      }
+      try {
+        recorder.stop();
+      } catch {
+        resolve();
+      }
+    });
+
+    const chunks = [...audioChunksRef.current];
+    const mimeType = recorder.mimeType || 'audio/webm';
+    stopVoiceHardware();
+
+    if (chunks.length > 0) {
+      try {
+        const blob = new Blob(chunks, { type: mimeType });
+        if (blob.size < 400) {
+          setVoiceState('idle');
+          setVoiceStatusLabel("Didn't catch that — tap orb to speak");
+          return;
+        }
+        const base64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const r = typeof reader.result === 'string' ? reader.result : '';
+            resolve(r.includes(',') ? r.split(',')[1] : r);
+          };
+          reader.onerror = () => reject(new Error('Audio read error'));
+          reader.readAsDataURL(blob);
+        });
+        const transcript = await transcribeVoiceAudio(base64, mimeType);
+        if (transcript) {
+          setVoiceTranscript(transcript);
+          submitSpokenPrompt(transcript);
+          return;
+        }
+      } catch {
+        setVoiceState('error');
+        setVoiceStatusLabel('Could not transcribe audio — tap orb to try again');
+        return;
+      }
+    }
+
+    setVoiceState('idle');
+    setVoiceStatusLabel("Didn't catch that — tap orb to speak");
+  }, [stopVoiceHardware, submitSpokenPrompt]);
+
   const startMediaRecorderFallback = useCallback(
     async (reasonNote?: string) => {
       stopVoiceHardware();
@@ -381,37 +444,6 @@ export default function CopilotModal() {
         setVoiceStatusLabel('Starting microphone...');
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         mediaStreamRef.current = stream;
-
-        // Real-time AnalyserNode voice meter (safe here because SpeechRecognition is NOT running)
-        const AudioContextCtor =
-          (window as any).AudioContext || (window as any).webkitAudioContext;
-        if (AudioContextCtor) {
-          try {
-            const ctx = new AudioContextCtor();
-            const source = ctx.createMediaStreamSource(stream);
-            const analyser = ctx.createAnalyser();
-            analyser.fftSize = 64;
-            analyser.smoothingTimeConstant = 0.78;
-            source.connect(analyser);
-            audioCtxRef.current = ctx;
-            analyserRef.current = analyser;
-
-            const dataArray = new Uint8Array(analyser.frequencyBinCount);
-            const tick = () => {
-              if (!analyserRef.current || voiceStateRef.current !== 'listening') return;
-              analyserRef.current.getByteFrequencyData(dataArray);
-              let sum = 0;
-              for (let i = 0; i < dataArray.length; i++) sum += dataArray[i] / 255;
-              const rawLvl = Math.min(1, (sum / Math.max(1, dataArray.length)) * 2.4);
-              smoothedAudioRef.current = smoothedAudioRef.current * 0.7 + rawLvl * 0.3;
-              setVoiceAudioLevel(smoothedAudioRef.current);
-              audioRafRef.current = requestAnimationFrame(tick);
-            };
-            audioRafRef.current = requestAnimationFrame(tick);
-          } catch {
-            // AudioContext optional; MediaRecorder still works without meter
-          }
-        }
 
         const preferredMimes = [
           'audio/webm;codecs=opus',
@@ -438,7 +470,73 @@ export default function CopilotModal() {
 
         recorder.start(250);
         setVoiceState('listening');
-        setVoiceStatusLabel('Listening · tap orb when done');
+        setVoiceStatusLabel('Listening');
+
+        // Real-time AnalyserNode voice meter + smart hands-free auto-silence send
+        const AudioContextCtor =
+          (window as any).AudioContext || (window as any).webkitAudioContext;
+        if (AudioContextCtor) {
+          try {
+            const ctx = new AudioContextCtor();
+            if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+              void ctx.resume().catch(() => {});
+            }
+            const source = ctx.createMediaStreamSource(stream);
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 256;
+            analyser.smoothingTimeConstant = 0.78;
+            source.connect(analyser);
+            audioCtxRef.current = ctx;
+            analyserRef.current = analyser;
+
+            const timeData = new Uint8Array(analyser.fftSize);
+            let heardSpeech = false;
+            let speechFrames = 0;
+            let lastSpeechTs = performance.now();
+            const startedAt = performance.now();
+
+            const tick = () => {
+              if (!analyserRef.current || voiceStateRef.current !== 'listening') return;
+              analyserRef.current.getByteTimeDomainData(timeData);
+              let sumSq = 0;
+              for (let i = 0; i < timeData.length; i++) {
+                const centered = (timeData[i] - 128) / 128;
+                sumSq += centered * centered;
+              }
+              const rms = Math.sqrt(sumSq / timeData.length);
+              const rawLvl = Math.min(1, rms * 5.2);
+              smoothedAudioRef.current = smoothedAudioRef.current * 0.68 + rawLvl * 0.32;
+              setVoiceAudioLevel(smoothedAudioRef.current);
+
+              const nowTs = performance.now();
+              if (rms > 0.028) {
+                speechFrames += 1;
+                lastSpeechTs = nowTs;
+                if (!heardSpeech && speechFrames >= 4) {
+                  heardSpeech = true;
+                  setVoiceStatusLabel('Hearing you...');
+                }
+              } else if (heardSpeech && nowTs - lastSpeechTs > 1550) {
+                // User finished speaking -> auto-transcribe & send via Groq Whisper
+                void finalizeAndTranscribeRecording();
+                return;
+              } else if (!heardSpeech && nowTs - startedAt > 12000) {
+                // Prevent indefinite recording if user walked away
+                stopVoiceHardware();
+                setVoiceState('idle');
+                setVoiceStatusLabel('Tap the orb to speak');
+                return;
+              }
+
+              audioRafRef.current = requestAnimationFrame(tick);
+            };
+            audioRafRef.current = requestAnimationFrame(tick);
+          } catch {
+            setVoiceStatusLabel('Listening · tap orb when done');
+          }
+        } else {
+          setVoiceStatusLabel('Listening · tap orb when done');
+        }
       } catch (err: any) {
         stopVoiceHardware();
         const denied =
@@ -451,7 +549,7 @@ export default function CopilotModal() {
         );
       }
     },
-    [stopVoiceHardware]
+    [finalizeAndTranscribeRecording, stopVoiceHardware]
   );
 
   const startVoiceListening = useCallback(() => {
@@ -468,19 +566,25 @@ export default function CopilotModal() {
       return;
     }
 
+    const isMobileUa =
+      typeof navigator !== 'undefined' &&
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
+    // On mobile browsers (Android/iOS), MediaRecorder + Groq Whisper + AnalyserNode VAD
+    // is far more reliable than webkitSpeechRecognition (no double beeps, no silent no-speech drops,
+    // and real live voice-reactive orb pulsing).
+    if (isMobileUa && typeof MediaRecorder !== 'undefined') {
+      void startMediaRecorderFallback();
+      return;
+    }
+
     const w = window as any;
     const SpeechRecCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
 
-    // Start SpeechRecognition SYNCHRONOUSLY inside user gesture without holding getUserMedia
-    // (Android Chrome blocks SpeechRecognition if getUserMedia already holds the hardware mic).
     if (SpeechRecCtor) {
       try {
-        const isMobileUa =
-          typeof navigator !== 'undefined' &&
-          /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-
         const recognition = new SpeechRecCtor();
-        recognition.continuous = !isMobileUa;
+        recognition.continuous = true;
         recognition.interimResults = true;
         recognition.maxAlternatives = 1;
         recognition.lang = 'en-US';
@@ -545,20 +649,17 @@ export default function CopilotModal() {
           stopPulse();
           const code = event?.error;
           if (code === 'no-speech') {
-            // Stay friendly and let the user tap to try again
             setVoiceState('idle');
             setVoiceStatusLabel('Tap the orb and speak');
             return;
           }
           if (code === 'not-allowed' || code === 'service-not-allowed') {
-            // Try MediaRecorder fallback in case SpeechRecognition service is restricted
             void startMediaRecorderFallback(
               'Allow microphone access in your browser, then tap the orb'
             );
             return;
           }
           if (code === 'audio-capture' || code === 'network' || code === 'aborted') {
-            // Seamless automatic fallback to MediaRecorder + Groq Whisper
             void startMediaRecorderFallback();
             return;
           }
@@ -585,7 +686,6 @@ export default function CopilotModal() {
       }
     }
 
-    // Universal fallback for browsers without SpeechRecognition (Firefox, Safari iOS, etc.)
     void startMediaRecorderFallback();
   }, [startMediaRecorderFallback, stopSpeechOutput, stopVoiceHardware, submitSpokenPrompt]);
 
@@ -596,47 +696,8 @@ export default function CopilotModal() {
         submitSpokenPrompt(current);
         return;
       }
-      const recorder = mediaRecorderRef.current;
-      if (recorder && recorder.state !== 'inactive') {
-        setVoiceState('thinking');
-        setVoiceStatusLabel('Transcribing...');
-        await new Promise<void>((resolve) => {
-          recorder.onstop = () => resolve();
-          try {
-            recorder.requestData?.();
-          } catch {
-            // Ignore
-          }
-          recorder.stop();
-        });
-        const chunks = [...audioChunksRef.current];
-        const mimeType = recorder.mimeType || 'audio/webm';
-        stopVoiceHardware();
-        if (chunks.length > 0) {
-          try {
-            const blob = new Blob(chunks, { type: mimeType });
-            const base64 = await new Promise<string>((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onloadend = () => {
-                const r = typeof reader.result === 'string' ? reader.result : '';
-                resolve(r.includes(',') ? r.split(',')[1] : r);
-              };
-              reader.onerror = () => reject(new Error('Audio read error'));
-              reader.readAsDataURL(blob);
-            });
-            const transcript = await transcribeVoiceAudio(base64, mimeType);
-            if (transcript) {
-              submitSpokenPrompt(transcript);
-              return;
-            }
-          } catch {
-            setVoiceState('error');
-            setVoiceStatusLabel('Could not transcribe audio — tap orb to try again');
-            return;
-          }
-        }
-        setVoiceState('idle');
-        setVoiceStatusLabel("Didn't catch that — tap orb to speak");
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        await finalizeAndTranscribeRecording();
         return;
       }
       stopVoiceHardware();
@@ -654,7 +715,13 @@ export default function CopilotModal() {
     }
 
     startVoiceListening();
-  }, [startVoiceListening, stopVoiceHardware, submitSpokenPrompt, voiceState]);
+  }, [
+    finalizeAndTranscribeRecording,
+    startVoiceListening,
+    stopVoiceHardware,
+    submitSpokenPrompt,
+    voiceState,
+  ]);
 
   const handleCloseVoiceMode = useCallback(() => {
     awaitingVoiceReplyRef.current = false;

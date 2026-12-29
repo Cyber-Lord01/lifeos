@@ -189,7 +189,7 @@ export const CopilotVoiceStage: React.FC<CopilotVoiceStageProps> = ({
                     : 'rgba(15, 23, 42, 0.44)',
                 }}
               >
-                {progressive.highlightedSuffix}
+                Say what you want to plan, schedule, or add...
               </Text>
             )}
           </Text>
