@@ -25,6 +25,7 @@ import {
 } from '../../services/assistantService';
 import { SpringEntrance } from '../ui/MotionPrimitives';
 import { SpotlightAnchor } from '../learning/SpotlightAnchor';
+import { LiveVoiceOrb } from '../live/LiveVoiceOrb';
 
 const HAS_ANIMATED = Boolean(
   Animated &&
@@ -41,6 +42,7 @@ interface CopilotHeroSectionProps {
   now?: Date;
   refreshIntervalMs?: number;
   onSelectPrompt: (query: string) => void;
+  onStartVoice?: () => void;
 }
 
 const PROMPT_SUBTITLES: Record<AssistantQuickPrompt['iconName'], string> = {
@@ -64,8 +66,9 @@ export const CopilotHeroSection: React.FC<CopilotHeroSectionProps> = ({
   now,
   refreshIntervalMs = 30000,
   onSelectPrompt,
+  onStartVoice,
 }) => {
-  const { colors, fonts, radii, shadows, prefersReducedMotion } = useTheme();
+  const { colors, fonts, radii, shadows, isDark, prefersReducedMotion } = useTheme();
   const [, setClockTick] = useState(0);
   const [launchingId, setLaunchingId] = useState<string | null>(null);
 
@@ -185,50 +188,29 @@ export const CopilotHeroSection: React.FC<CopilotHeroSectionProps> = ({
   return (
     <SpotlightAnchor id="copilot-hero-card">
       <View testID="copilot-hero-card" style={styles.container}>
-      {/* Living Breathing AI Orb */}
+      {/* Isoline 3D Crystal Glass Orb — tap to talk immediately */}
       <SpringEntrance delayMs={0} offsetY={16}>
-        <View style={styles.orbWrap}>
-          {HAS_ANIMATED && orbScale.current && !prefersReducedMotion ? (
-            <Animated.View
-              style={[
-                styles.orbHalo,
-                {
-                  backgroundColor: colors.blueTint,
-                  transform: [{ scale: orbScale.current }],
-                },
-              ]}
-            />
-          ) : (
-            <View style={[styles.orbHalo, { backgroundColor: colors.blueTint }]} />
-          )}
-
-          <View style={[styles.orbRing, { borderColor: colors.borderActive }]} />
-
-          {HAS_ANIMATED && orbFloat.current && !prefersReducedMotion ? (
-            <Animated.View
-              style={[
-                styles.orbCore,
-                shadows.floating,
-                {
-                  backgroundColor: colors.accentCyan,
-                  transform: [{ translateY: orbFloat.current }],
-                },
-              ]}
-            >
-              <Sparkles size={24} color={colors.onAccentCyan} strokeWidth={2.1} />
-            </Animated.View>
-          ) : (
-            <View
-              style={[
-                styles.orbCore,
-                shadows.floating,
-                { backgroundColor: colors.accentCyan },
-              ]}
-            >
-              <Sparkles size={24} color={colors.onAccentCyan} strokeWidth={2.1} />
-            </View>
-          )}
-        </View>
+        <Pressable
+          testID="copilot-hero-orb-btn"
+          onPress={onStartVoice}
+          disabled={!onStartVoice}
+          accessibilityRole="button"
+          accessibilityLabel="Tap to talk to LifeOS Copilot"
+          style={({ pressed }) => [
+            styles.orbWrap,
+            { width: 156, height: 156, marginBottom: 14 },
+            webPointer,
+            pressed && { transform: [{ scale: 0.96 }] },
+          ]}
+        >
+          <LiveVoiceOrb
+            testID="copilot-hero-glass-orb"
+            size={152}
+            state="idle"
+            isDark={isDark}
+            reducedMotion={prefersReducedMotion}
+          />
+        </Pressable>
       </SpringEntrance>
 
       {/* Centered Bold Greeting & Subtitle */}

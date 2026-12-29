@@ -34,6 +34,7 @@ const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 interface CopilotInputDockProps {
   onSendMessage: (text: string) => void;
   onQuickPlusPress?: () => void;
+  onStartVoice?: () => void;
   isThinking?: boolean;
 }
 
@@ -116,6 +117,7 @@ const MENTION_SCOPES: readonly QuickCommandItem[] = [
 export const CopilotInputDock: React.FC<CopilotInputDockProps> = ({
   onSendMessage,
   onQuickPlusPress,
+  onStartVoice,
   isThinking = false,
 }) => {
   const { colors, fonts, radii, shadows, isDark, prefersReducedMotion } = useTheme();
@@ -293,16 +295,26 @@ export const CopilotInputDock: React.FC<CopilotInputDockProps> = ({
         accessibilityLabel="Ask LifeOS Copilot anything"
       />
 
-      {/* Voice Button */}
+      {/* Prominent Isoline Glowing Voice Mic Button */}
       <Pressable
-        onPress={() => setVoiceActive((prev) => !prev)}
+        testID="copilot-mic-button"
+        onPress={() => {
+          if (onStartVoice) {
+            onStartVoice();
+          } else {
+            setVoiceActive((prev) => !prev);
+          }
+        }}
         style={({ pressed }) => [
           styles.voiceButton,
           {
-            backgroundColor: voiceActive
-              ? colors.blueTint
-              : colors.surfaceSecondary,
+            backgroundColor: '#5B5AF7',
           },
+          Platform.OS === 'web'
+            ? ({
+                boxShadow: '0 4px 16px rgba(91, 90, 247, 0.42)',
+              } as unknown as ViewStyle)
+            : undefined,
           webPointer,
           pressed && styles.buttonPressed,
         ]}
@@ -313,8 +325,8 @@ export const CopilotInputDock: React.FC<CopilotInputDockProps> = ({
       >
         <Mic
           size={17}
-          color={voiceActive ? colors.accentBlue : colors.textSecondary}
-          strokeWidth={2}
+          color="#FFFFFF"
+          strokeWidth={2.2}
         />
       </Pressable>
 

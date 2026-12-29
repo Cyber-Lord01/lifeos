@@ -3,7 +3,7 @@ import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-nat
 import { CheckCircle2, Check } from 'lucide-react-native';
 import { Colors, Fonts as FontFamily } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
-import { LifeOSLogoMark } from '../common/LifeOSLogoMark';
+import { LiveVoiceOrb } from '../live/LiveVoiceOrb';
 import { ChatMessage } from '../../types';
 import {
   PROGRESSIVE_REVEAL_INTERVAL_MS,
@@ -103,7 +103,7 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
   onSubmitTaskComposer,
   onCancelTaskComposer,
 }) => {
-  const { colors, fonts, shadows, prefersReducedMotion } = useTheme();
+  const { colors, fonts, shadows, isDark, prefersReducedMotion } = useTheme();
   const entranceAnim = useRef(
     HAS_ANIMATED ? new Animated.Value(prefersReducedMotion ? 1 : 0) : null
   );
@@ -276,7 +276,14 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
       {/* Beautiful UI Open Editorial Assistant Column */}
       <View style={styles.assistantCol}>
         <View style={styles.assistantHeaderRow}>
-          <LifeOSLogoMark size={20} />
+          <LiveVoiceOrb
+            size={24}
+            state={isActivelyRevealing ? 'speaking' : 'idle'}
+            isDark={isDark}
+            compact
+            reducedMotion={prefersReducedMotion}
+            testID="copilot-message-mini-orb"
+          />
           <Text
             style={[
               styles.assistantSenderLabel,

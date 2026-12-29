@@ -37,6 +37,12 @@ import { AIRecommendationCard } from '../components/copilot/AIRecommendationCard
 import { AIApprovalCard } from '../components/copilot/AIApprovalCard';
 import { AITaskComposerCard } from '../components/copilot/AITaskComposerCard';
 import { AITaskPlanCard } from '../components/copilot/AITaskPlanCard';
+import { CopilotVoiceStage } from '../components/copilot/CopilotVoiceStage';
+import {
+  LiveVoiceState,
+  stripMarkdownForSpeech,
+  transcribeVoiceAudio,
+} from '../services/liveVoiceService';
 import { AIOperationTrace } from '../utils/aiActivityTrace';
 import { ChatMessage } from '../types';
 import { getTodayIsoDate } from '../utils/dateUtils';
@@ -193,12 +199,395 @@ export default function CopilotModal() {
   const { openHelpCentre } = useLearning();
   const routeParams =
     typeof ExpoRouter.useLocalSearchParams === 'function'
-      ? (ExpoRouter.useLocalSearchParams() as { prompt?: string | string[] })
+      ? (ExpoRouter.useLocalSearchParams() as {
+          prompt?: string | string[];
+          mode?: string | string[];
+        })
       : {};
   const rawPromptParam = Array.isArray(routeParams?.prompt)
     ? routeParams.prompt[0]
     : routeParams?.prompt;
+  const rawModeParam = Array.isArray(routeParams?.mode)
+    ? routeParams.mode[0]
+    : routeParams?.mode;
   const lastConsumedPromptRef = useRef<string | null>(null);
+  const lastConsumedModeRef = useRef<string | null>(null);
+
+  // Unified Isoline Voice-First State
+  const [voiceModeOpen, setVoiceModeOpen] = useState<boolean>(false);
+  const [voiceState, setVoiceState] = useState<LiveVoiceState>('idle');
+  const [voiceTranscript, setVoiceTranscript] = useState<string>('');
+  const [voiceSubmittedPrompt, setVoiceSubmittedPrompt] = useState<string | null>(null);
+  const [voiceStatusLabel, setVoiceStatusLabel] = useState<string>('Listening');
+  const [voiceAudioLevel, setVoiceAudioLevel] = useState<number>(0);
+  const [voiceMuted, setVoiceMuted] = useState<boolean>(false);
+
+  const voiceModeOpenRef = useRef<boolean>(false);
+  const voiceStateRef = useRef<LiveVoiceState>('idle');
+  const voiceMutedRef = useRef<boolean>(false);
+  const voiceTranscriptRef = useRef<string>('');
+  const awaitingVoiceReplyRef = useRef<boolean>(false);
+  const recognitionRef = useRef<any>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<any>(null);
+  const analyserRef = useRef<any>(null);
+  const audioRafRef = useRef<number | null>(null);
+  const mediaRecorderRef = useRef<any>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const smoothedAudioRef = useRef<number>(0);
+
+  voiceModeOpenRef.current = voiceModeOpen;
+  voiceStateRef.current = voiceState;
+  voiceMutedRef.current = voiceMuted;
+
+  const stopSpeechOutput = useCallback(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore synthesis cancel errors
+      }
+    }
+  }, []);
+
+  const stopVoiceHardware = useCallback(() => {
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.onend = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore
+      }
+      recognitionRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.ondataavailable = null;
+        mediaRecorderRef.current.onstop = null;
+        mediaRecorderRef.current.stop();
+      } catch {
+        // Ignore
+      }
+    }
+    mediaRecorderRef.current = null;
+    audioChunksRef.current = [];
+    if (audioRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(audioRafRef.current);
+      audioRafRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      try {
+        audioCtxRef.current.close();
+      } catch {
+        // Ignore
+      }
+      audioCtxRef.current = null;
+    }
+    analyserRef.current = null;
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // Ignore
+        }
+      });
+      mediaStreamRef.current = null;
+    }
+    smoothedAudioRef.current = 0;
+    setVoiceAudioLevel(0);
+  }, []);
+
+  const speakAssistantReply = useCallback(
+    (rawText: string) => {
+      if (
+        voiceMutedRef.current ||
+        Platform.OS !== 'web' ||
+        typeof window === 'undefined' ||
+        !('speechSynthesis' in window)
+      ) {
+        return;
+      }
+      const clean = stripMarkdownForSpeech(rawText);
+      if (!clean) return;
+      stopSpeechOutput();
+      try {
+        const utterance = new SpeechSynthesisUtterance(clean);
+        utterance.rate = 1.03;
+        const voices = window.speechSynthesis.getVoices?.() || [];
+        const preferred =
+          voices.find(
+            (v) =>
+              /en[-_]/i.test(v.lang) &&
+              /(Natural|Google|Samantha|Aria|Jenny|Neural|Enhanced)/i.test(v.name)
+          ) || voices.find((v) => /en[-_]/i.test(v.lang));
+        if (preferred) utterance.voice = preferred;
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        // Ignore TTS errors
+      }
+    },
+    [stopSpeechOutput]
+  );
+
+  const submitSpokenPrompt = useCallback(
+    (rawText: string) => {
+      const trimmed = rawText.trim();
+      if (!trimmed) {
+        stopVoiceHardware();
+        setVoiceState('idle');
+        setVoiceStatusLabel('Tap the orb to speak');
+        return;
+      }
+      stopVoiceHardware();
+      stopSpeechOutput();
+      voiceTranscriptRef.current = '';
+      setVoiceSubmittedPrompt(trimmed);
+      setVoiceState('thinking');
+      setVoiceStatusLabel('Checking your tasks & calendar...');
+      awaitingVoiceReplyRef.current = true;
+      skipStreamNextLoadRef.current = false;
+      void sendChatMessage(trimmed);
+    },
+    [sendChatMessage, stopSpeechOutput, stopVoiceHardware]
+  );
+
+  const startVoiceListening = useCallback(async () => {
+    stopSpeechOutput();
+    stopVoiceHardware();
+    voiceTranscriptRef.current = '';
+    setVoiceTranscript('');
+    setVoiceSubmittedPrompt(null);
+    setVoiceModeOpen(true);
+
+    if (Platform.OS !== 'web' || typeof window === 'undefined') {
+      setVoiceState('idle');
+      setVoiceStatusLabel('Tap keyboard below or use browser for live mic');
+      return;
+    }
+
+    setVoiceState('listening');
+    setVoiceStatusLabel('Listening');
+
+    // Start Web Audio AnalyserNode for smooth real-time voice-reactive orb motion
+    let stream: MediaStream | null = null;
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStreamRef.current = stream;
+        const AudioContextCtor =
+          (window as any).AudioContext || (window as any).webkitAudioContext;
+        if (AudioContextCtor) {
+          const ctx = new AudioContextCtor();
+          const source = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 64;
+          analyser.smoothingTimeConstant = 0.78;
+          source.connect(analyser);
+          audioCtxRef.current = ctx;
+          analyserRef.current = analyser;
+
+          const dataArray = new Uint8Array(analyser.frequencyBinCount);
+          const tick = () => {
+            if (!analyserRef.current || voiceStateRef.current !== 'listening') return;
+            analyserRef.current.getByteFrequencyData(dataArray);
+            let sum = 0;
+            for (let i = 0; i < dataArray.length; i++) sum += dataArray[i] / 255;
+            const rawLvl = Math.min(1, (sum / Math.max(1, dataArray.length)) * 2.2);
+            smoothedAudioRef.current = smoothedAudioRef.current * 0.7 + rawLvl * 0.3;
+            setVoiceAudioLevel(smoothedAudioRef.current);
+            audioRafRef.current = requestAnimationFrame(tick);
+          };
+          audioRafRef.current = requestAnimationFrame(tick);
+        }
+      } catch {
+        // Proceed without analyser if mic permission denied
+      }
+    }
+
+    const w = window as any;
+    const SpeechRecCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (SpeechRecCtor) {
+      try {
+        const recognition = new SpeechRecCtor();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = 'en-US';
+        recognitionRef.current = recognition;
+
+        recognition.onresult = (event: any) => {
+          let combined = '';
+          for (let i = 0; i < event.results.length; i++) {
+            combined += event.results[i][0]?.transcript || '';
+          }
+          const cleaned = combined.trim();
+          voiceTranscriptRef.current = cleaned;
+          setVoiceTranscript(cleaned);
+
+          if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+          if (cleaned) {
+            silenceTimerRef.current = setTimeout(() => {
+              if (voiceStateRef.current === 'listening' && voiceTranscriptRef.current.trim()) {
+                submitSpokenPrompt(voiceTranscriptRef.current);
+              }
+            }, 1650);
+          }
+        };
+
+        recognition.onerror = (event: any) => {
+          if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
+            stopVoiceHardware();
+            setVoiceState('error');
+            setVoiceStatusLabel('Microphone blocked — tap keyboard to type');
+          }
+        };
+
+        recognition.onend = () => {
+          if (voiceStateRef.current === 'listening') {
+            if (voiceTranscriptRef.current.trim()) {
+              submitSpokenPrompt(voiceTranscriptRef.current);
+            } else {
+              setVoiceState('idle');
+              setVoiceStatusLabel('Tap the orb to speak');
+            }
+          }
+        };
+
+        recognition.start();
+        return;
+      } catch {
+        // Fall through to MediaRecorder + Groq Whisper
+      }
+    }
+
+    if (stream && typeof MediaRecorder !== 'undefined') {
+      try {
+        audioChunksRef.current = [];
+        const recorder = new MediaRecorder(stream);
+        mediaRecorderRef.current = recorder;
+        recorder.ondataavailable = (e: any) => {
+          if (e?.data && e.data.size > 0) audioChunksRef.current.push(e.data);
+        };
+        recorder.start();
+        setVoiceStatusLabel('Listening · tap orb when done');
+        return;
+      } catch {
+        // Ignore
+      }
+    }
+
+    setVoiceState('idle');
+    setVoiceStatusLabel('Tap keyboard below to type');
+  }, [stopSpeechOutput, stopVoiceHardware, submitSpokenPrompt]);
+
+  const handleVoicePrimaryAction = useCallback(async () => {
+    if (voiceState === 'listening') {
+      const current = voiceTranscriptRef.current.trim();
+      if (current) {
+        submitSpokenPrompt(current);
+        return;
+      }
+      const recorder = mediaRecorderRef.current;
+      if (recorder && recorder.state !== 'inactive') {
+        setVoiceState('thinking');
+        setVoiceStatusLabel('Transcribing...');
+        await new Promise<void>((resolve) => {
+          recorder.onstop = () => resolve();
+          recorder.stop();
+        });
+        const chunks = [...audioChunksRef.current];
+        const mimeType = recorder.mimeType || 'audio/webm';
+        stopVoiceHardware();
+        if (chunks.length > 0) {
+          try {
+            const blob = new Blob(chunks, { type: mimeType });
+            const base64 = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onloadend = () => {
+                const r = typeof reader.result === 'string' ? reader.result : '';
+                resolve(r.includes(',') ? r.split(',')[1] : r);
+              };
+              reader.onerror = () => reject(new Error('Audio read error'));
+              reader.readAsDataURL(blob);
+            });
+            const transcript = await transcribeVoiceAudio(base64, mimeType);
+            if (transcript) {
+              submitSpokenPrompt(transcript);
+              return;
+            }
+          } catch {
+            // Fall through
+          }
+        }
+        setVoiceState('idle');
+        setVoiceStatusLabel("Didn't catch that — tap orb to speak");
+        return;
+      }
+      stopVoiceHardware();
+      setVoiceState('idle');
+      setVoiceStatusLabel('Tap the orb to speak');
+      return;
+    }
+
+    if (voiceState === 'thinking') {
+      awaitingVoiceReplyRef.current = false;
+      setVoiceModeOpen(false);
+      setVoiceState('idle');
+      return;
+    }
+
+    void startVoiceListening();
+  }, [startVoiceListening, stopVoiceHardware, submitSpokenPrompt, voiceState]);
+
+  const handleCloseVoiceMode = useCallback(() => {
+    awaitingVoiceReplyRef.current = false;
+    stopVoiceHardware();
+    stopSpeechOutput();
+    setVoiceModeOpen(false);
+    setVoiceState('idle');
+  }, [stopSpeechOutput, stopVoiceHardware]);
+
+  // Smooth Isoline transition: when voice thinking completes and reply arrives, reveal thread + inline cards & speak reply
+  useEffect(() => {
+    if (!awaitingVoiceReplyRef.current || isAssistantThinking) return;
+    awaitingVoiceReplyRef.current = false;
+    setVoiceModeOpen(false);
+    setVoiceState('idle');
+    const latest = chatMessages[chatMessages.length - 1];
+    if (latest?.sender === 'assistant' && latest.text) {
+      speakAssistantReply(latest.text);
+    }
+  }, [isAssistantThinking, chatMessages, speakAssistantReply]);
+
+  useEffect(() => {
+    if (rawModeParam === 'live' && isAuthenticated && !isLoading && lastConsumedModeRef.current !== 'live') {
+      lastConsumedModeRef.current = 'live';
+      void startVoiceListening();
+      if (typeof (router as { setParams?: (p: Record<string, unknown>) => void }).setParams === 'function') {
+        try {
+          (router as { setParams: (p: Record<string, unknown>) => void }).setParams({ mode: undefined });
+        } catch {
+          // Ignore
+        }
+      }
+    } else if (rawModeParam !== 'live') {
+      lastConsumedModeRef.current = null;
+    }
+  }, [rawModeParam, isAuthenticated, isLoading, startVoiceListening, router]);
+
+  useEffect(() => {
+    return () => {
+      stopVoiceHardware();
+      stopSpeechOutput();
+    };
+  }, [stopSpeechOutput, stopVoiceHardware]);
 
   useEffect(() => {
     if (isAuthenticated && typeof refreshConversations === 'function') {
@@ -440,10 +829,6 @@ export default function CopilotModal() {
 
   const handleStreamComplete = useCallback((completedId: string) => {
     setStreamingMessageId((current) => (current === completedId ? null : current));
-    const finishedMsg = chatMessagesLatestRef.current.find((m) => m.id === completedId);
-    if (hasPopupCard(finishedMsg)) {
-      setActivePopupMessageId(completedId);
-    }
   }, []);
 
   useEffect(() => {
@@ -471,9 +856,6 @@ export default function CopilotModal() {
         setStreamingMessageId(latest.id);
       } else {
         setStreamingMessageId(null);
-        if (latest.sender === 'assistant' && latest.isEphemeral === true && hasPopupCard(latest)) {
-          setActivePopupMessageId(latest.id);
-        }
       }
     }
   }, [chatMessages, isAuthenticated]);
@@ -625,7 +1007,7 @@ export default function CopilotModal() {
           style={[styles.keyboardContainer, { backgroundColor: colors.backgroundPrimary }]}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          {/* 1. Minimal Transparent Top Bar */}
+          {/* 1. Minimal Transparent Top Bar with Isoline "LifeOS LIVE" Pill */}
           <CopilotTopBar
             onBackPress={handleBack}
             onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
@@ -633,9 +1015,36 @@ export default function CopilotModal() {
             onProfilePress={() => router.push('/(tabs)/profile' as any)}
             onNewChatPress={handleNewChat}
             onHelpPress={() => openHelpCentre({ tab: 'guides' })}
+            isVoiceMode={voiceModeOpen}
+            onToggleVoiceMode={() => {
+              if (voiceModeOpen) {
+                handleCloseVoiceMode();
+              } else {
+                void startVoiceListening();
+              }
+            }}
           />
 
-        {/* 2. Scrollable Conversational Stream */}
+        {/* 2. Unified Isoline Voice Stage OR Scrollable Conversation Stream */}
+        {voiceModeOpen ? (
+          <CopilotVoiceStage
+            state={voiceState}
+            audioLevel={voiceAudioLevel}
+            transcript={voiceTranscript}
+            submittedPrompt={voiceSubmittedPrompt}
+            statusLabel={voiceStatusLabel}
+            voiceMuted={voiceMuted}
+            onPrimaryAction={() => void handleVoicePrimaryAction()}
+            onSwitchToKeyboard={handleCloseVoiceMode}
+            onToggleMute={() => {
+              const next = !voiceMuted;
+              setVoiceMuted(next);
+              if (next) stopSpeechOutput();
+            }}
+            onCloseVoice={handleCloseVoiceMode}
+          />
+        ) : (
+        <>
         <ScrollView
           ref={scrollRef}
           style={styles.scrollView}
@@ -658,6 +1067,7 @@ export default function CopilotModal() {
                 firstName={firstName}
                 timezone={aiPreferences.timezone}
                 onSelectPrompt={handleSendMessage}
+                onStartVoice={() => void startVoiceListening()}
               />
               <View
                 testID="copilot-empty-state"
@@ -670,7 +1080,7 @@ export default function CopilotModal() {
                     { fontFamily: fonts.regular, color: colors.textMuted },
                   ]}
                 >
-                  Start a new conversation · Session only
+                  Start a new conversation · Tap the orb or mic to talk
                 </Text>
               </View>
             </View>
@@ -721,7 +1131,7 @@ export default function CopilotModal() {
                       isStreaming={msg.id === streamingMessageId}
                       isAssistantBusy={isAssistantThinking}
                       isLatestAssistant={msg.id === latestAssistantId}
-                      useLiquidGlassPopup
+                      useLiquidGlassPopup={false}
                       hasExtractedPlan={extractedSteps.length >= 3}
                       onOpenCardPopup={(id) => {
                         setEventModeSavedId(null);
@@ -935,14 +1345,17 @@ export default function CopilotModal() {
             />
           )}
 
-        {/* 3. Fixed Bottom Message Input Dock */}
+        {/* 3. Fixed Bottom Message Input Dock with Prominent Glowing Isoline Mic */}
         <CopilotInputDock
           onSendMessage={handleSendMessage}
           onQuickPlusPress={() =>
             handleSendMessage('Summarize today’s priorities.')
           }
+          onStartVoice={() => void startVoiceListening()}
           isThinking={isAssistantThinking}
         />
+        </>
+        )}
         </KeyboardAvoidingView>
 
         {/* 4. Ultra-Transparent Liquid Glass Floating Card Pop-Up */}

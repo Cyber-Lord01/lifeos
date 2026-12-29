@@ -128,7 +128,7 @@ export const FloatingLiveOrbButton: React.FC<FloatingLiveOrbButtonProps> = ({
     if (onPress) {
       onPress();
     } else if (router) {
-      router.push('/live' as never);
+      router.push('/copilot?mode=live' as never);
     }
   };
 

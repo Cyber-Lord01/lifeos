@@ -28,12 +28,14 @@ interface CopilotTopBarProps {
   onProfilePress?: () => void;
   onNewChatPress?: () => void;
   onHelpPress?: () => void;
+  onToggleVoiceMode?: () => void;
+  isVoiceMode?: boolean;
   contextSubtitle?: string;
 }
 
 /**
  * Minimal transparent Apple Studio top bar for AI Copilot.
- * Left: Back + ChatGPT-style Sidebar toggle, Center: LifeOS + breathing dot, Right: Help + New Chat.
+ * Left: Back + Sidebar toggle, Center: Isoline-style "LifeOS · LIVE" glass pill, Right: Help + New Chat.
  */
 export const CopilotTopBar: React.FC<CopilotTopBarProps> = ({
   onBackPress,
@@ -42,9 +44,11 @@ export const CopilotTopBar: React.FC<CopilotTopBarProps> = ({
   onNewChatPress,
   onProfilePress,
   onHelpPress,
+  onToggleVoiceMode,
+  isVoiceMode = false,
   contextSubtitle = 'Synced',
 }) => {
-  const { colors, fonts, shadows, prefersReducedMotion } = useTheme();
+  const { colors, fonts, shadows, isDark, prefersReducedMotion } = useTheme();
   const pulseAnim = useRef(HAS_ANIMATED ? new Animated.Value(1) : null);
 
   useEffect(() => {
@@ -120,46 +124,95 @@ export const CopilotTopBar: React.FC<CopilotTopBarProps> = ({
           ) : null}
         </View>
 
-        {/* Center: LifeOS + Live Breathing Green Dot */}
-        <View style={styles.centerCol}>
+        {/* Center: Isoline-style "LifeOS · LIVE" Glass Pill */}
+        <Pressable
+          testID="copilot-live-mode-pill"
+          onPress={onToggleVoiceMode}
+          disabled={!onToggleVoiceMode}
+          accessibilityRole="button"
+          accessibilityLabel={isVoiceMode ? 'Switch to text chat' : 'Start LifeOS Live Voice'}
+          style={({ pressed }) => [
+            styles.centerCol,
+            {
+              paddingHorizontal: 14,
+              paddingVertical: 6,
+              borderRadius: 999,
+              borderWidth: 1,
+              backgroundColor: isVoiceMode
+                ? isDark
+                  ? 'rgba(99, 102, 241, 0.22)'
+                  : 'rgba(79, 70, 229, 0.12)'
+                : isDark
+                ? 'rgba(255, 255, 255, 0.07)'
+                : 'rgba(255, 255, 255, 0.72)',
+              borderColor: isVoiceMode
+                ? 'rgba(129, 140, 248, 0.5)'
+                : colors.borderSubtle,
+            },
+            webPointer,
+            pressed && styles.pressed,
+          ]}
+        >
           <View style={styles.titleRow}>
-            <View style={styles.dotHost}>
-              {HAS_ANIMATED && pulseAnim.current && !prefersReducedMotion ? (
-                <Animated.View
-                  style={[
-                    styles.dotHalo,
-                    {
-                      backgroundColor: colors.success,
-                      transform: [{ scale: pulseAnim.current }],
-                      opacity: pulseAnim.current.interpolate({
-                        inputRange: [1, 1.45],
-                        outputRange: [0.35, 0],
-                      }),
-                    },
-                  ]}
-                />
-              ) : null}
-              <View style={[styles.liveDot, { backgroundColor: colors.success }]} />
-            </View>
             <Text
               style={[
                 styles.title,
                 { fontFamily: fonts.semiBold, color: colors.textPrimary },
               ]}
             >
-              LifeOS Copilot
+              LifeOS
             </Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                paddingHorizontal: 7,
+                paddingVertical: 2,
+                borderRadius: 999,
+                backgroundColor: isVoiceMode
+                  ? '#4F46E5'
+                  : isDark
+                  ? 'rgba(255, 255, 255, 0.1)'
+                  : 'rgba(15, 23, 42, 0.07)',
+              }}
+            >
+              <View style={styles.dotHost}>
+                {HAS_ANIMATED && pulseAnim.current && !prefersReducedMotion ? (
+                  <Animated.View
+                    style={[
+                      styles.dotHalo,
+                      {
+                        backgroundColor: isVoiceMode ? '#A5B4FC' : colors.success,
+                        transform: [{ scale: pulseAnim.current }],
+                        opacity: pulseAnim.current.interpolate({
+                          inputRange: [1, 1.45],
+                          outputRange: [0.45, 0],
+                        }),
+                      },
+                    ]}
+                  />
+                ) : null}
+                <View
+                  style={[
+                    styles.liveDot,
+                    { backgroundColor: isVoiceMode ? '#FFFFFF' : colors.success },
+                  ]}
+                />
+              </View>
+              <Text
+                style={{
+                  fontFamily: fonts.bold,
+                  fontSize: 9.5,
+                  letterSpacing: 0.7,
+                  color: isVoiceMode ? '#FFFFFF' : colors.textSecondary,
+                }}
+              >
+                LIVE
+              </Text>
+            </View>
           </View>
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.subtitle,
-              { fontFamily: fonts.medium, color: colors.textMuted },
-            ]}
-          >
-            {contextSubtitle}
-          </Text>
-        </View>
+        </Pressable>
 
         {/* Right: Help + New Chat Buttons */}
         <View style={styles.leftCluster}>
