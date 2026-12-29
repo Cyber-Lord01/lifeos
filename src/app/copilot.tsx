@@ -359,7 +359,102 @@ export default function CopilotModal() {
     [sendChatMessage, stopSpeechOutput, stopVoiceHardware]
   );
 
-  const startVoiceListening = useCallback(async () => {
+  const startMediaRecorderFallback = useCallback(
+    async (reasonNote?: string) => {
+      stopVoiceHardware();
+      if (
+        Platform.OS !== 'web' ||
+        typeof window === 'undefined' ||
+        typeof navigator === 'undefined' ||
+        !navigator.mediaDevices?.getUserMedia ||
+        typeof MediaRecorder === 'undefined'
+      ) {
+        setVoiceState('error');
+        setVoiceStatusLabel(
+          reasonNote || 'Microphone not supported in this browser — tap keyboard to type'
+        );
+        return;
+      }
+
+      try {
+        setVoiceState('connecting');
+        setVoiceStatusLabel('Starting microphone...');
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStreamRef.current = stream;
+
+        // Real-time AnalyserNode voice meter (safe here because SpeechRecognition is NOT running)
+        const AudioContextCtor =
+          (window as any).AudioContext || (window as any).webkitAudioContext;
+        if (AudioContextCtor) {
+          try {
+            const ctx = new AudioContextCtor();
+            const source = ctx.createMediaStreamSource(stream);
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 64;
+            analyser.smoothingTimeConstant = 0.78;
+            source.connect(analyser);
+            audioCtxRef.current = ctx;
+            analyserRef.current = analyser;
+
+            const dataArray = new Uint8Array(analyser.frequencyBinCount);
+            const tick = () => {
+              if (!analyserRef.current || voiceStateRef.current !== 'listening') return;
+              analyserRef.current.getByteFrequencyData(dataArray);
+              let sum = 0;
+              for (let i = 0; i < dataArray.length; i++) sum += dataArray[i] / 255;
+              const rawLvl = Math.min(1, (sum / Math.max(1, dataArray.length)) * 2.4);
+              smoothedAudioRef.current = smoothedAudioRef.current * 0.7 + rawLvl * 0.3;
+              setVoiceAudioLevel(smoothedAudioRef.current);
+              audioRafRef.current = requestAnimationFrame(tick);
+            };
+            audioRafRef.current = requestAnimationFrame(tick);
+          } catch {
+            // AudioContext optional; MediaRecorder still works without meter
+          }
+        }
+
+        const preferredMimes = [
+          'audio/webm;codecs=opus',
+          'audio/webm',
+          'audio/mp4',
+          'audio/ogg;codecs=opus',
+        ];
+        const supportedMime =
+          typeof MediaRecorder.isTypeSupported === 'function'
+            ? preferredMimes.find((m) => MediaRecorder.isTypeSupported(m))
+            : undefined;
+
+        audioChunksRef.current = [];
+        const recorder = supportedMime
+          ? new MediaRecorder(stream, { mimeType: supportedMime })
+          : new MediaRecorder(stream);
+        mediaRecorderRef.current = recorder;
+
+        recorder.ondataavailable = (e: any) => {
+          if (e?.data && e.data.size > 0) {
+            audioChunksRef.current.push(e.data);
+          }
+        };
+
+        recorder.start(250);
+        setVoiceState('listening');
+        setVoiceStatusLabel('Listening · tap orb when done');
+      } catch (err: any) {
+        stopVoiceHardware();
+        const denied =
+          err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError';
+        setVoiceState('error');
+        setVoiceStatusLabel(
+          denied
+            ? 'Allow microphone access in your browser, then tap the orb'
+            : 'Could not access microphone — tap keyboard to type'
+        );
+      }
+    },
+    [stopVoiceHardware]
+  );
+
+  const startVoiceListening = useCallback(() => {
     stopSpeechOutput();
     stopVoiceHardware();
     voiceTranscriptRef.current = '';
@@ -369,58 +464,61 @@ export default function CopilotModal() {
 
     if (Platform.OS !== 'web' || typeof window === 'undefined') {
       setVoiceState('idle');
-      setVoiceStatusLabel('Tap keyboard below or use browser for live mic');
+      setVoiceStatusLabel('Tap keyboard below or open in browser for live mic');
       return;
-    }
-
-    setVoiceState('listening');
-    setVoiceStatusLabel('Listening');
-
-    // Start Web Audio AnalyserNode for smooth real-time voice-reactive orb motion
-    let stream: MediaStream | null = null;
-    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        mediaStreamRef.current = stream;
-        const AudioContextCtor =
-          (window as any).AudioContext || (window as any).webkitAudioContext;
-        if (AudioContextCtor) {
-          const ctx = new AudioContextCtor();
-          const source = ctx.createMediaStreamSource(stream);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 64;
-          analyser.smoothingTimeConstant = 0.78;
-          source.connect(analyser);
-          audioCtxRef.current = ctx;
-          analyserRef.current = analyser;
-
-          const dataArray = new Uint8Array(analyser.frequencyBinCount);
-          const tick = () => {
-            if (!analyserRef.current || voiceStateRef.current !== 'listening') return;
-            analyserRef.current.getByteFrequencyData(dataArray);
-            let sum = 0;
-            for (let i = 0; i < dataArray.length; i++) sum += dataArray[i] / 255;
-            const rawLvl = Math.min(1, (sum / Math.max(1, dataArray.length)) * 2.2);
-            smoothedAudioRef.current = smoothedAudioRef.current * 0.7 + rawLvl * 0.3;
-            setVoiceAudioLevel(smoothedAudioRef.current);
-            audioRafRef.current = requestAnimationFrame(tick);
-          };
-          audioRafRef.current = requestAnimationFrame(tick);
-        }
-      } catch {
-        // Proceed without analyser if mic permission denied
-      }
     }
 
     const w = window as any;
     const SpeechRecCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
+
+    // Start SpeechRecognition SYNCHRONOUSLY inside user gesture without holding getUserMedia
+    // (Android Chrome blocks SpeechRecognition if getUserMedia already holds the hardware mic).
     if (SpeechRecCtor) {
       try {
+        const isMobileUa =
+          typeof navigator !== 'undefined' &&
+          /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
         const recognition = new SpeechRecCtor();
-        recognition.continuous = true;
+        recognition.continuous = !isMobileUa;
         recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
         recognition.lang = 'en-US';
         recognitionRef.current = recognition;
+
+        setVoiceState('listening');
+        setVoiceStatusLabel('Listening');
+
+        let speechPulsePhase = 0;
+        let pulseTimer: ReturnType<typeof setInterval> | null = null;
+        const stopPulse = () => {
+          if (pulseTimer) {
+            clearInterval(pulseTimer);
+            pulseTimer = null;
+          }
+        };
+
+        recognition.onstart = () => {
+          setVoiceState('listening');
+          setVoiceStatusLabel('Listening');
+        };
+
+        recognition.onspeechstart = () => {
+          stopPulse();
+          pulseTimer = setInterval(() => {
+            if (voiceStateRef.current !== 'listening') {
+              stopPulse();
+              return;
+            }
+            speechPulsePhase += 0.45;
+            setVoiceAudioLevel(0.28 + Math.abs(Math.sin(speechPulsePhase)) * 0.48);
+          }, 90);
+        };
+
+        recognition.onspeechend = () => {
+          stopPulse();
+          setVoiceAudioLevel(0.08);
+        };
 
         recognition.onresult = (event: any) => {
           let combined = '';
@@ -430,26 +528,46 @@ export default function CopilotModal() {
           const cleaned = combined.trim();
           voiceTranscriptRef.current = cleaned;
           setVoiceTranscript(cleaned);
+          setVoiceAudioLevel(0.55);
 
           if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
           if (cleaned) {
             silenceTimerRef.current = setTimeout(() => {
               if (voiceStateRef.current === 'listening' && voiceTranscriptRef.current.trim()) {
+                stopPulse();
                 submitSpokenPrompt(voiceTranscriptRef.current);
               }
-            }, 1650);
+            }, 1500);
           }
         };
 
         recognition.onerror = (event: any) => {
-          if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
-            stopVoiceHardware();
-            setVoiceState('error');
-            setVoiceStatusLabel('Microphone blocked — tap keyboard to type');
+          stopPulse();
+          const code = event?.error;
+          if (code === 'no-speech') {
+            // Stay friendly and let the user tap to try again
+            setVoiceState('idle');
+            setVoiceStatusLabel('Tap the orb and speak');
+            return;
           }
+          if (code === 'not-allowed' || code === 'service-not-allowed') {
+            // Try MediaRecorder fallback in case SpeechRecognition service is restricted
+            void startMediaRecorderFallback(
+              'Allow microphone access in your browser, then tap the orb'
+            );
+            return;
+          }
+          if (code === 'audio-capture' || code === 'network' || code === 'aborted') {
+            // Seamless automatic fallback to MediaRecorder + Groq Whisper
+            void startMediaRecorderFallback();
+            return;
+          }
+          setVoiceState('idle');
+          setVoiceStatusLabel('Tap the orb to speak');
         };
 
         recognition.onend = () => {
+          stopPulse();
           if (voiceStateRef.current === 'listening') {
             if (voiceTranscriptRef.current.trim()) {
               submitSpokenPrompt(voiceTranscriptRef.current);
@@ -467,25 +585,9 @@ export default function CopilotModal() {
       }
     }
 
-    if (stream && typeof MediaRecorder !== 'undefined') {
-      try {
-        audioChunksRef.current = [];
-        const recorder = new MediaRecorder(stream);
-        mediaRecorderRef.current = recorder;
-        recorder.ondataavailable = (e: any) => {
-          if (e?.data && e.data.size > 0) audioChunksRef.current.push(e.data);
-        };
-        recorder.start();
-        setVoiceStatusLabel('Listening · tap orb when done');
-        return;
-      } catch {
-        // Ignore
-      }
-    }
-
-    setVoiceState('idle');
-    setVoiceStatusLabel('Tap keyboard below to type');
-  }, [stopSpeechOutput, stopVoiceHardware, submitSpokenPrompt]);
+    // Universal fallback for browsers without SpeechRecognition (Firefox, Safari iOS, etc.)
+    void startMediaRecorderFallback();
+  }, [startMediaRecorderFallback, stopSpeechOutput, stopVoiceHardware, submitSpokenPrompt]);
 
   const handleVoicePrimaryAction = useCallback(async () => {
     if (voiceState === 'listening') {
@@ -500,6 +602,11 @@ export default function CopilotModal() {
         setVoiceStatusLabel('Transcribing...');
         await new Promise<void>((resolve) => {
           recorder.onstop = () => resolve();
+          try {
+            recorder.requestData?.();
+          } catch {
+            // Ignore
+          }
           recorder.stop();
         });
         const chunks = [...audioChunksRef.current];
@@ -523,7 +630,9 @@ export default function CopilotModal() {
               return;
             }
           } catch {
-            // Fall through
+            setVoiceState('error');
+            setVoiceStatusLabel('Could not transcribe audio — tap orb to try again');
+            return;
           }
         }
         setVoiceState('idle');
@@ -536,14 +645,15 @@ export default function CopilotModal() {
       return;
     }
 
-    if (voiceState === 'thinking') {
+    if (voiceState === 'thinking' || voiceState === 'connecting') {
       awaitingVoiceReplyRef.current = false;
+      stopVoiceHardware();
       setVoiceModeOpen(false);
       setVoiceState('idle');
       return;
     }
 
-    void startVoiceListening();
+    startVoiceListening();
   }, [startVoiceListening, stopVoiceHardware, submitSpokenPrompt, voiceState]);
 
   const handleCloseVoiceMode = useCallback(() => {
