@@ -363,25 +363,25 @@ export default function HomeDashboardScreen() {
           </View>
         </SpringEntrance>
 
-        {/* Stage 7.0 Daily Briefing Card */}
-        <SpringEntrance delayMs={70}>
-          <MorningBriefingCard
-            onAskCopilot={() => router.push('/copilot' as never)}
-          />
-        </SpringEntrance>
-
         {isDesktop ? (
           <View
             testID="dashboard-desktop-bento-grid"
             style={[styles.bentoGrid, { gap: layout.desktop.cardSpacing }]}
           >
             <View testID="dashboard-bento-col-primary" style={styles.bentoPrimaryCol}>
-              {/* Card 2: Sculpted Hero Today Card + Quiet Inline AI Insight */}
-              <SpringEntrance delayMs={90}>
+              {/* Card 1: Sculpted Hero Today Card + Quiet Inline AI Insight */}
+              <SpringEntrance delayMs={70}>
                 <TodaysFocusCard
                   onSelectScheduleTile={() => handleModuleTabChange('schedule')}
                   onSelectSpendingTile={() => handleModuleTabChange('spending')}
                   onNotify={(msg) => showToast(msg)}
+                />
+              </SpringEntrance>
+
+              {/* Card 2: Daily Morning Briefing Card */}
+              <SpringEntrance delayMs={115}>
+                <MorningBriefingCard
+                  onAskCopilot={() => router.push('/copilot' as never)}
                 />
               </SpringEntrance>
 
@@ -411,12 +411,19 @@ export default function HomeDashboardScreen() {
           </View>
         ) : (
           <View testID="dashboard-mobile-stack">
-            {/* Card 2: Hero Today Card + Inline AI Insight */}
-            <SpringEntrance delayMs={90}>
+            {/* Card 1: Hero Today Card + Inline AI Insight */}
+            <SpringEntrance delayMs={70}>
               <TodaysFocusCard
                 onSelectScheduleTile={() => handleModuleTabChange('schedule')}
                 onSelectSpendingTile={() => handleModuleTabChange('spending')}
                 onNotify={(msg) => showToast(msg)}
+              />
+            </SpringEntrance>
+
+            {/* Card 2: Daily Morning Briefing Card */}
+            <SpringEntrance delayMs={115}>
+              <MorningBriefingCard
+                onAskCopilot={() => router.push('/copilot' as never)}
               />
             </SpringEntrance>
 
