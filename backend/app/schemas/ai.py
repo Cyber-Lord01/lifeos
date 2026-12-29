@@ -105,6 +105,10 @@ class AIChatRequest(BaseModel):
     ] = Field(default_factory=list)
     active_task_draft: Optional[AIActiveTaskDraftInput] = None
     conversation_id: Optional[str] = Field(default=None, max_length=64)
+    voice_mode: bool = Field(
+        default=False,
+        description="When true, formats replies for natural hands-free spoken conversation without visual cards.",
+    )
 
     @field_validator("message")
     @classmethod
@@ -467,4 +471,26 @@ class AIConversationDetailResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     messages: List[AIMessageItemResponse] = Field(default_factory=list)
+
+
+class AITranscribeRequest(BaseModel):
+    """Strictly validated audio transcription request for LifeOS Live voice fallback."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    audio_base64: str = Field(
+        ...,
+        min_length=8,
+        max_length=8_500_000,
+        description="Base64-encoded voice audio clip (max ~6 MB decoded).",
+    )
+    mime_type: str = Field(default="audio/webm", max_length=64)
+    language: Optional[str] = Field(default=None, max_length=16)
+
+
+class AITranscribeResponse(BaseModel):
+    text: str
+    provider: str = "groq"
+    model: str = "whisper-large-v3-turbo"
+
 

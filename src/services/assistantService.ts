@@ -162,6 +162,7 @@ export interface AIChatRequestPayload {
   context_scopes: AIContextScope[];
   active_task_draft?: AIActiveTaskDraftPayload;
   conversation_id?: string;
+  voice_mode?: boolean;
 }
 
 export interface AIUsagePayload {
@@ -396,6 +397,7 @@ export interface SendAiChatOptions {
   transport?: AiChatApiTransport;
   activeTaskDraft?: AIActiveTaskDraftPayload;
   conversationId?: string;
+  voiceMode?: boolean;
 }
 
 export class AiChatValidationError extends Error {
@@ -827,6 +829,7 @@ export async function sendAiChatMessage(
     context_scopes: [...PINNED_AI_CONTEXT_SCOPES],
     ...(options?.activeTaskDraft ? { active_task_draft: options.activeTaskDraft } : {}),
     ...(options?.conversationId ? { conversation_id: options.conversationId } : {}),
+    ...(options?.voiceMode ? { voice_mode: true } : {}),
   };
 
   const transport = options?.transport ?? apiClient;

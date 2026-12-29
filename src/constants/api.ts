@@ -566,6 +566,7 @@ export const API_ENDPOINTS = {
 
   // AI endpoints
   AI_CHAT: '/api/v1/ai/chat',
+  AI_TRANSCRIBE: '/api/v1/ai/transcribe',
   AI_CONVERSATIONS: '/api/v1/ai/conversations',
   AI_ACTION_PROPOSE_TASK: '/api/v1/ai/actions/propose-task',
   AI_ACTION_CONFIRM: (actionId: string) =>

@@ -6,6 +6,7 @@ import * as ExpoRouter from 'expo-router';
 import { ScreenContainer } from '../../components/common/ScreenContainer';
 import { SpotlightAnchor } from '../../components/learning/SpotlightAnchor';
 import { FloatingCopilotPill } from '../../components/common/FloatingCopilotPill';
+import { FloatingLiveOrbButton } from '../../components/live/FloatingLiveOrbButton';
 import { PaginatedInsightCard, InsightSlide } from '../../components/common/PaginatedInsightCard';
 import { QuickSearchOverlay } from '../../components/common/QuickSearchOverlay';
 import { LiquidGlassNotificationsSheet } from '../../components/common/LiquidGlassNotificationsSheet';
@@ -458,6 +459,9 @@ export default function HomeDashboardScreen() {
         onUndo={toast.undo}
         bottomOffset={isDesktop ? 28 : Spacing.bottomDockOffset + 16}
       />
+
+      {/* Hovering Animated Live Voice AI Orb */}
+      <FloatingLiveOrbButton />
 
       {/* Compact Circular Charcoal Copilot Trigger (auto-hidden on desktop) */}
       <FloatingCopilotPill />

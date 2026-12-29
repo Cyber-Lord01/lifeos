@@ -99,7 +99,9 @@ function RootNavigationGuard() {
 
   const firstSegment = segments[0] as string;
   const inPublicLegalRoute = firstSegment === 'privacy' || firstSegment === 'terms';
-  const showLearningSystem = isAuthenticated && isOnboardingCompleted && !inPublicLegalRoute;
+  const inLiveRoute = firstSegment === 'live';
+  const showLearningSystem =
+    isAuthenticated && isOnboardingCompleted && !inPublicLegalRoute && !inLiveRoute;
 
   return (
     <View style={{ flex: 1 }}>
@@ -112,6 +114,14 @@ function RootNavigationGuard() {
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
+            headerShown: false,
+          }}
+        />
+        <Stack.Screen
+          name="live"
+          options={{
+            presentation: 'fullScreenModal',
+            animation: 'fade',
             headerShown: false,
           }}
         />

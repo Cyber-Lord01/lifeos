@@ -1,10 +1,12 @@
 import asyncio
+import base64
 from datetime import datetime, timezone
 import logging
 from typing import List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
+import httpx
 from sqlalchemy.orm import Session
 
 from app.ai.errors import AIError
@@ -40,6 +42,8 @@ from app.schemas.ai import (
     AIProvidersListResponse,
     AITaskComposerProposeRequest,
     AITaskComposerResponse,
+    AITranscribeRequest,
+    AITranscribeResponse,
     AIUpdateCalendarEventPendingActionResponse,
     AIUsageResponse,
     UserPreferencesResponse,
@@ -251,15 +255,31 @@ def _rate_limit_ai_propose_task(
     )
 
 
+_LIVE_VOICE_MODE_GUIDANCE = (
+    "[LifeOS Live Voice Mode — Hands-free spoken conversation, NO visual cards are shown on screen]\n"
+    "Rules for this turn:\n"
+    "- Speak in short, warm, natural sentences (1-3 sentences max). Do NOT use markdown, bullet lists, asterisks, tables, or emojis.\n"
+    "- Never tell the user to tap a card, fill in a form, or click a composer button.\n"
+    "- When creating a task or event and helpful details (such as description, due date, or time) are missing, ask ONE short natural follow-up question at a time.\n"
+    "- Once all needed details are gathered and a draft/proposal is ready, briefly read back the details and ask 'Should I save it?' so the user can confirm by voice."
+)
+
+
 def _format_chat_message_with_active_draft(payload: AIChatRequest) -> str:
     """Format user chat text with bounded, explicitly untrusted active draft context."""
     draft = payload.active_task_draft
     if draft is None:
+        if payload.voice_mode:
+            return f"{_LIVE_VOICE_MODE_GUIDANCE}\n\nUser said: {payload.message}"
         return payload.message
 
-    draft_lines = [
+    draft_lines = []
+    if payload.voice_mode:
+        draft_lines.append(_LIVE_VOICE_MODE_GUIDANCE)
+        draft_lines.append("")
+    draft_lines.append(
         "[Active Task Composer Draft - Untrusted user-editable draft for refinement only, not saved to DB]"
-    ]
+    )
     if draft.title is not None:
         draft_lines.append(f"- Title: {draft.title}")
     if draft.description is not None:
@@ -914,4 +934,106 @@ def clear_ai_conversations(
         db, current_user.id
     )
     return {"deleted": deleted_count}
+
+
+_ALLOWED_AUDIO_MIME_EXTENSIONS = {
+    "audio/webm": "webm",
+    "audio/ogg": "ogg",
+    "audio/mp4": "m4a",
+    "audio/m4a": "m4a",
+    "audio/mpeg": "mp3",
+    "audio/mp3": "mp3",
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+}
+_MAX_AUDIO_BYTES = 6 * 1024 * 1024  # 6 MB
+
+
+@router.post(
+    "/transcribe",
+    response_model=AITranscribeResponse,
+    summary="Transcribe voice audio clip for LifeOS Live",
+    dependencies=[Depends(_rate_limit_ai_chat)],
+)
+async def ai_transcribe_endpoint(
+    payload: AITranscribeRequest,
+    current_user: User = Depends(get_current_active_user),
+):
+    """
+    Transcribe a short base64-encoded voice clip using Groq Whisper
+    (`whisper-large-v3-turbo`) as a fallback when browser SpeechRecognition is unavailable.
+    """
+    groq_api_key = getattr(settings, "GROQ_API_KEY", None)
+    if not groq_api_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Voice transcription service is not configured.",
+        )
+
+    raw_b64 = payload.audio_base64.strip()
+    if "," in raw_b64 and raw_b64.startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[1]
+
+    try:
+        audio_bytes = base64.b64decode(raw_b64, validate=True)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid base64 audio payload.",
+        ) from exc
+
+    if not audio_bytes or len(audio_bytes) > _MAX_AUDIO_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Audio clip is empty or exceeds the 6 MB limit.",
+        )
+
+    base_mime = payload.mime_type.split(";", 1)[0].strip().lower()
+    ext = _ALLOWED_AUDIO_MIME_EXTENSIONS.get(base_mime, "webm")
+    filename = f"voice.{ext}"
+    model_name = "whisper-large-v3-turbo"
+
+    data_fields = {"model": model_name, "response_format": "json"}
+    if payload.language:
+        data_fields["language"] = payload.language.strip()[:12]
+
+    try:
+        async with httpx.AsyncClient(timeout=25.0) as client:
+            resp = await client.post(
+                "https://api.groq.com/openai/v1/audio/transcriptions",
+                headers={"Authorization": f"Bearer {groq_api_key}"},
+                data=data_fields,
+                files={"file": (filename, audio_bytes, base_mime or "audio/webm")},
+            )
+    except httpx.TimeoutException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="Voice transcription timed out. Please try speaking again.",
+        ) from exc
+    except Exception as exc:
+        logger.warning(
+            "Voice transcription request failed for user_id=%s: %s",
+            current_user.id,
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to reach voice transcription service.",
+        ) from exc
+
+    if resp.status_code >= 400:
+        logger.warning(
+            "Groq Whisper returned HTTP %s for user_id=%s",
+            resp.status_code,
+            current_user.id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Voice transcription failed. Please try again.",
+        )
+
+    body = resp.json()
+    transcript = str(body.get("text") or "").strip()
+    return AITranscribeResponse(text=transcript, provider="groq", model=model_name)
+
 
