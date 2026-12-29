@@ -12,6 +12,8 @@ import {
   DMSans_700Bold,
 } from '@expo-google-fonts/dm-sans';
 import { LifeOSProvider, useLifeOS } from '../context/LifeOSContext';
+import { LearningProvider } from '../context/LearningContext';
+import { LearningSystemHost } from '../components/learning/LearningSystemHost';
 import { ThemeProvider } from '../context/ThemeContext';
 import { getApiConfigurationStatus } from '../constants/api';
 import { Colors } from '../constants/theme';
@@ -95,22 +97,29 @@ function RootNavigationGuard() {
     );
   }
 
+  const firstSegment = segments[0] as string;
+  const inPublicLegalRoute = firstSegment === 'privacy' || firstSegment === 'terms';
+  const showLearningSystem = isAuthenticated && isOnboardingCompleted && !inPublicLegalRoute;
+
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(onboarding)" options={{ headerShown: false }} />
-      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen
-        name="copilot"
-        options={{
-          presentation: 'modal',
-          animation: 'slide_from_bottom',
-          headerShown: false,
-        }}
-      />
-      <Stack.Screen name="privacy" options={{ headerShown: false }} />
-      <Stack.Screen name="terms" options={{ headerShown: false }} />
-    </Stack>
+    <View style={{ flex: 1 }}>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(onboarding)" options={{ headerShown: false }} />
+        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="copilot"
+          options={{
+            presentation: 'modal',
+            animation: 'slide_from_bottom',
+            headerShown: false,
+          }}
+        />
+        <Stack.Screen name="privacy" options={{ headerShown: false }} />
+        <Stack.Screen name="terms" options={{ headerShown: false }} />
+      </Stack>
+      {showLearningSystem ? <LearningSystemHost /> : null}
+    </View>
   );
 }
 
@@ -175,7 +184,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <LifeOSProvider>
-          <RootNavigationGuard />
+          <LearningProvider>
+            <RootNavigationGuard />
+          </LearningProvider>
           <StatusBar style="dark" />
         </LifeOSProvider>
       </ThemeProvider>

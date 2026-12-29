@@ -6,6 +6,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useLifeOS } from '../../context/LifeOSContext';
 import { formatGreetingDate } from '../../utils/dateUtils';
 import { getUserInitials } from '../../utils/userUtils';
+import { SpotlightAnchor } from '../learning/SpotlightAnchor';
 
 export interface DashboardTopBarProps {
   onNotificationsCleared?: () => void;
@@ -129,9 +130,29 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
         </View>
 
         {onSearchPress ? (
+          <SpotlightAnchor id="dashboard-search-button">
+            <Pressable
+              testID="dashboard-search-button"
+              onPress={onSearchPress}
+              style={({ pressed }) => [
+                styles.bellButton,
+                { backgroundColor: colors.surfaceSecondary },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Search LifeOS"
+              hitSlop={8}
+            >
+              <Search size={15.5} color={colors.textPrimary} strokeWidth={2.1} />
+            </Pressable>
+          </SpotlightAnchor>
+        ) : null}
+
+        <SpotlightAnchor id="dashboard-notifications-button">
           <Pressable
-            testID="dashboard-search-button"
-            onPress={onSearchPress}
+            testID="dashboard-notifications-button"
+            onPress={handleBellPress}
             style={({ pressed }) => [
               styles.bellButton,
               { backgroundColor: colors.surfaceSecondary },
@@ -139,38 +160,22 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
               pressed && styles.pressed,
             ]}
             accessibilityRole="button"
-            accessibilityLabel="Search LifeOS"
+            accessibilityLabel={
+              unreadNotificationsCount > 0
+                ? `Notifications, ${unreadNotificationsCount} unread`
+                : 'Notifications, no unread'
+            }
             hitSlop={8}
           >
-            <Search size={15.5} color={colors.textPrimary} strokeWidth={2.1} />
+            <Bell size={16} color={colors.textPrimary} strokeWidth={2} />
+            {unreadNotificationsCount > 0 ? (
+              <View
+                testID="dashboard-notifications-unread-dot"
+                style={[styles.unreadDot, { backgroundColor: colors.accentBlue }]}
+              />
+            ) : null}
           </Pressable>
-        ) : null}
-
-        <Pressable
-          testID="dashboard-notifications-button"
-          onPress={handleBellPress}
-          style={({ pressed }) => [
-            styles.bellButton,
-            { backgroundColor: colors.surfaceSecondary },
-            webPointer,
-            pressed && styles.pressed,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={
-            unreadNotificationsCount > 0
-              ? `Notifications, ${unreadNotificationsCount} unread`
-              : 'Notifications, no unread'
-          }
-          hitSlop={8}
-        >
-          <Bell size={16} color={colors.textPrimary} strokeWidth={2} />
-          {unreadNotificationsCount > 0 ? (
-            <View
-              testID="dashboard-notifications-unread-dot"
-              style={[styles.unreadDot, { backgroundColor: colors.accentBlue }]}
-            />
-          ) : null}
-        </Pressable>
+        </SpotlightAnchor>
       </View>
     </View>
   );

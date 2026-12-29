@@ -32,13 +32,14 @@
     "Assignment 02 Phase 12: Liquid Glass Pop-Up Cards + Beautiful UI Wave 1 & Wave 2 (ultra-transparent LiquidGlassCardOverlay pop-ups + inline reopen chips for all Copilot cards; broadened vague creation triggers + Smart Multi-Type Creation Card with Calendar Event quick-save; CopilotReplyActions #03, Rich / & @ CopilotInputDock #11, Editable AITaskPlanCard #09, Expired Approval Ask-Again recovery #05, AIDiffTableCard #14; PaginatedInsightCard #20 on Home & Finance; Mobile Liquid Glass QuickSearchOverlay #18 in Home top bar)",
     "Assignment 02 Phase 13: Liquid Glass Pop-Up Redesign & Quiet Thinking Status (eliminated expandable Thinking dropdown on unattached traces in copilot.tsx; redesigned LiquidGlassCardOverlay with 42% high-clarity translucent fill, 82% viewport maxHeight, smooth internal scroll, and pinned footer slot; upgraded AITaskComposerCard with transparent glass variant, collapsible More options for Schedule/Ritual/Domain/Category/Project, and pinned Review Task / Cancel / Calendar Event footer)",
     "Phase 14: Production Cloud Run Deployment, PWA & Master Roadmap Parts 1-5 (deployed unified FastAPI + Expo Web PWA to https://lifeos-studio.cloud.run with synchronous Firestore SQLite state backup in lifeos-store, pinned JWT secret, auto-detected currency + Profile picker, 7-step Liquid Glass app tour, Home Quick-Actions & MorningBriefingCard, Forgot/Reset Password flow, LiquidGlassNotificationsSheet, SkeletonLoader, ConfirmDialog, task badges, and Finance search + annual subscription total)",
-    "Phase 15: Beta Fixes & Release Readiness (synchronous Firestore DB backup after writes to prevent logout/login password mismatch, theme-aware MarkdownMessageText for dark-mode Copilot readability, TaskEditorModal Remind me Alarm toggle wired to taskReminderAlarm.ts Web Audio chime + Notification engine, and public theme-matched /privacy and /terms routes)"
+    "Phase 15: Beta Fixes & Release Readiness (synchronous Firestore DB backup after writes to prevent logout/login password mismatch, theme-aware MarkdownMessageText for dark-mode Copilot readability, TaskEditorModal Remind me Alarm toggle wired to taskReminderAlarm.ts Web Audio chime + Notification engine, and public theme-matched /privacy and /terms routes)",
+    "Phase 16: Interactive Learning System & Contextual Help Centre (replaced legacy LiquidGlassAppTour with per-user LearningService + LearningContext + cross-platform SpotlightAnchor registry, WelcomeExperienceModal, isolated Practice Sandbox exercises inside InteractiveTutorialOverlay across 7 modules, ContextualHelpCentreModal with module-aware banner/Guides/FAQ/Ask Copilot tabs, FloatingHelpButton, root LearningSystemHost spanning tabs & /copilot, and Copilot product help guidance in backend instructions.py + assistantService.ts)"
   ],
   "verifiedBaseline": {
     "branch": "main",
     "typecheck": "npx tsc --noEmit (0 errors)",
-    "frontendTests": "npm test -> 354/354 passing (0 failed, 0 skipped)",
-    "backendTests": "unittest test_stage42b_permissions_and_provenance & test_ai_cards_and_privacy_fixes -> 25/25 passing",
+    "frontendTests": "npm test -> 364/364 passing (0 failed, 0 skipped)",
+    "backendTests": "unittest test_learning_copilot_help, test_stage42b_permissions_and_provenance, test_ai_cards_and_privacy_fixes & test_ai_identity.test_system_instruction -> 28/28 passing",
     "liveUrl": "https://lifeos-studio.cloud.run"
   },
   "auditClassifications": {

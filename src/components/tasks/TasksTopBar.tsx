@@ -3,6 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-na
 import { CheckCircle2, Plus, Search, X } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { useLifeOS } from '../../context/LifeOSContext';
+import { SpotlightAnchor } from '../learning/SpotlightAnchor';
 
 export interface TasksTopBarProps {
   searchOpen?: boolean;
@@ -108,31 +109,33 @@ export const TasksTopBar: React.FC<TasksTopBarProps> = ({
         ) : null}
 
         {isDesktop && onAddTask ? (
-          <Pressable
-            testID="tasks-desktop-add-btn"
-            onPress={onAddTask}
-            style={({ pressed }) => [
-              styles.desktopAddBtn,
-              {
-                backgroundColor: colors.accentCyan,
-                borderRadius: radii.pill,
-              },
-              webPointer,
-              pressed && styles.pressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Add new task"
-          >
-            <Plus size={15} color={colors.onAccentCyan} strokeWidth={2.4} />
-            <Text
-              style={[
-                styles.desktopAddLabel,
-                { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+          <SpotlightAnchor id="tasks-desktop-add-btn">
+            <Pressable
+              testID="tasks-desktop-add-btn"
+              onPress={onAddTask}
+              style={({ pressed }) => [
+                styles.desktopAddBtn,
+                {
+                  backgroundColor: colors.accentCyan,
+                  borderRadius: radii.pill,
+                },
+                webPointer,
+                pressed && styles.pressed,
               ]}
+              accessibilityRole="button"
+              accessibilityLabel="Add new task"
             >
-              New task
-            </Text>
-          </Pressable>
+              <Plus size={15} color={colors.onAccentCyan} strokeWidth={2.4} />
+              <Text
+                style={[
+                  styles.desktopAddLabel,
+                  { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+                ]}
+              >
+                New task
+              </Text>
+            </Pressable>
+          </SpotlightAnchor>
         ) : null}
       </View>
     </View>

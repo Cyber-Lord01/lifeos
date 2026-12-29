@@ -21,6 +21,7 @@ import {
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/common/ScreenContainer';
 import { FloatingCopilotPill } from '../../components/common/FloatingCopilotPill';
+import { SpotlightAnchor } from '../../components/learning/SpotlightAnchor';
 import { TasksTopBar } from '../../components/tasks/TasksTopBar';
 import { TasksSearchBar } from '../../components/tasks/TasksSearchBar';
 import { DailyMomentumCard } from '../../components/tasks/DailyMomentumCard';
@@ -391,49 +392,53 @@ export default function TasksScreen() {
         <>
           {morningTasks.length > 0 ? (
             <SpringEntrance delayMs={120} offsetY={16}>
-              <RitualGroupCard
-                testID="tasks-section-morning"
-                title="Morning"
-                badgeText={
-                  morningPendingCount === 0
-                    ? 'All done'
-                    : `${morningPendingCount} left`
-                }
-                badgeAllDone={morningPendingCount === 0}
-                icon={<Sunrise size={15} color={colors.textPrimary} strokeWidth={2} />}
-                tasks={morningTasks}
-                collapsed={Boolean(collapsedSections.morning)}
-                onToggleCollapse={() => toggleSectionCollapse('morning')}
-                onToggleTask={toggleTask}
-                onPressEdit={openEditTaskModal}
-                onDeleteTask={deleteTask}
-                onToggleSubtask={toggleSubtask}
-                onCompletedToast={handleTaskCompletedToast}
-              />
+              <SpotlightAnchor id="tasks-section-morning">
+                <RitualGroupCard
+                  testID="tasks-section-morning"
+                  title="Morning"
+                  badgeText={
+                    morningPendingCount === 0
+                      ? 'All done'
+                      : `${morningPendingCount} left`
+                  }
+                  badgeAllDone={morningPendingCount === 0}
+                  icon={<Sunrise size={15} color={colors.textPrimary} strokeWidth={2} />}
+                  tasks={morningTasks}
+                  collapsed={Boolean(collapsedSections.morning)}
+                  onToggleCollapse={() => toggleSectionCollapse('morning')}
+                  onToggleTask={toggleTask}
+                  onPressEdit={openEditTaskModal}
+                  onDeleteTask={deleteTask}
+                  onToggleSubtask={toggleSubtask}
+                  onCompletedToast={handleTaskCompletedToast}
+                />
+              </SpotlightAnchor>
             </SpringEntrance>
           ) : null}
 
           {afternoonTasks.length > 0 ? (
             <SpringEntrance delayMs={170} offsetY={16}>
-              <RitualGroupCard
-                testID="tasks-section-afternoon"
-                title="Afternoon"
-                badgeText={
-                  afternoonPendingCount === 0
-                    ? 'All done'
-                    : `${afternoonPendingCount} left`
-                }
-                badgeAllDone={afternoonPendingCount === 0}
-                icon={<Sun size={15} color={colors.accentBlue} strokeWidth={2} />}
-                tasks={afternoonTasks}
-                collapsed={Boolean(collapsedSections.afternoon)}
-                onToggleCollapse={() => toggleSectionCollapse('afternoon')}
-                onToggleTask={toggleTask}
-                onPressEdit={openEditTaskModal}
-                onDeleteTask={deleteTask}
-                onToggleSubtask={toggleSubtask}
-                onCompletedToast={handleTaskCompletedToast}
-              />
+              <SpotlightAnchor id="tasks-section-afternoon">
+                <RitualGroupCard
+                  testID="tasks-section-afternoon"
+                  title="Afternoon"
+                  badgeText={
+                    afternoonPendingCount === 0
+                      ? 'All done'
+                      : `${afternoonPendingCount} left`
+                  }
+                  badgeAllDone={afternoonPendingCount === 0}
+                  icon={<Sun size={15} color={colors.accentBlue} strokeWidth={2} />}
+                  tasks={afternoonTasks}
+                  collapsed={Boolean(collapsedSections.afternoon)}
+                  onToggleCollapse={() => toggleSectionCollapse('afternoon')}
+                  onToggleTask={toggleTask}
+                  onPressEdit={openEditTaskModal}
+                  onDeleteTask={deleteTask}
+                  onToggleSubtask={toggleSubtask}
+                  onCompletedToast={handleTaskCompletedToast}
+                />
+              </SpotlightAnchor>
             </SpringEntrance>
           ) : null}
 
@@ -502,62 +507,64 @@ export default function TasksScreen() {
 
       {/* Empty State */}
       {isEmptyState ? (
-        <View
-          testID="tasks-empty-state"
-          style={[
-            styles.emptyStateCard,
-            shadows.subtle,
-            {
-              backgroundColor: colors.surfacePrimary,
-              borderColor: colors.borderSubtle,
-              borderRadius: radii.card,
-            },
-          ]}
-        >
-          <Text
+        <SpotlightAnchor id="tasks-empty-state">
+          <View
+            testID="tasks-empty-state"
             style={[
-              styles.emptyStateTitle,
-              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+              styles.emptyStateCard,
+              shadows.subtle,
+              {
+                backgroundColor: colors.surfacePrimary,
+                borderColor: colors.borderSubtle,
+                borderRadius: radii.card,
+              },
             ]}
           >
-            All clear here
-          </Text>
-          <Text
-            style={[
-              styles.emptyStateSubtitle,
-              { fontFamily: fonts.regular, color: colors.textSecondary },
-            ]}
-          >
-            {hasSearchOrSubFilter
-              ? 'No tasks match your current search or filters.'
-              : 'Nothing scheduled in this view yet.'}
-          </Text>
-          {hasSearchOrSubFilter ? (
-            <Pressable
-              onPress={resetAllFilters}
-              style={({ pressed }) => [
-                styles.resetButton,
-                {
-                  backgroundColor: colors.accentCyan,
-                  borderRadius: radii.pill,
-                },
-                webPointer,
-                pressed && styles.pressed,
+            <Text
+              style={[
+                styles.emptyStateTitle,
+                { fontFamily: fonts.semiBold, color: colors.textPrimary },
               ]}
-              accessibilityRole="button"
-              accessibilityLabel="Reset filters"
             >
-              <Text
-                style={[
-                  styles.resetButtonText,
-                  { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+              All clear here
+            </Text>
+            <Text
+              style={[
+                styles.emptyStateSubtitle,
+                { fontFamily: fonts.regular, color: colors.textSecondary },
+              ]}
+            >
+              {hasSearchOrSubFilter
+                ? 'No tasks match your current search or filters.'
+                : 'Nothing scheduled in this view yet.'}
+            </Text>
+            {hasSearchOrSubFilter ? (
+              <Pressable
+                onPress={resetAllFilters}
+                style={({ pressed }) => [
+                  styles.resetButton,
+                  {
+                    backgroundColor: colors.accentCyan,
+                    borderRadius: radii.pill,
+                  },
+                  webPointer,
+                  pressed && styles.pressed,
                 ]}
+                accessibilityRole="button"
+                accessibilityLabel="Reset filters"
               >
-                Reset filters
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
+                <Text
+                  style={[
+                    styles.resetButtonText,
+                    { fontFamily: fonts.semiBold, color: colors.onAccentCyan },
+                  ]}
+                >
+                  Reset filters
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </SpotlightAnchor>
       ) : null}
     </View>
   );
@@ -568,12 +575,14 @@ export default function TasksScreen() {
       <ScreenContainer themed contentContainerStyle={styles.scrollContent}>
         {/* 1. Compact Apple Studio Floating Header Pill */}
         <SpringEntrance delayMs={0} offsetY={12}>
-          <TasksTopBar
-            searchOpen={searchOpen}
-            hasActiveFilter={hasSearchOrSubFilter}
-            onToggleSearch={() => setSearchOpen((prev) => !prev)}
-            onAddTask={openNewTaskModal}
-          />
+          <SpotlightAnchor id="tasks-top-bar">
+            <TasksTopBar
+              searchOpen={searchOpen}
+              hasActiveFilter={hasSearchOrSubFilter}
+              onToggleSearch={() => setSearchOpen((prev) => !prev)}
+              onAddTask={openNewTaskModal}
+            />
+          </SpotlightAnchor>
         </SpringEntrance>
 
         {/* 2. Smooth Expandable Search & Filter Bar */}
@@ -618,24 +627,26 @@ export default function TasksScreen() {
       {/* Compact Circular Charcoal + FAB on Mobile (Desktop uses header New task pill) */}
       {!isDesktop ? (
         <View style={[styles.fabContainer, { bottom: fabBottom }]}>
-          <Pressable
-            testID="tasks-add-fab"
-            onPress={openNewTaskModal}
-            style={({ pressed }) => [
-              styles.fabButton,
-              shadows.floating,
-              {
-                backgroundColor: colors.accentCyan,
-              },
-              webPointer,
-              pressed && styles.pressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Create New Task"
-            hitSlop={8}
-          >
-            <Plus size={22} color={colors.onAccentCyan} strokeWidth={2.4} />
-          </Pressable>
+          <SpotlightAnchor id="tasks-add-fab">
+            <Pressable
+              testID="tasks-add-fab"
+              onPress={openNewTaskModal}
+              style={({ pressed }) => [
+                styles.fabButton,
+                shadows.floating,
+                {
+                  backgroundColor: colors.accentCyan,
+                },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Create New Task"
+              hitSlop={8}
+            >
+              <Plus size={22} color={colors.onAccentCyan} strokeWidth={2.4} />
+            </Pressable>
+          </SpotlightAnchor>
         </View>
       ) : null}
 

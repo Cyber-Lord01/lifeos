@@ -24,6 +24,7 @@ import {
   buildCopilotHeroPresentation,
 } from '../../services/assistantService';
 import { SpringEntrance } from '../ui/MotionPrimitives';
+import { SpotlightAnchor } from '../learning/SpotlightAnchor';
 
 const HAS_ANIMATED = Boolean(
   Animated &&
@@ -182,7 +183,8 @@ export const CopilotHeroSection: React.FC<CopilotHeroSectionProps> = ({
   const prompts = SUGGESTED_COMPANION_PROMPTS.slice(0, 4);
 
   return (
-    <View testID="copilot-hero-card" style={styles.container}>
+    <SpotlightAnchor id="copilot-hero-card">
+      <View testID="copilot-hero-card" style={styles.container}>
       {/* Living Breathing AI Orb */}
       <SpringEntrance delayMs={0} offsetY={16}>
         <View style={styles.orbWrap}>
@@ -368,6 +370,7 @@ export const CopilotHeroSection: React.FC<CopilotHeroSectionProps> = ({
         })}
       </View>
     </View>
+    </SpotlightAnchor>
   );
 };
 

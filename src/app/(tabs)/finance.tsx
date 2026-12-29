@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { ScreenContainer } from '../../components/common/ScreenContainer';
 import { FloatingCopilotPill } from '../../components/common/FloatingCopilotPill';
+import { SpotlightAnchor } from '../../components/learning/SpotlightAnchor';
 import { PaginatedInsightCard, InsightSlide } from '../../components/common/PaginatedInsightCard';
 import { FinanceTopBar } from '../../components/finance/FinanceTopBar';
 import {
@@ -254,18 +255,22 @@ export default function FinanceScreen() {
     <View testID="finance-desktop-split" style={styles.desktopGrid}>
       <View style={styles.desktopCol}>
         <SpringEntrance delayMs={80} offsetY={16}>
-          <SpendingOverviewCard
-            summary={monthSummary}
-            daysLeftLabel={selectedMonthMeta.daysLeftLabel}
-            onEditBudgetPress={() => setBudgetModalVisible(true)}
-          />
+          <SpotlightAnchor id="finance-hero-card">
+            <SpendingOverviewCard
+              summary={monthSummary}
+              daysLeftLabel={selectedMonthMeta.daysLeftLabel}
+              onEditBudgetPress={() => setBudgetModalVisible(true)}
+            />
+          </SpotlightAnchor>
         </SpringEntrance>
         <SpringEntrance delayMs={135} offsetY={16}>
-          <WeeklyDistributionCard
-            weeklySpending={monthSummary.weeklySpending}
-            weeklyAverage={monthSummary.weeklyAverage}
-            cycleRangeLabel={selectedMonthMeta.cycleRangeLabel}
-          />
+          <SpotlightAnchor id="finance-weekly-pace-card">
+            <WeeklyDistributionCard
+              weeklySpending={monthSummary.weeklySpending}
+              weeklyAverage={monthSummary.weeklyAverage}
+              cycleRangeLabel={selectedMonthMeta.cycleRangeLabel}
+            />
+          </SpotlightAnchor>
         </SpringEntrance>
         <SpringEntrance delayMs={185} offsetY={16}>
           <PaginatedInsightCard
@@ -277,14 +282,16 @@ export default function FinanceScreen() {
 
       <View style={styles.desktopCol}>
         <SpringEntrance delayMs={110} offsetY={16}>
-          <UpcomingBillsSection
-            bills={bills}
-            onSelectBill={handleOpenEditBill}
-            onAddBillPress={handleOpenAddBill}
-            onPayBill={handlePayBillWithToast}
-            onDeleteBill={deleteBill}
-            onSeeAllPress={() => handleSelectTab('bills')}
-          />
+          <SpotlightAnchor id="finance-bills-card">
+            <UpcomingBillsSection
+              bills={bills}
+              onSelectBill={handleOpenEditBill}
+              onAddBillPress={handleOpenAddBill}
+              onPayBill={handlePayBillWithToast}
+              onDeleteBill={deleteBill}
+              onSeeAllPress={() => handleSelectTab('bills')}
+            />
+          </SpotlightAnchor>
         </SpringEntrance>
         <SpringEntrance delayMs={165} offsetY={16}>
           <RecentTransactionsSection
@@ -301,19 +308,23 @@ export default function FinanceScreen() {
   ) : (
     <View style={styles.mobileStack}>
       <SpringEntrance delayMs={80} offsetY={16}>
-        <SpendingOverviewCard
-          summary={monthSummary}
-          daysLeftLabel={selectedMonthMeta.daysLeftLabel}
-          onEditBudgetPress={() => setBudgetModalVisible(true)}
-        />
+        <SpotlightAnchor id="finance-hero-card">
+          <SpendingOverviewCard
+            summary={monthSummary}
+            daysLeftLabel={selectedMonthMeta.daysLeftLabel}
+            onEditBudgetPress={() => setBudgetModalVisible(true)}
+          />
+        </SpotlightAnchor>
       </SpringEntrance>
 
       <SpringEntrance delayMs={130} offsetY={16}>
-        <WeeklyDistributionCard
-          weeklySpending={monthSummary.weeklySpending}
-          weeklyAverage={monthSummary.weeklyAverage}
-          cycleRangeLabel={selectedMonthMeta.cycleRangeLabel}
-        />
+        <SpotlightAnchor id="finance-weekly-pace-card">
+          <WeeklyDistributionCard
+            weeklySpending={monthSummary.weeklySpending}
+            weeklyAverage={monthSummary.weeklyAverage}
+            cycleRangeLabel={selectedMonthMeta.cycleRangeLabel}
+          />
+        </SpotlightAnchor>
       </SpringEntrance>
 
       <SpringEntrance delayMs={160} offsetY={16}>
@@ -324,14 +335,16 @@ export default function FinanceScreen() {
       </SpringEntrance>
 
       <SpringEntrance delayMs={195} offsetY={16}>
-        <UpcomingBillsSection
-          bills={bills}
-          onSelectBill={handleOpenEditBill}
-          onAddBillPress={handleOpenAddBill}
-          onPayBill={handlePayBillWithToast}
-          onDeleteBill={deleteBill}
-          onSeeAllPress={() => handleSelectTab('bills')}
-        />
+        <SpotlightAnchor id="finance-bills-card">
+          <UpcomingBillsSection
+            bills={bills}
+            onSelectBill={handleOpenEditBill}
+            onAddBillPress={handleOpenAddBill}
+            onPayBill={handlePayBillWithToast}
+            onDeleteBill={deleteBill}
+            onSeeAllPress={() => handleSelectTab('bills')}
+          />
+        </SpotlightAnchor>
       </SpringEntrance>
 
       <SpringEntrance delayMs={235} offsetY={16}>

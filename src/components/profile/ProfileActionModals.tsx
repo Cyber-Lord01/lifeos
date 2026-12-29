@@ -70,6 +70,7 @@ interface ProfileActionModalsProps {
    */
   onSignOut?: () => void;
   onReplayOnboarding?: () => void;
+  onOpenHelpCentre?: () => void;
   onExportLifeDataJson: () => string;
   onOpenCopilot: () => void;
   onFeedbackBanner: (message: string) => void;
@@ -174,6 +175,7 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
   onResetProfileAndPreferences,
   onSignOut,
   onReplayOnboarding,
+  onOpenHelpCentre,
   onExportLifeDataJson,
   onOpenCopilot,
   onFeedbackBanner,
@@ -1296,6 +1298,24 @@ export const ProfileActionModals: React.FC<ProfileActionModalsProps> = ({
                 Launch AI Companion Chat
               </Text>
             </Pressable>
+
+            {onOpenHelpCentre && (
+              <Pressable
+                testID="profile-help-open-learning-centre-btn"
+                onPress={() => {
+                  onClose();
+                  onOpenHelpCentre();
+                }}
+                style={[styles.exportActionBtn, { marginTop: 10 }]}
+                accessibilityRole="button"
+                accessibilityLabel="Open Interactive Learning Centre"
+              >
+                <Compass size={17} color={Colors.primary} />
+                <Text style={styles.exportActionBtnText}>
+                  Open Interactive Learning Centre
+                </Text>
+              </Pressable>
+            )}
 
             {onReplayOnboarding && (
               <>

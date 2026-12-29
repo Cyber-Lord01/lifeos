@@ -4,19 +4,10 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Compass } from 'lucide-react-native';
 import * as SafeAreaContext from 'react-native-safe-area-context';
 
-let OptionalAsyncStorage: {
-  removeItem: (key: string) => Promise<void>;
-} | null = null;
-try {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const mod = require('@react-native-async-storage/async-storage');
-  OptionalAsyncStorage = mod?.default ?? mod ?? null;
-} catch {
-  OptionalAsyncStorage = null;
-}
 import { ScreenContainer } from '../../components/common/ScreenContainer';
 import { FloatingCopilotPill } from '../../components/common/FloatingCopilotPill';
-import { APP_TOUR_STORAGE_KEY } from '../../components/common/LiquidGlassAppTour';
+import { SpotlightAnchor } from '../../components/learning/SpotlightAnchor';
+import { useLearning } from '../../context/LearningContext';
 import {
   getActiveCurrency,
   setActiveCurrency,
@@ -47,6 +38,7 @@ export default function ProfileScreen() {
       ? SafeAreaContext.useSafeAreaInsets()
       : { top: 0, bottom: 0, left: 0, right: 0 };
   const { colors, isDesktop, setPreference } = useTheme();
+  const { openHelpCentre, completedCount, totalCount } = useLearning();
   const toastBottom = getFloatingControlBottom(insets.bottom, isDesktop) + 56;
 
   const params = useLocalSearchParams<{ openModal?: string | string[] }>();
@@ -212,101 +204,102 @@ export default function ProfileScreen() {
 
         {/* 4. Currency Selector (Auto-detected + Manual Override) */}
         <SpringEntrance delayMs={130} offsetY={16}>
-          <View
-            testID="profile-currency-card"
-            style={{
-              padding: 16,
-              borderRadius: 22,
-              borderWidth: 1,
-              borderColor: colors.borderSubtle,
-              backgroundColor: colors.surfacePrimary,
-              marginTop: 12,
-              gap: 10,
-            }}
-          >
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={{ fontWeight: '600', fontSize: 14, color: colors.textPrimary }}>
-                Currency
-              </Text>
-              <Text style={{ fontSize: 12, color: colors.textMuted }}>
-                Auto-detected · {currencyCode}
-              </Text>
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {SUPPORTED_CURRENCIES.map((c) => {
-                const selected = c.code === currencyCode;
-                return (
-                  <Pressable
-                    key={c.code}
-                    testID={`profile-currency-${c.code}`}
-                    onPress={() => {
-                      setActiveCurrency(c.code);
-                      showFeedback(`Currency set to ${c.label}`);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Select ${c.label}`}
-                    style={({ pressed }) => ({
-                      paddingVertical: 7,
-                      paddingHorizontal: 12,
-                      borderRadius: 9999,
-                      borderWidth: 1,
-                      borderColor: selected ? colors.accentBlue : colors.borderSubtle,
-                      backgroundColor: selected ? colors.accentBlue : colors.surfaceSecondary,
-                      opacity: pressed ? 0.8 : 1,
-                    })}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12.5,
-                        fontWeight: '600',
-                        color: selected ? '#FFFFFF' : colors.textPrimary,
-                      }}
-                    >
-                      {c.symbol.trim()} {c.code}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        </SpringEntrance>
-
-        {/* 5. Replay Guided App Tour */}
-        <SpringEntrance delayMs={140} offsetY={16}>
-          <Pressable
-            testID="profile-replay-app-tour-btn"
-            onPress={() => {
-              OptionalAsyncStorage?.removeItem(APP_TOUR_STORAGE_KEY).catch(() => {});
-              router.push('/?replayTour=1' as never);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Replay App Tour"
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              paddingVertical: 14,
-              paddingHorizontal: 18,
-              borderRadius: 20,
-              borderWidth: 1,
-              borderColor: colors.borderSubtle,
-              backgroundColor: colors.surfacePrimary,
-              marginTop: 12,
-              opacity: pressed ? 0.78 : 1,
-            })}
-          >
-            <Compass size={16} color={colors.accentBlue} strokeWidth={2.2} />
-            <Text
+          <SpotlightAnchor id="profile-currency-card">
+            <View
+              testID="profile-currency-card"
               style={{
-                fontWeight: '600',
-                fontSize: 14,
-                color: colors.textPrimary,
+                padding: 16,
+                borderRadius: 22,
+                borderWidth: 1,
+                borderColor: colors.borderSubtle,
+                backgroundColor: colors.surfacePrimary,
+                marginTop: 12,
+                gap: 10,
               }}
             >
-              Replay App Tour
-            </Text>
-          </Pressable>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={{ fontWeight: '600', fontSize: 14, color: colors.textPrimary }}>
+                  Currency
+                </Text>
+                <Text style={{ fontSize: 12, color: colors.textMuted }}>
+                  Auto-detected · {currencyCode}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {SUPPORTED_CURRENCIES.map((c) => {
+                  const selected = c.code === currencyCode;
+                  return (
+                    <Pressable
+                      key={c.code}
+                      testID={`profile-currency-${c.code}`}
+                      onPress={() => {
+                        setActiveCurrency(c.code);
+                        showFeedback(`Currency set to ${c.label}`);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Select ${c.label}`}
+                      style={({ pressed }) => ({
+                        paddingVertical: 7,
+                        paddingHorizontal: 12,
+                        borderRadius: 9999,
+                        borderWidth: 1,
+                        borderColor: selected ? colors.accentBlue : colors.borderSubtle,
+                        backgroundColor: selected ? colors.accentBlue : colors.surfaceSecondary,
+                        opacity: pressed ? 0.8 : 1,
+                      })}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: '600',
+                          color: selected ? '#FFFFFF' : colors.textPrimary,
+                        }}
+                      >
+                        {c.symbol.trim()} {c.code}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </SpotlightAnchor>
+        </SpringEntrance>
+
+        {/* 5. Interactive Learning Centre & Guides */}
+        <SpringEntrance delayMs={140} offsetY={16}>
+          <SpotlightAnchor id="profile-replay-app-tour-btn">
+            <Pressable
+              testID="profile-replay-app-tour-btn"
+              onPress={() => openHelpCentre({ tab: 'guides' })}
+              accessibilityRole="button"
+              accessibilityLabel={`Learning Centre and Guides, ${completedCount} of ${totalCount} completed`}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                paddingVertical: 14,
+                paddingHorizontal: 18,
+                borderRadius: 20,
+                borderWidth: 1,
+                borderColor: colors.borderSubtle,
+                backgroundColor: colors.surfacePrimary,
+                marginTop: 12,
+                opacity: pressed ? 0.78 : 1,
+              })}
+            >
+              <Compass size={16} color={colors.accentBlue} strokeWidth={2.2} />
+              <Text
+                style={{
+                  fontWeight: '600',
+                  fontSize: 14,
+                  color: colors.textPrimary,
+                }}
+              >
+                Learning Centre & Guides ({completedCount}/{totalCount})
+              </Text>
+            </Pressable>
+          </SpotlightAnchor>
         </SpringEntrance>
       </ScreenContainer>
 
@@ -336,6 +329,7 @@ export default function ProfileScreen() {
         onResetProfileAndPreferences={resetProfileAndPreferences}
         onSignOut={isAuthenticated ? () => void signOut() : undefined}
         onReplayOnboarding={() => void replayOnboarding()}
+        onOpenHelpCentre={() => openHelpCentre({ tab: 'guides' })}
         onExportLifeDataJson={exportLifeDataJson}
         onOpenCopilot={() => router.push('/copilot' as any)}
         onFeedbackBanner={showFeedback}

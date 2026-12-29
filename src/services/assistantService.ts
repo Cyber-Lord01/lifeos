@@ -84,6 +84,7 @@ export type AssistantIntent =
   | 'propose_reschedule_event'
   | 'propose_pay_bill'
   | 'propose_create_reminder'
+  | 'lifeos_help'
   | 'general_assistance';
 
 export interface AssistantContextSnapshot {
@@ -2549,11 +2550,123 @@ export function deriveCopilotSyncFeedback(
 }
 
 /**
+ * Returns beginner-friendly, feature-accurate help guidance grounded strictly
+ * in real LifeOS functionality. Never invents unsupported features or bypasses
+ * permissions or confirmation requirements.
+ */
+export function getCopilotLearningAnswer(rawQuery: string): string | null {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return null;
+
+  if (
+    (q.includes('create') || q.includes('add') || q.includes('make') || q.includes('new')) &&
+    (q.includes('task') || q.includes('todo') || q.includes('routine') || q.includes('alarm'))
+  ) {
+    return [
+      'How to create a task in LifeOS:',
+      '1. Open the Tasks tab (or tap **+ New Task** in Quick Actions on Home).',
+      '2. Tap **+** (bottom-left on mobile) or **New task** (top bar on desktop).',
+      '3. Enter a **Title**, pick **Priority** (Low, Medium, High, or Urgent), and choose a **Ritual** (Morning, Afternoon, or Evening).',
+      '4. Set a **Time** and optionally toggle **Remind me (Alarm)** for an in-app chime while LifeOS is open.',
+      '5. Tap **Create task** to save. Tap its circle anytime to complete it (with an Undo toast).',
+    ].join('\n');
+  }
+
+  if (
+    (q.includes('schedule') || q.includes('create') || q.includes('add') || q.includes('book')) &&
+    (q.includes('event') || q.includes('meeting') || q.includes('calendar'))
+  ) {
+    return [
+      'How to schedule an event in LifeOS:',
+      '1. Open the **Calendar** tab (or tap **+ New Event** on Home).',
+      '2. Switch between **Day**, **Week**, and **Month** views at the top.',
+      '3. Tap **+** in the Calendar header bar to open the New Event sheet.',
+      '4. Enter a **Title**, pick a **Category**, and choose a **Time slot** (LifeOS warns you if it overlaps an existing event).',
+      '5. Tap **Save** — it appears immediately in your Day Schedule.',
+    ].join('\n');
+  }
+
+  if (
+    q.includes('track expense') ||
+    q.includes('log expense') ||
+    q.includes('record expense') ||
+    (q.includes('expense') && (q.includes('how') || q.includes('where'))) ||
+    (q.includes('budget') && q.includes('how do i')) ||
+    (q.includes('bill') && q.includes('how do i'))
+  ) {
+    return [
+      'How to track expenses, budgets, and bills in LifeOS:',
+      '1. Open the **Finance** tab (or tap **+ Log Expense** on Home).',
+      '2. Tap **+** in the Finance top bar and choose **Expense** (debit) or **Income** (credit).',
+      '3. Enter the merchant/title, amount, and category, then tap **Add transaction**.',
+      '4. Tap **Edit budget** on the Overview card to adjust your monthly spending cap, and inspect **Weekly Pace** bars to track spending by week.',
+      '5. Open **Bills** to mark upcoming bills paid (with Undo), or **Subscriptions** to track recurring totals. You can change your currency in **Profile**.',
+    ].join('\n');
+  }
+
+  if (
+    q.includes('organise my day') ||
+    q.includes('organize my day') ||
+    q.includes('plan my day') && q.includes('how')
+  ) {
+    return [
+      'How to organise your day in LifeOS:',
+      '1. Start on **Home**: check **Today’s Focus** (remaining tasks), **Morning Briefing**, and your **Priority Tasks**.',
+      '2. Pick your top 2–3 tasks in **Tasks** and set them to **High** or **Urgent** priority with optional alarm times.',
+      '3. Block dedicated focus time in **Calendar** so meetings do not crowd out deep work.',
+      '4. Check **Finance → Bills** quickly for anything due today, then return to Home to work through Priority Tasks.',
+      'Tip: You can also ask Copilot to draft tasks or events — every write action still requires your explicit confirmation.',
+    ].join('\n');
+  }
+
+  if (
+    q.includes('dashboard') &&
+    (q.includes('mean') || q.includes('explain') || q.includes('what does') || q.includes('how'))
+  ) {
+    return [
+      'What your Home Dashboard shows:',
+      '- **Header bar**: greeting, live completion count, **Search**, and the **Notifications** bell.',
+      '- **Quick Actions**: 1-tap shortcuts to **New Task**, **New Event**, and **Log Expense**.',
+      '- **Today’s Focus card**: remaining task count, milestone progress bar, today’s meeting count, and spent amount.',
+      '- **Morning Briefing**: quick summary of open tasks and events with a shortcut to ask Copilot.',
+      '- **Priority Tasks**: high-focus items you can complete directly from Home (with Undo).',
+      '- **Up Next / Spending switcher**: toggle between your next calendar event and a budget/bill snapshot.',
+    ].join('\n');
+  }
+
+  if (
+    (q.includes('permission') || q.includes('privacy') || q.includes('confirm')) &&
+    (q.includes('copilot') || q.includes('ai') || q.includes('how'))
+  ) {
+    return [
+      'How Copilot permissions and confirmations work:',
+      '1. Open **Profile → AI Data & Privacy** to control which domains Copilot may read or draft (**Finance context is OFF by default**).',
+      '2. Copilot never silently changes your records: task and calendar writes always pause at **Pending Approval** until you explicitly tap **Confirm**.',
+      '3. Copilot cannot execute payments or bypass validation and permission settings.',
+    ].join('\n');
+  }
+
+  return null;
+}
+
+/**
  * Classifies natural-language user queries into deterministic LifeOS assistant intents.
  * Distinguishes read-only informational intents from state-mutating action proposals.
  */
 export function recognizeAssistantIntent(rawQuery: string): AssistantIntent {
   const q = rawQuery.trim().toLowerCase();
+
+  // Beginner product-help / how-to questions (grounded in real LifeOS features)
+  if (
+    (q.includes('how do i') ||
+      q.includes('how to ') ||
+      q.includes('where do i') ||
+      q.includes('what does this dashboard') ||
+      (q.includes('dashboard') && q.includes('mean'))) &&
+    getCopilotLearningAnswer(rawQuery) !== null
+  ) {
+    return 'lifeos_help';
+  }
 
   // State-mutating action proposal intents (require explicit user confirmation)
   if (
@@ -3102,6 +3215,19 @@ function buildBaseAssistantResponse(
         text: `I've prepared a new reminder for your 6:00 PM routine: "${reminderTitle}". Confirm below to add it to your task list:`,
         timestamp,
         bentoAction: proposal,
+      };
+    }
+
+    case 'lifeos_help': {
+      const helpText =
+        getCopilotLearningAnswer(rawQuery) ||
+        'Tap the ? Help button on any main screen (or Profile → Learning Centre & Guides) for interactive walkthroughs, practice sandboxes, and FAQs.';
+      return {
+        id: `msg-${Date.now()}`,
+        sender: 'assistant',
+        text: helpText,
+        syncedBadgeText: 'LifeOS Help Guide',
+        timestamp,
       };
     }
 

@@ -3,6 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-na
 import { ChevronLeft, ChevronRight, Plus, Wallet } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { FINANCE_MONTH_OPTIONS, FinanceMonthKey } from './FinancePeriodHeader';
+import { SpotlightAnchor } from '../learning/SpotlightAnchor';
 
 export interface FinanceTopBarProps {
   selectedMonth?: FinanceMonthKey;
@@ -128,21 +129,23 @@ export const FinanceTopBar: React.FC<FinanceTopBarProps> = ({
         ) : null}
 
         {onAddPress ? (
-          <Pressable
-            testID="finance-add-btn"
-            onPress={onAddPress}
-            style={({ pressed }) => [
-              styles.addBtn,
-              { backgroundColor: colors.accentCyan },
-              webPointer,
-              pressed && styles.pressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel={addAccessibilityLabel}
-            hitSlop={6}
-          >
-            <Plus size={17} color={colors.onAccentCyan} strokeWidth={2.4} />
-          </Pressable>
+          <SpotlightAnchor id="finance-add-btn">
+            <Pressable
+              testID="finance-add-btn"
+              onPress={onAddPress}
+              style={({ pressed }) => [
+                styles.addBtn,
+                { backgroundColor: colors.accentCyan },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={addAccessibilityLabel}
+              hitSlop={6}
+            >
+              <Plus size={17} color={colors.onAccentCyan} strokeWidth={2.4} />
+            </Pressable>
+          </SpotlightAnchor>
         ) : null}
       </View>
     </View>

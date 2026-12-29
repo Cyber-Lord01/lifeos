@@ -8,8 +8,9 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { ChevronLeft, PanelLeft, SquarePen } from 'lucide-react-native';
+import { ChevronLeft, HelpCircle, PanelLeft, SquarePen } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
+import { SpotlightAnchor } from '../learning/SpotlightAnchor';
 
 const HAS_ANIMATED = Boolean(
   Animated &&
@@ -26,12 +27,13 @@ interface CopilotTopBarProps {
   isSidebarOpen?: boolean;
   onProfilePress?: () => void;
   onNewChatPress?: () => void;
+  onHelpPress?: () => void;
   contextSubtitle?: string;
 }
 
 /**
  * Minimal transparent Apple Studio top bar for AI Copilot.
- * Left: Back + ChatGPT-style Sidebar toggle, Center: LifeOS + breathing dot, Right: New Chat.
+ * Left: Back + ChatGPT-style Sidebar toggle, Center: LifeOS + breathing dot, Right: Help + New Chat.
  */
 export const CopilotTopBar: React.FC<CopilotTopBarProps> = ({
   onBackPress,
@@ -39,6 +41,7 @@ export const CopilotTopBar: React.FC<CopilotTopBarProps> = ({
   isSidebarOpen = false,
   onNewChatPress,
   onProfilePress,
+  onHelpPress,
   contextSubtitle = 'Synced',
 }) => {
   const { colors, fonts, shadows, prefersReducedMotion } = useTheme();
@@ -68,39 +71,17 @@ export const CopilotTopBar: React.FC<CopilotTopBarProps> = ({
     Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
 
   return (
-    <View testID="copilot-top-bar" style={styles.container}>
-      {/* Left: Back + Sidebar Toggle */}
-      <View style={styles.leftCluster}>
-        <Pressable
-          onPress={onBackPress}
-          style={({ pressed }) => [
-            styles.circleBtn,
-            shadows.subtle,
-            {
-              backgroundColor: colors.surfacePrimary,
-              borderColor: colors.borderSubtle,
-            },
-            webPointer,
-            pressed && styles.pressed,
-          ]}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Go back to previous screen"
-        >
-          <ChevronLeft size={19} color={colors.textPrimary} strokeWidth={2.2} />
-        </Pressable>
-
-        {onToggleSidebar ? (
+    <SpotlightAnchor id="copilot-top-bar">
+      <View testID="copilot-top-bar" style={styles.container}>
+        {/* Left: Back + Sidebar Toggle */}
+        <View style={styles.leftCluster}>
           <Pressable
-            testID="copilot-sidebar-toggle-btn"
-            onPress={onToggleSidebar}
+            onPress={onBackPress}
             style={({ pressed }) => [
               styles.circleBtn,
               shadows.subtle,
               {
-                backgroundColor: isSidebarOpen
-                  ? colors.surfaceSecondary
-                  : colors.surfacePrimary,
+                backgroundColor: colors.surfacePrimary,
                 borderColor: colors.borderSubtle,
               },
               webPointer,
@@ -108,76 +89,124 @@ export const CopilotTopBar: React.FC<CopilotTopBarProps> = ({
             ]}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityState={{ expanded: isSidebarOpen }}
-            accessibilityLabel={isSidebarOpen ? 'Hide chat history sidebar' : 'Show chat history sidebar'}
+            accessibilityLabel="Go back to previous screen"
           >
-            <PanelLeft size={17} color={colors.textPrimary} strokeWidth={2} />
+            <ChevronLeft size={19} color={colors.textPrimary} strokeWidth={2.2} />
           </Pressable>
-        ) : null}
-      </View>
 
-      {/* Center: LifeOS + Live Breathing Green Dot */}
-      <View style={styles.centerCol}>
-        <View style={styles.titleRow}>
-          <View style={styles.dotHost}>
-            {HAS_ANIMATED && pulseAnim.current && !prefersReducedMotion ? (
-              <Animated.View
-                style={[
-                  styles.dotHalo,
-                  {
-                    backgroundColor: colors.success,
-                    transform: [{ scale: pulseAnim.current }],
-                    opacity: pulseAnim.current.interpolate({
-                      inputRange: [1, 1.45],
-                      outputRange: [0.35, 0],
-                    }),
-                  },
-                ]}
-              />
-            ) : null}
-            <View style={[styles.liveDot, { backgroundColor: colors.success }]} />
+          {onToggleSidebar ? (
+            <Pressable
+              testID="copilot-sidebar-toggle-btn"
+              onPress={onToggleSidebar}
+              style={({ pressed }) => [
+                styles.circleBtn,
+                shadows.subtle,
+                {
+                  backgroundColor: isSidebarOpen
+                    ? colors.surfaceSecondary
+                    : colors.surfacePrimary,
+                  borderColor: colors.borderSubtle,
+                },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: isSidebarOpen }}
+              accessibilityLabel={isSidebarOpen ? 'Hide chat history sidebar' : 'Show chat history sidebar'}
+            >
+              <PanelLeft size={17} color={colors.textPrimary} strokeWidth={2} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        {/* Center: LifeOS + Live Breathing Green Dot */}
+        <View style={styles.centerCol}>
+          <View style={styles.titleRow}>
+            <View style={styles.dotHost}>
+              {HAS_ANIMATED && pulseAnim.current && !prefersReducedMotion ? (
+                <Animated.View
+                  style={[
+                    styles.dotHalo,
+                    {
+                      backgroundColor: colors.success,
+                      transform: [{ scale: pulseAnim.current }],
+                      opacity: pulseAnim.current.interpolate({
+                        inputRange: [1, 1.45],
+                        outputRange: [0.35, 0],
+                      }),
+                    },
+                  ]}
+                />
+              ) : null}
+              <View style={[styles.liveDot, { backgroundColor: colors.success }]} />
+            </View>
+            <Text
+              style={[
+                styles.title,
+                { fontFamily: fonts.semiBold, color: colors.textPrimary },
+              ]}
+            >
+              LifeOS Copilot
+            </Text>
           </View>
           <Text
+            numberOfLines={1}
             style={[
-              styles.title,
-              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+              styles.subtitle,
+              { fontFamily: fonts.medium, color: colors.textMuted },
             ]}
           >
-            LifeOS Copilot
+            {contextSubtitle}
           </Text>
         </View>
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.subtitle,
-            { fontFamily: fonts.medium, color: colors.textMuted },
-          ]}
-        >
-          {contextSubtitle}
-        </Text>
-      </View>
 
-      {/* Right: New Chat Button */}
-      <Pressable
-        testID="copilot-new-chat-btn"
-        onPress={onNewChatPress ?? onProfilePress}
-        style={({ pressed }) => [
-          styles.circleBtn,
-          shadows.subtle,
-          {
-            backgroundColor: colors.surfacePrimary,
-            borderColor: colors.borderSubtle,
-          },
-          webPointer,
-          pressed && styles.pressed,
-        ]}
-        hitSlop={8}
-        accessibilityRole="button"
-        accessibilityLabel={onNewChatPress ? 'Start a new chat' : 'Open profile'}
-      >
-        <SquarePen size={16.5} color={colors.textPrimary} strokeWidth={2} />
-      </Pressable>
-    </View>
+        {/* Right: Help + New Chat Buttons */}
+        <View style={styles.leftCluster}>
+          {onHelpPress ? (
+            <Pressable
+              testID="copilot-help-btn"
+              onPress={onHelpPress}
+              style={({ pressed }) => [
+                styles.circleBtn,
+                shadows.subtle,
+                {
+                  backgroundColor: colors.surfacePrimary,
+                  borderColor: colors.borderSubtle,
+                },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Open Copilot Learning Guide"
+            >
+              <HelpCircle size={17} color={colors.accentBlue} strokeWidth={2.1} />
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            testID="copilot-new-chat-btn"
+            onPress={onNewChatPress ?? onProfilePress}
+            style={({ pressed }) => [
+              styles.circleBtn,
+              shadows.subtle,
+              {
+                backgroundColor: colors.surfacePrimary,
+                borderColor: colors.borderSubtle,
+              },
+              webPointer,
+              pressed && styles.pressed,
+            ]}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={onNewChatPress ? 'Start a new chat' : 'Open profile'}
+          >
+            <SquarePen size={16.5} color={colors.textPrimary} strokeWidth={2} />
+          </Pressable>
+        </View>
+      </View>
+    </SpotlightAnchor>
   );
 };
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Plus } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
+import { SpotlightAnchor } from '../learning/SpotlightAnchor';
 
 export interface CalendarTopBarProps {
   headerTitle?: string;
@@ -131,21 +132,23 @@ export const CalendarTopBar: React.FC<CalendarTopBarProps> = ({
         ) : null}
 
         {onAddEventPress ? (
-          <Pressable
-            testID="calendar-add-event-btn"
-            onPress={onAddEventPress}
-            style={({ pressed }) => [
-              styles.addBtn,
-              { backgroundColor: colors.accentCyan },
-              webPointer,
-              pressed && styles.pressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Add new event"
-            hitSlop={6}
-          >
-            <Plus size={17} color={colors.onAccentCyan} strokeWidth={2.4} />
-          </Pressable>
+          <SpotlightAnchor id="calendar-add-event-btn">
+            <Pressable
+              testID="calendar-add-event-btn"
+              onPress={onAddEventPress}
+              style={({ pressed }) => [
+                styles.addBtn,
+                { backgroundColor: colors.accentCyan },
+                webPointer,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Add new event"
+              hitSlop={6}
+            >
+              <Plus size={17} color={colors.onAccentCyan} strokeWidth={2.4} />
+            </Pressable>
+          </SpotlightAnchor>
         ) : null}
       </View>
     </View>

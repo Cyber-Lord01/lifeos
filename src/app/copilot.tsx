@@ -12,11 +12,13 @@ import {
   NativeScrollEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as ExpoRouter from 'expo-router';
 import { useRouter, Redirect } from 'expo-router';
 import { AlertCircle, Clock, Shield, Sprout, X } from 'lucide-react-native';
 import { Colors, Fonts as FontFamily } from '../constants/theme';
 import { useLifeOS } from '../context/LifeOSContext';
 import { useTheme } from '../context/ThemeContext';
+import { useLearning } from '../context/LearningContext';
 import {
   deriveCopilotActivity,
   selectRelevantPendingAction,
@@ -188,11 +190,43 @@ export default function CopilotModal() {
   const chatMessagesLatestRef = useRef<ChatMessage[]>(chatMessages);
   chatMessagesLatestRef.current = chatMessages;
 
+  const { openHelpCentre } = useLearning();
+  const routeParams =
+    typeof ExpoRouter.useLocalSearchParams === 'function'
+      ? (ExpoRouter.useLocalSearchParams() as { prompt?: string | string[] })
+      : {};
+  const rawPromptParam = Array.isArray(routeParams?.prompt)
+    ? routeParams.prompt[0]
+    : routeParams?.prompt;
+  const lastConsumedPromptRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (isAuthenticated && typeof refreshConversations === 'function') {
       void refreshConversations();
     }
   }, [isAuthenticated, refreshConversations]);
+
+  useEffect(() => {
+    const trimmed = typeof rawPromptParam === 'string' ? rawPromptParam.trim() : '';
+    if (!trimmed) {
+      lastConsumedPromptRef.current = null;
+      return;
+    }
+    if (!isAuthenticated || isLoading || isAssistantThinking) return;
+    if (lastConsumedPromptRef.current === trimmed) return;
+    lastConsumedPromptRef.current = trimmed;
+    skipStreamNextLoadRef.current = false;
+    void sendChatMessage(trimmed);
+    if (typeof (router as { setParams?: (p: Record<string, unknown>) => void }).setParams === 'function') {
+      try {
+        (router as { setParams: (p: Record<string, unknown>) => void }).setParams({
+          prompt: undefined,
+        });
+      } catch {
+        // Ignore if router mock cannot mutate search params
+      }
+    }
+  }, [rawPromptParam, isAuthenticated, isLoading, isAssistantThinking, sendChatMessage, router]);
 
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const seenMessageIdsRef = useRef<Set<string>>(
@@ -598,6 +632,7 @@ export default function CopilotModal() {
             isSidebarOpen={sidebarOpen}
             onProfilePress={() => router.push('/(tabs)/profile' as any)}
             onNewChatPress={handleNewChat}
+            onHelpPress={() => openHelpCentre({ tab: 'guides' })}
           />
 
         {/* 2. Scrollable Conversational Stream */}

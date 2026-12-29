@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Sparkles } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
+import { SpotlightAnchor } from '../learning/SpotlightAnchor';
 import { Navigation, NavigationItem, PrimaryNavKey } from '../ui/Navigation';
 import {
   BottomTabBarProps,
@@ -70,69 +71,71 @@ export const DesktopSidebar: React.FC<BottomTabBarProps> = ({
   const copilotTooltip = 'Open LifeOS Copilot AI Assistant';
 
   const copilotAction = (
-    <TouchableOpacity
-      testID="desktop-sidebar-copilot"
-      onPress={() => router.push('/copilot' as any)}
-      activeOpacity={0.82}
-      accessibilityRole="button"
-      accessibilityLabel={copilotTooltip}
-      accessibilityHint="Opens the LifeOS Copilot AI Assistant"
-      {...(Platform.OS === 'web' ? ({ title: copilotTooltip } as object) : {})}
-      style={[
-        styles.copilotButton,
-        shadows.intelligenceGlow,
-        isSidebarCollapsed
-          ? {
-              width: minTouch,
-              height: minTouch,
-              paddingHorizontal: 0,
-              justifyContent: 'center',
-            }
-          : {
-              width: '100%',
-              minHeight: minTouch,
-              paddingHorizontal: space.space3,
-              justifyContent: 'flex-start',
-            },
-        {
-          minWidth: minTouch,
-          minHeight: minTouch,
-          borderRadius: radii.control,
-          backgroundColor: colors.cyanTint,
-          borderColor: colors.borderActive,
-        },
-      ]}
-    >
-      <View style={styles.copilotIconWrap}>
-        <Sparkles size={18} color={colors.accentCyan} strokeWidth={2.2} />
-      </View>
-      {!isSidebarCollapsed ? (
-        <View style={styles.copilotTextWrap}>
-          <Text
-            numberOfLines={1}
-            style={{
-              fontFamily: fonts.semiBold,
-              fontSize: 13,
-              lineHeight: 18,
-              color: colors.textPrimary,
-            }}
-          >
-            LifeOS Copilot
-          </Text>
-          <Text
-            numberOfLines={1}
-            style={{
-              fontFamily: fonts.medium,
-              fontSize: 10,
-              lineHeight: 14,
-              color: colors.accentCyan,
-            }}
-          >
-            AI Assistant
-          </Text>
+    <SpotlightAnchor id="desktop-sidebar-copilot" style={isSidebarCollapsed ? undefined : { width: '100%' }}>
+      <TouchableOpacity
+        testID="desktop-sidebar-copilot"
+        onPress={() => router.push('/copilot' as any)}
+        activeOpacity={0.82}
+        accessibilityRole="button"
+        accessibilityLabel={copilotTooltip}
+        accessibilityHint="Opens the LifeOS Copilot AI Assistant"
+        {...(Platform.OS === 'web' ? ({ title: copilotTooltip } as object) : {})}
+        style={[
+          styles.copilotButton,
+          shadows.intelligenceGlow,
+          isSidebarCollapsed
+            ? {
+                width: minTouch,
+                height: minTouch,
+                paddingHorizontal: 0,
+                justifyContent: 'center',
+              }
+            : {
+                width: '100%',
+                minHeight: minTouch,
+                paddingHorizontal: space.space3,
+                justifyContent: 'flex-start',
+              },
+          {
+            minWidth: minTouch,
+            minHeight: minTouch,
+            borderRadius: radii.control,
+            backgroundColor: colors.cyanTint,
+            borderColor: colors.borderActive,
+          },
+        ]}
+      >
+        <View style={styles.copilotIconWrap}>
+          <Sparkles size={18} color={colors.accentCyan} strokeWidth={2.2} />
         </View>
-      ) : null}
-    </TouchableOpacity>
+        {!isSidebarCollapsed ? (
+          <View style={styles.copilotTextWrap}>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontFamily: fonts.semiBold,
+                fontSize: 13,
+                lineHeight: 18,
+                color: colors.textPrimary,
+              }}
+            >
+              LifeOS Copilot
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontFamily: fonts.medium,
+                fontSize: 10,
+                lineHeight: 14,
+                color: colors.accentCyan,
+              }}
+            >
+              AI Assistant
+            </Text>
+          </View>
+        ) : null}
+      </TouchableOpacity>
+    </SpotlightAnchor>
   );
 
   return (

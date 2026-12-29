@@ -20,6 +20,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { AIPermissions, ProfileModalType, UserAIPreferences, UserProfile } from '../../types';
 import { AI_PERMISSION_FIELDS } from '../../services/assistantService';
 import { SlidingSegmentedControl } from '../ui/MotionPrimitives';
+import { SpotlightAnchor } from '../learning/SpotlightAnchor';
 
 export type { ProfileModalType };
 
@@ -242,13 +243,15 @@ export const ProfileSettingsSections: React.FC<ProfileSettingsSectionsProps> = (
               Applies across all screens
             </Text>
           </View>
-          <SlidingSegmentedControl
-            testID="profile-theme-segmented"
-            options={THEME_OPTIONS}
-            value={preference}
-            onChange={onSelectTheme}
-            style={styles.fullWidthSeg}
-          />
+          <SpotlightAnchor id="profile-theme-segmented">
+            <SlidingSegmentedControl
+              testID="profile-theme-segmented"
+              options={THEME_OPTIONS}
+              value={preference}
+              onChange={onSelectTheme}
+              style={styles.fullWidthSeg}
+            />
+          </SpotlightAnchor>
         </View>
       </View>
 
@@ -258,13 +261,15 @@ export const ProfileSettingsSections: React.FC<ProfileSettingsSectionsProps> = (
           AI & Copilot
         </Text>
         <View style={cardStyle}>
-          <SettingsRow
-            testID="profile-row-ai-permissions"
-            icon={<Shield size={16} color={colors.accentBlue} strokeWidth={2} />}
-            title="AI Data & Privacy"
-            subtitle={aiPrivacySubtitle}
-            onPress={() => onOpenModal('local_ai_privacy')}
-          />
+          <SpotlightAnchor id="profile-row-ai-permissions">
+            <SettingsRow
+              testID="profile-row-ai-permissions"
+              icon={<Shield size={16} color={colors.accentBlue} strokeWidth={2} />}
+              title="AI Data & Privacy"
+              subtitle={aiPrivacySubtitle}
+              onPress={() => onOpenModal('local_ai_privacy')}
+            />
+          </SpotlightAnchor>
           <SettingsRow
             icon={<Brain size={16} color={colors.textPrimary} strokeWidth={2} />}
             title="Companion Insights"

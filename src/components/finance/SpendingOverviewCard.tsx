@@ -2,6 +2,7 @@ import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { SlidersHorizontal } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
+import { SpotlightAnchor } from '../learning/SpotlightAnchor';
 import {
   MonthlyFinancialSummary,
   formatCurrency,
@@ -77,32 +78,34 @@ export const SpendingOverviewCard: React.FC<SpendingOverviewCardProps> = ({
           </Text>
         </View>
 
-        <Pressable
-          testID="finance-edit-budget-btn"
-          onPress={onEditBudgetPress}
-          style={({ pressed }) => [
-            styles.editBudgetBtn,
-            {
-              backgroundColor: colors.surfaceSecondary,
-              borderRadius: radii.pill,
-            },
-            webPointer,
-            pressed && styles.pressed,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel="Edit monthly budget target"
-          hitSlop={6}
-        >
-          <SlidersHorizontal size={13} color={colors.textPrimary} strokeWidth={2} />
-          <Text
-            style={[
-              styles.editBudgetText,
-              { fontFamily: fonts.medium, color: colors.textPrimary },
+        <SpotlightAnchor id="finance-edit-budget-btn">
+          <Pressable
+            testID="finance-edit-budget-btn"
+            onPress={onEditBudgetPress}
+            style={({ pressed }) => [
+              styles.editBudgetBtn,
+              {
+                backgroundColor: colors.surfaceSecondary,
+                borderRadius: radii.pill,
+              },
+              webPointer,
+              pressed && styles.pressed,
             ]}
+            accessibilityRole="button"
+            accessibilityLabel="Edit monthly budget target"
+            hitSlop={6}
           >
-            Edit budget
-          </Text>
-        </Pressable>
+            <SlidersHorizontal size={13} color={colors.textPrimary} strokeWidth={2} />
+            <Text
+              style={[
+                styles.editBudgetText,
+                { fontFamily: fonts.medium, color: colors.textPrimary },
+              ]}
+            >
+              Edit budget
+            </Text>
+          </Pressable>
+        </SpotlightAnchor>
       </View>
 
       {/* Oversized Rolling Odometer Metric */}

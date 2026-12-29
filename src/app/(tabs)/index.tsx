@@ -4,23 +4,11 @@ import { Plus } from 'lucide-react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as ExpoRouter from 'expo-router';
 import { ScreenContainer } from '../../components/common/ScreenContainer';
-
-let OptionalAsyncStorage: {
-  getItem: (key: string) => Promise<string | null>;
-  setItem: (key: string, value: string) => Promise<void>;
-} | null = null;
-try {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const mod = require('@react-native-async-storage/async-storage');
-  OptionalAsyncStorage = mod?.default ?? mod ?? null;
-} catch {
-  OptionalAsyncStorage = null;
-}
+import { SpotlightAnchor } from '../../components/learning/SpotlightAnchor';
 import { FloatingCopilotPill } from '../../components/common/FloatingCopilotPill';
 import { PaginatedInsightCard, InsightSlide } from '../../components/common/PaginatedInsightCard';
 import { QuickSearchOverlay } from '../../components/common/QuickSearchOverlay';
 import { LiquidGlassNotificationsSheet } from '../../components/common/LiquidGlassNotificationsSheet';
-import { APP_TOUR_STORAGE_KEY, LiquidGlassAppTour } from '../../components/common/LiquidGlassAppTour';
 import { DashboardTopBar } from '../../components/dashboard/DashboardTopBar';
 import { MorningBriefingCard } from '../../components/dashboard/MorningBriefingCard';
 import { TodaysFocusCard } from '../../components/dashboard/TodaysFocusCard';
@@ -51,10 +39,6 @@ const MODULE_OPTIONS = [
 
 export default function HomeDashboardScreen() {
   const router = ExpoRouter.useRouter();
-  const params: { replayTour?: string } =
-    typeof ExpoRouter.useLocalSearchParams === 'function'
-      ? (ExpoRouter.useLocalSearchParams() as { replayTour?: string })
-      : {};
   const { isDark, isDesktop, layout, colors, fonts, shadows, prefersReducedMotion } = useTheme();
   const {
     tasks,
@@ -70,7 +54,6 @@ export default function HomeDashboardScreen() {
   const [moduleTab, setModuleTab] = useState<ModuleTab>('schedule');
   const [searchOpen, setSearchOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [tourVisible, setTourVisible] = useState(false);
   const [toast, setToast] = useState<{ visible: boolean; message: string; undo?: () => void }>({
     visible: false,
     message: '',
@@ -79,29 +62,6 @@ export default function HomeDashboardScreen() {
   const tabSlideX = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
   const tabOpacity = useRef(HAS_ANIMATED ? new Animated.Value(1) : null);
   const tabScale = useRef(HAS_ANIMATED ? new Animated.Value(1) : null);
-
-  useEffect(() => {
-    let active = true;
-    if (params?.replayTour === '1') {
-      setTourVisible(true);
-      return;
-    }
-    OptionalAsyncStorage?.getItem(APP_TOUR_STORAGE_KEY)
-      .then((seen) => {
-        if (active && !seen) {
-          setTourVisible(true);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [params?.replayTour]);
-
-  const handleCompleteTour = useCallback(() => {
-    setTourVisible(false);
-    OptionalAsyncStorage?.setItem(APP_TOUR_STORAGE_KEY, '1').catch(() => {});
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -305,62 +265,75 @@ export default function HomeDashboardScreen() {
       <ScreenContainer themed contentContainerStyle={styles.scrollContent}>
         {/* Card 1: Compact Apple Floating Header Pill */}
         <SpringEntrance delayMs={30}>
-          <DashboardTopBar
-            onNotificationsCleared={() => setNotificationsOpen(true)}
-            onSearchPress={() => setSearchOpen(true)}
-          />
+          <SpotlightAnchor id="dashboard-top-bar">
+            <DashboardTopBar
+              onNotificationsCleared={() => setNotificationsOpen(true)}
+              onSearchPress={() => setSearchOpen(true)}
+            />
+          </SpotlightAnchor>
         </SpringEntrance>
 
         {/* Quick-Action Shortcuts Row */}
         <SpringEntrance delayMs={55}>
-          <View
-            testID="home-quick-actions-row"
-            style={{
-              flexDirection: 'row',
-              gap: 10,
-              marginBottom: 14,
-            }}
-          >
-            {[
-              { id: 'task', label: 'New Task', route: '/(tabs)/tasks' },
-              { id: 'event', label: 'New Event', route: '/(tabs)/calendar' },
-              { id: 'expense', label: 'Log Expense', route: '/(tabs)/finance' },
-            ].map((item) => (
-              <Pressable
-                key={item.id}
-                testID={`home-quick-action-${item.id}`}
-                onPress={() => router.push(item.route as never)}
-                accessibilityRole="button"
-                accessibilityLabel={item.label}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  paddingVertical: 11,
-                  paddingHorizontal: 10,
-                  borderRadius: 18,
-                  borderWidth: 1,
-                  borderColor: colors.borderSubtle,
-                  backgroundColor: colors.surfacePrimary,
-                  opacity: pressed ? 0.78 : 1,
-                })}
-              >
-                <Plus size={14} color={colors.accentBlue} strokeWidth={2.4} />
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    fontFamily: fonts.semiBold,
-                    fontSize: 12.5,
-                    color: colors.textPrimary,
-                  }}
-                >
-                  {item.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+          <SpotlightAnchor id="home-quick-actions-row">
+            <View
+              testID="home-quick-actions-row"
+              style={{
+                flexDirection: 'row',
+                gap: 10,
+                marginBottom: 14,
+              }}
+            >
+              {[
+                { id: 'task', label: 'New Task', route: '/(tabs)/tasks' },
+                { id: 'event', label: 'New Event', route: '/(tabs)/calendar' },
+                { id: 'expense', label: 'Log Expense', route: '/(tabs)/finance' },
+              ].map((item) => {
+                const pill = (
+                  <Pressable
+                    key={item.id}
+                    testID={`home-quick-action-${item.id}`}
+                    onPress={() => router.push(item.route as never)}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.label}
+                    style={({ pressed }) => ({
+                      flex: item.id === 'task' ? undefined : 1,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                      paddingVertical: 11,
+                      paddingHorizontal: 10,
+                      borderRadius: 18,
+                      borderWidth: 1,
+                      borderColor: colors.borderSubtle,
+                      backgroundColor: colors.surfacePrimary,
+                      opacity: pressed ? 0.78 : 1,
+                    })}
+                  >
+                    <Plus size={14} color={colors.accentBlue} strokeWidth={2.4} />
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontFamily: fonts.semiBold,
+                        fontSize: 12.5,
+                        color: colors.textPrimary,
+                      }}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+                return item.id === 'task' ? (
+                  <SpotlightAnchor key={item.id} id="home-quick-action-task" style={{ flex: 1 }}>
+                    {pill}
+                  </SpotlightAnchor>
+                ) : (
+                  pill
+                );
+              })}
+            </View>
+          </SpotlightAnchor>
         </SpringEntrance>
 
         {isDesktop ? (
@@ -371,22 +344,30 @@ export default function HomeDashboardScreen() {
             <View testID="dashboard-bento-col-primary" style={styles.bentoPrimaryCol}>
               {/* Card 1: Sculpted Hero Today Card + Quiet Inline AI Insight */}
               <SpringEntrance delayMs={70}>
-                <TodaysFocusCard
-                  onSelectScheduleTile={() => handleModuleTabChange('schedule')}
-                  onSelectSpendingTile={() => handleModuleTabChange('spending')}
-                  onNotify={(msg) => showToast(msg)}
-                />
+                <SpotlightAnchor id="todays-focus-hero-card">
+                  <TodaysFocusCard
+                    onSelectScheduleTile={() => handleModuleTabChange('schedule')}
+                    onSelectSpendingTile={() => handleModuleTabChange('spending')}
+                    onNotify={(msg) => showToast(msg)}
+                  />
+                </SpotlightAnchor>
               </SpringEntrance>
 
               {/* Card 2: Daily Morning Briefing Card */}
               <SpringEntrance delayMs={115}>
-                <MorningBriefingCard
-                  onAskCopilot={() => router.push('/copilot' as never)}
-                />
+                <SpotlightAnchor id="morning-briefing-card">
+                  <MorningBriefingCard
+                    onAskCopilot={() => router.push('/copilot' as never)}
+                  />
+                </SpotlightAnchor>
               </SpringEntrance>
 
               {/* Card 4: Up Next / Spending Sliding Switcher */}
-              <SpringEntrance delayMs={160}>{moduleSwitcherCard}</SpringEntrance>
+              <SpringEntrance delayMs={160}>
+                <SpotlightAnchor id="dashboard-module-switcher-card">
+                  {moduleSwitcherCard}
+                </SpotlightAnchor>
+              </SpringEntrance>
 
               {/* Card 5: Paginated AI Insight Carousel (#20) */}
               <SpringEntrance delayMs={210}>
@@ -400,7 +381,9 @@ export default function HomeDashboardScreen() {
             <View testID="dashboard-bento-col-secondary" style={styles.bentoSecondaryCol}>
               {/* Card 3: Priority Tasks with Downward Slide-Out to Completed */}
               <SpringEntrance delayMs={130}>
-                <PriorityTasksSection onTaskCompleted={handleTaskCompleted} />
+                <SpotlightAnchor id="dashboard-priority-tasks-section">
+                  <PriorityTasksSection onTaskCompleted={handleTaskCompleted} />
+                </SpotlightAnchor>
               </SpringEntrance>
 
               {/* Direct Spending Overview on Desktop alongside Schedule */}
@@ -413,27 +396,37 @@ export default function HomeDashboardScreen() {
           <View testID="dashboard-mobile-stack">
             {/* Card 1: Hero Today Card + Inline AI Insight */}
             <SpringEntrance delayMs={70}>
-              <TodaysFocusCard
-                onSelectScheduleTile={() => handleModuleTabChange('schedule')}
-                onSelectSpendingTile={() => handleModuleTabChange('spending')}
-                onNotify={(msg) => showToast(msg)}
-              />
+              <SpotlightAnchor id="todays-focus-hero-card">
+                <TodaysFocusCard
+                  onSelectScheduleTile={() => handleModuleTabChange('schedule')}
+                  onSelectSpendingTile={() => handleModuleTabChange('spending')}
+                  onNotify={(msg) => showToast(msg)}
+                />
+              </SpotlightAnchor>
             </SpringEntrance>
 
             {/* Card 2: Daily Morning Briefing Card */}
             <SpringEntrance delayMs={115}>
-              <MorningBriefingCard
-                onAskCopilot={() => router.push('/copilot' as never)}
-              />
+              <SpotlightAnchor id="morning-briefing-card">
+                <MorningBriefingCard
+                  onAskCopilot={() => router.push('/copilot' as never)}
+                />
+              </SpotlightAnchor>
             </SpringEntrance>
 
             {/* Card 3: Priority Tasks with Downward Slide-Out to Completed */}
             <SpringEntrance delayMs={160}>
-              <PriorityTasksSection onTaskCompleted={handleTaskCompleted} />
+              <SpotlightAnchor id="dashboard-priority-tasks-section">
+                <PriorityTasksSection onTaskCompleted={handleTaskCompleted} />
+              </SpotlightAnchor>
             </SpringEntrance>
 
             {/* Card 4: Up Next / Spending Sliding Switcher */}
-            <SpringEntrance delayMs={230}>{moduleSwitcherCard}</SpringEntrance>
+            <SpringEntrance delayMs={230}>
+              <SpotlightAnchor id="dashboard-module-switcher-card">
+                {moduleSwitcherCard}
+              </SpotlightAnchor>
+            </SpringEntrance>
 
             {/* Card 5: Paginated AI Insight Carousel (#20) */}
             <SpringEntrance delayMs={280}>

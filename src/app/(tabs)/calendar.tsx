@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Plus } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/common/ScreenContainer';
 import { FloatingCopilotPill } from '../../components/common/FloatingCopilotPill';
+import { SpotlightAnchor } from '../../components/learning/SpotlightAnchor';
 import { CalendarTopBar } from '../../components/calendar/CalendarTopBar';
 import {
   CalendarHeaderControls,
@@ -253,18 +254,19 @@ export default function CalendarScreen() {
 
   // Sculpted 26px Day Schedule Card (used in Day & Month views)
   const dayScheduleCard = (
-    <View
-      testID="calendar-day-schedule-card"
-      style={[
-        styles.scheduleCard,
-        shadows.subtle,
-        {
-          backgroundColor: colors.surfacePrimary,
-          borderColor: colors.borderSubtle,
-          borderRadius: radii.card,
-        },
-      ]}
-    >
+    <SpotlightAnchor id="calendar-day-schedule-card">
+      <View
+        testID="calendar-day-schedule-card"
+        style={[
+          styles.scheduleCard,
+          shadows.subtle,
+          {
+            backgroundColor: colors.surfacePrimary,
+            borderColor: colors.borderSubtle,
+            borderRadius: radii.card,
+          },
+        ]}
+      >
       {/* Card Header */}
       <View style={[styles.scheduleHeader, { borderBottomColor: colors.borderSubtle }]}>
         <View style={styles.scheduleTitleCol}>
@@ -382,7 +384,8 @@ export default function CalendarScreen() {
           </Pressable>
         </View>
       )}
-    </View>
+      </View>
+    </SpotlightAnchor>
   );
 
   const scheduleContent =
@@ -440,10 +443,12 @@ export default function CalendarScreen() {
 
         {/* 2. Spring Sliding View Switcher (Day | Week | Month) */}
         <SpringEntrance delayMs={45} offsetY={12}>
-          <CalendarHeaderControls
-            viewMode={viewMode}
-            onSelectViewMode={handleSelectViewMode}
-          />
+          <SpotlightAnchor id="calendar-view-segmented">
+            <CalendarHeaderControls
+              viewMode={viewMode}
+              onSelectViewMode={handleSelectViewMode}
+            />
+          </SpotlightAnchor>
         </SpringEntrance>
 
         {/* 3. Responsive Content: 2-Column Split on Desktop, Animated Stack on Mobile */}
