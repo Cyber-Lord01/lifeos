@@ -10,9 +10,11 @@ import {
 
 export type LiveVoiceState =
   | 'idle'
+  | 'connecting'
   | 'listening'
   | 'thinking'
   | 'speaking'
+  | 'muted'
   | 'error';
 
 export type VoiceConfirmationIntent = 'confirm' | 'cancel' | 'continue';
