@@ -94,13 +94,85 @@ export class InMemoryTokenStorageDriver implements TokenStorageDriver {
 }
 
 /**
+ * Web Persistent Storage Driver:
+ *
+ * Uses browser `window.localStorage` so Web/PWA users stay signed in across
+ * browser restarts and tab closes until they explicitly sign out or their
+ * 30-day refresh token expires. Falls back safely to in-memory Map when
+ * `localStorage` is unavailable (e.g. private browsing restrictions or SSR).
+ */
+export class WebPersistentTokenStorageDriver implements TokenStorageDriver {
+  private fallbackStore = new Map<string, string>();
+
+  private getLocalStorage(): Storage | null {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        return window.localStorage;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return null;
+  }
+
+  async getItem(key: string): Promise<string | null> {
+    const ls = this.getLocalStorage();
+    if (ls) {
+      try {
+        return ls.getItem(key);
+      } catch {
+        // Fall through to memory fallback
+      }
+    }
+    return this.fallbackStore.has(key) ? this.fallbackStore.get(key)! : null;
+  }
+
+  async setItem(key: string, value: string): Promise<void> {
+    this.fallbackStore.set(key, value);
+    const ls = this.getLocalStorage();
+    if (ls) {
+      try {
+        ls.setItem(key, value);
+      } catch {
+        // Quota or privacy-mode error — keep in-memory copy
+      }
+    }
+  }
+
+  async deleteItem(key: string): Promise<void> {
+    this.fallbackStore.delete(key);
+    const ls = this.getLocalStorage();
+    if (ls) {
+      try {
+        ls.removeItem(key);
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  async clear(): Promise<void> {
+    this.fallbackStore.clear();
+    const ls = this.getLocalStorage();
+    if (ls) {
+      try {
+        ls.removeItem(ACCESS_TOKEN_KEY);
+        ls.removeItem(REFRESH_TOKEN_KEY);
+      } catch {
+        // Ignore
+      }
+    }
+  }
+}
+
+/**
  * Resolves the default storage driver based on platform.
- * Web platforms default to InMemoryTokenStorageDriver.
+ * Web platforms default to WebPersistentTokenStorageDriver (localStorage + memory fallback).
  * Native iOS/Android platforms default to NativeSecureStoreDriver.
  */
 export function resolveDefaultDriver(): TokenStorageDriver {
   if (typeof Platform !== 'undefined' && Platform.OS === 'web') {
-    return new InMemoryTokenStorageDriver();
+    return new WebPersistentTokenStorageDriver();
   }
   return new NativeSecureStoreDriver();
 }

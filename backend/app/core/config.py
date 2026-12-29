@@ -241,7 +241,7 @@ class Settings:
             max_value=1440,
         )
         self.REFRESH_TOKEN_EXPIRE_DAYS: int = _parse_int(
-            self._read_env("REFRESH_TOKEN_EXPIRE_DAYS", dotenv_map, "7"),
+            self._read_env("REFRESH_TOKEN_EXPIRE_DAYS", dotenv_map, "30"),
             7,
             min_value=1,
             max_value=365,
