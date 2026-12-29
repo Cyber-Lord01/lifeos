@@ -450,9 +450,6 @@ export default function HomeDashboardScreen() {
         onMarkAllRead={() => showToast('All notifications read')}
       />
 
-      {/* First-Login Liquid Glass Spotlight Guided Tour */}
-      <LiquidGlassAppTour visible={tourVisible} onComplete={handleCompleteTour} />
-
       {/* Dark Floating Undo Toast */}
       <FloatingUndoToast
         testID="dashboard-undo-toast"

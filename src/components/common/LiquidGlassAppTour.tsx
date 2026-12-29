@@ -1,45 +1,28 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Platform,
   Pressable,
-  StyleProp,
   StyleSheet,
   Text,
   View,
   ViewStyle,
 } from 'react-native';
+import * as ExpoRouter from 'expo-router';
 import {
+  ArrowLeft,
   ArrowRight,
   Calendar,
   Check,
-  CheckSquare,
-  Compass,
   PlusCircle,
-  Search,
+  Sliders,
   Sparkles,
   Wallet,
+  Zap,
 } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
 
 export const APP_TOUR_STORAGE_KEY = '@lifeos/app_tour_seen_v1';
-
-let OptionalBlurView: React.ComponentType<{
-  intensity?: number;
-  tint?: 'light' | 'dark' | 'default';
-  style?: StyleProp<ViewStyle>;
-  children?: React.ReactNode;
-}> | null = null;
-
-try {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const blurMod = require('expo-blur');
-  if (blurMod && typeof blurMod.BlurView === 'function') {
-    OptionalBlurView = blurMod.BlurView;
-  }
-} catch {
-  OptionalBlurView = null;
-}
 
 const HAS_ANIMATED = Boolean(
   Animated &&
@@ -49,99 +32,107 @@ const HAS_ANIMATED = Boolean(
 );
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
-type SpotlightZone = 'bottom-nav' | 'top-card' | 'tasks-tab' | 'calendar-tab' | 'finance-tab' | 'copilot-pill' | 'top-bar';
+interface SpotlightRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 interface TourStep {
   id: string;
+  route: string;
+  targetTestId: string;
   title: string;
   description: string;
-  zone: SpotlightZone;
-  pointer: 'up' | 'down';
-  icon: 'compass' | 'check' | 'plus' | 'calendar' | 'wallet' | 'sparkles' | 'search';
+  icon: 'zap' | 'sparkles' | 'plus' | 'calendar' | 'wallet' | 'sliders';
+  padding?: number;
+  borderRadius?: number;
 }
 
 const TOUR_STEPS: TourStep[] = [
   {
-    id: 'nav',
-    title: 'Navigate Your Workspace',
+    id: 'home-quick-actions',
+    route: '/(tabs)',
+    targetTestId: 'home-quick-actions-row',
+    title: 'Quick Actions',
     description:
-      'Tap the icons at the bottom anytime to switch between Home, Tasks, Calendar, Finance, and Profile.',
-    zone: 'bottom-nav',
-    pointer: 'down',
-    icon: 'compass',
+      'Jump straight into creating a task, scheduling an event, or logging an expense with a single tap.',
+    icon: 'zap',
+    padding: 8,
+    borderRadius: 18,
   },
   {
-    id: 'overview',
-    title: "Today's Overview",
+    id: 'home-copilot',
+    route: '/(tabs)',
+    targetTestId: 'floating-copilot-pill',
+    title: 'Ask LifeOS Copilot',
     description:
-      'See your daily progress, priority tasks, upcoming events, and spending summary right here on Home.',
-    zone: 'top-card',
-    pointer: 'up',
-    icon: 'check',
+      'Tap this floating button anytime to chat with AI — plan your day, create tasks, or organize your schedule.',
+    icon: 'sparkles',
+    padding: 8,
+    borderRadius: 32,
   },
   {
-    id: 'create-task',
-    title: 'Create New Tasks',
+    id: 'tasks-add',
+    route: '/(tabs)/tasks',
+    targetTestId: 'tasks-add-fab',
+    title: 'Create Tasks & Alarms',
     description:
-      'Open the Tasks tab and tap + to add tasks with due dates, time of day, priorities, and checklists.',
-    zone: 'tasks-tab',
-    pointer: 'down',
+      'Tap + to add tasks with priorities, subtasks, and an alarm chime reminder so you never miss a deadline.',
     icon: 'plus',
+    padding: 8,
+    borderRadius: 32,
   },
   {
-    id: 'calendar',
+    id: 'calendar-schedule',
+    route: '/(tabs)/calendar',
+    targetTestId: 'calendar-day-schedule-card',
     title: 'Plan Your Schedule',
     description:
-      'Use the Calendar tab to view your Day or Week, add events, and schedule distraction-free focus blocks.',
-    zone: 'calendar-tab',
-    pointer: 'down',
+      'View your Day, Week, or Month schedule, add events, and keep your time organized in one place.',
     icon: 'calendar',
+    padding: 8,
+    borderRadius: 24,
   },
   {
-    id: 'finance',
+    id: 'finance-overview',
+    route: '/(tabs)/finance',
+    targetTestId: 'finance-paginated-insight-card',
     title: 'Track Money & Bills',
     description:
-      'Use the Finance tab to log expenses, track monthly budgets, and mark bills or subscriptions paid.',
-    zone: 'finance-tab',
-    pointer: 'down',
+      'Monitor your monthly spending, search transactions, and mark upcoming bills or subscriptions paid.',
     icon: 'wallet',
+    padding: 8,
+    borderRadius: 24,
   },
   {
-    id: 'copilot',
-    title: 'Ask LifeOS Copilot AI',
+    id: 'profile-preferences',
+    route: '/(tabs)/profile',
+    targetTestId: 'profile-currency-card',
+    title: 'Customize Your Workspace',
     description:
-      'Tap the floating Copilot button to chat with AI — ask it to plan your week, create tasks, or organize your day.',
-    zone: 'copilot-pill',
-    pointer: 'down',
-    icon: 'sparkles',
-  },
-  {
-    id: 'search-profile',
-    title: 'Quick Search & Settings',
-    description:
-      'Tap Search at the top to find anything instantly, or visit Profile to switch themes and replay this tour anytime.',
-    zone: 'top-bar',
-    pointer: 'up',
-    icon: 'search',
+      'Choose your local currency, switch between Light and Dark themes, or replay this tour anytime.',
+    icon: 'sliders',
+    padding: 8,
+    borderRadius: 22,
   },
 ];
 
 function renderStepIcon(icon: TourStep['icon'], color: string) {
   switch (icon) {
-    case 'compass':
-      return <Compass size={16} color={color} strokeWidth={2.2} />;
-    case 'check':
-      return <CheckSquare size={16} color={color} strokeWidth={2.2} />;
+    case 'zap':
+      return <Zap size={16} color={color} strokeWidth={2.2} />;
+    case 'sparkles':
+      return <Sparkles size={16} color={color} strokeWidth={2.2} />;
     case 'plus':
       return <PlusCircle size={16} color={color} strokeWidth={2.2} />;
     case 'calendar':
       return <Calendar size={16} color={color} strokeWidth={2.2} />;
     case 'wallet':
       return <Wallet size={16} color={color} strokeWidth={2.2} />;
-    case 'sparkles':
-      return <Sparkles size={16} color={color} strokeWidth={2.2} />;
-    case 'search':
-      return <Search size={16} color={color} strokeWidth={2.2} />;
+    case 'sliders':
+      return <Sliders size={16} color={color} strokeWidth={2.2} />;
   }
 }
 
@@ -155,7 +146,14 @@ export const LiquidGlassAppTour: React.FC<LiquidGlassAppTourProps> = ({
   onComplete,
 }) => {
   const { colors, fonts, isDark } = useTheme();
+  const router =
+    typeof ExpoRouter.useRouter === 'function' ? ExpoRouter.useRouter() : null;
   const [stepIndex, setStepIndex] = useState(0);
+  const [spotlight, setSpotlight] = useState<SpotlightRect | null>(null);
+  const [viewport, setViewport] = useState<{ width: number; height: number }>({
+    width: 390,
+    height: 844,
+  });
   const anim = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
 
   useEffect(() => {
@@ -164,93 +162,202 @@ export const LiquidGlassAppTour: React.FC<LiquidGlassAppTourProps> = ({
     }
   }, [visible]);
 
+  const measureTarget = useCallback((step: TourStep) => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined' || typeof window === 'undefined') {
+      return false;
+    }
+    setViewport({ width: window.innerWidth, height: window.innerHeight });
+
+    const el = document.querySelector(
+      `[data-testid="${step.targetTestId}"]`
+    ) as HTMLElement | null;
+    if (!el) return false;
+
+    const raw = el.getBoundingClientRect();
+    if (raw.width <= 0 || raw.height <= 0) return false;
+
+    // If element is off-screen vertically, scroll it cleanly into view
+    if (raw.top < 16 || raw.bottom > window.innerHeight - 16) {
+      try {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch {
+        // ignore
+      }
+    }
+
+    const pad = step.padding ?? 8;
+    const x = Math.max(4, raw.left - pad);
+    const y = Math.max(4, raw.top - pad);
+    const width = Math.min(window.innerWidth - x - 4, raw.width + pad * 2);
+    const height = Math.min(window.innerHeight - y - 4, raw.height + pad * 2);
+
+    setSpotlight({ x, y, width, height });
+    return true;
+  }, []);
+
   useEffect(() => {
-    if (!visible || !HAS_ANIMATED || !anim.current) return;
-    anim.current.setValue(0);
-    Animated.spring(anim.current, {
-      toValue: 1,
-      stiffness: 280,
-      damping: 24,
-      mass: 0.85,
-      useNativeDriver: USE_NATIVE_DRIVER,
-    }).start();
-  }, [visible, stepIndex]);
+    if (!visible) return;
+    const step = TOUR_STEPS[stepIndex] || TOUR_STEPS[0];
+    setSpotlight(null);
+
+    if (router && typeof router.push === 'function') {
+      try {
+        router.push(step.route as never);
+      } catch {
+        // ignore navigation errors in test environments
+      }
+    }
+
+    if (HAS_ANIMATED && anim.current) {
+      anim.current.setValue(0);
+      Animated.spring(anim.current, {
+        toValue: 1,
+        stiffness: 280,
+        damping: 24,
+        mass: 0.85,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }).start();
+    }
+
+    if (Platform.OS !== 'web') return;
+
+    let attempts = 0;
+    const maxAttempts = 14;
+    const interval = setInterval(() => {
+      attempts += 1;
+      const found = measureTarget(step);
+      if (found && attempts >= 3) {
+        clearInterval(interval);
+      } else if (attempts >= maxAttempts) {
+        clearInterval(interval);
+      }
+    }, 90);
+
+    const handleResize = () => {
+      measureTarget(step);
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', handleResize);
+    }
+
+    return () => {
+      clearInterval(interval);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', handleResize);
+      }
+    };
+  }, [visible, stepIndex, router, measureTarget]);
 
   if (!visible) return null;
 
   const step = TOUR_STEPS[stepIndex] || TOUR_STEPS[0];
+  const isFirst = stepIndex === 0;
   const isLast = stepIndex >= TOUR_STEPS.length - 1;
+
+  const finishAndReturnHome = () => {
+    if (router && typeof router.replace === 'function') {
+      try {
+        router.replace('/(tabs)' as never);
+      } catch {
+        // ignore
+      }
+    }
+    onComplete();
+  };
 
   const handleNext = () => {
     if (isLast) {
-      onComplete();
+      finishAndReturnHome();
     } else {
       setStepIndex((i) => Math.min(i + 1, TOUR_STEPS.length - 1));
     }
   };
 
+  const handleBack = () => {
+    if (!isFirst) {
+      setStepIndex((i) => Math.max(i - 1, 0));
+    }
+  };
+
+  const scrimColor = 'rgba(10, 12, 18, 0.58)';
   const glassFill = isDark
-    ? 'rgba(20, 24, 34, 0.72)'
-    : 'rgba(255, 255, 255, 0.72)';
+    ? 'rgba(20, 24, 34, 0.84)'
+    : 'rgba(255, 255, 255, 0.88)';
   const glassBorder = isDark
     ? 'rgba(255, 255, 255, 0.24)'
-    : 'rgba(255, 255, 255, 0.92)';
+    : 'rgba(255, 255, 255, 0.96)';
+
   const webGlass: ViewStyle | undefined =
     Platform.OS === 'web'
       ? ({
-          backdropFilter: 'blur(28px) saturate(195%) brightness(1.04)',
-          WebkitBackdropFilter: 'blur(28px) saturate(195%) brightness(1.04)',
+          backdropFilter: 'blur(24px) saturate(185%)',
+          WebkitBackdropFilter: 'blur(24px) saturate(185%)',
           boxShadow: isDark
-            ? '0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1.5px 0 rgba(255,255,255,0.28)'
-            : '0 20px 50px rgba(15, 23, 42, 0.22), inset 0 1.5px 0 rgba(255,255,255,0.96)',
+            ? '0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255,255,255,0.22)'
+            : '0 20px 50px rgba(15, 23, 42, 0.24), inset 0 1px 0 rgba(255,255,255,0.96)',
         } as unknown as ViewStyle)
       : undefined;
 
-  const webBackdrop: ViewStyle | undefined =
+  const webSpotlightRing: ViewStyle | undefined =
     Platform.OS === 'web'
       ? ({
-          backdropFilter: 'blur(3px)',
-          WebkitBackdropFilter: 'blur(3px)',
+          boxShadow: '0 0 0 3px rgba(255, 255, 255, 0.92), 0 0 24px rgba(59, 130, 246, 0.45)',
+          cursor: 'pointer',
         } as unknown as ViewStyle)
       : undefined;
 
-  // Position tooltip cleanly near the spotlighted area
-  const positionStyle: ViewStyle =
-    step.zone === 'top-bar'
-      ? { justifyContent: 'flex-start', paddingTop: 76 }
-      : step.zone === 'top-card'
-        ? { justifyContent: 'flex-start', paddingTop: 185 }
-        : step.zone === 'copilot-pill'
-          ? { justifyContent: 'flex-end', paddingBottom: 156 }
-          : { justifyContent: 'flex-end', paddingBottom: 108 };
+  const webPointer: ViewStyle | undefined =
+    Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
 
-  const pointerAlignStyle: ViewStyle =
-    step.zone === 'top-bar' || step.zone === 'copilot-pill'
-      ? { alignSelf: 'flex-end', marginRight: 28 }
-      : step.zone === 'tasks-tab'
-        ? { alignSelf: 'flex-start', marginLeft: '24%' }
-        : step.zone === 'calendar-tab'
-          ? { alignSelf: 'center' }
-          : step.zone === 'finance-tab'
-            ? { alignSelf: 'flex-end', marginRight: '24%' }
-            : { alignSelf: 'center' };
+  // Decide whether tooltip goes below or above the spotlight
+  const placeBelow = spotlight
+    ? viewport.height - (spotlight.y + spotlight.height) >= 220
+    : true;
 
-  const bubbleContent = (
-    <View style={styles.bubbleWrap}>
-      {step.pointer === 'up' ? (
+  const tooltipTop = spotlight
+    ? placeBelow
+      ? Math.min(viewport.height - 210, spotlight.y + spotlight.height + 14)
+      : Math.max(24, spotlight.y - 204)
+    : Math.max(120, viewport.height * 0.35);
+
+  const bubbleMaxWidth = Math.min(360, viewport.width - 32);
+  const bubbleLeft = Math.max(16, (viewport.width - bubbleMaxWidth) / 2);
+
+  // Align pointer triangle horizontally to the spotlight center
+  const targetCenterX = spotlight
+    ? spotlight.x + spotlight.width / 2
+    : viewport.width / 2;
+  const arrowOffsetLeft = Math.max(
+    22,
+    Math.min(bubbleMaxWidth - 36, targetCenterX - bubbleLeft - 9)
+  );
+
+  const tooltipCard = (
+    <View
+      style={[
+        styles.tooltipContainer,
+        {
+          top: tooltipTop,
+          left: bubbleLeft,
+          width: bubbleMaxWidth,
+        },
+      ]}
+    >
+      {spotlight && placeBelow ? (
         <View
           style={[
             styles.arrowUp,
-            pointerAlignStyle,
-            { borderBottomColor: glassBorder },
+            {
+              marginLeft: arrowOffsetLeft,
+              borderBottomColor: glassBorder,
+            },
           ]}
         />
       ) : null}
 
       <View
-        testID="lifeos-app-tour-card"
         style={[
-          styles.glassCard,
+          styles.card,
           {
             backgroundColor: glassFill,
             borderColor: glassBorder,
@@ -258,25 +365,12 @@ export const LiquidGlassAppTour: React.FC<LiquidGlassAppTourProps> = ({
           webGlass,
         ]}
       >
-        {OptionalBlurView && Platform.OS !== 'web' ? (
-          <OptionalBlurView
-            intensity={isDark ? 60 : 70}
-            tint={isDark ? 'dark' : 'light'}
-            style={styles.absoluteFill}
-          />
-        ) : null}
-
-        {/* Top Row: Icon + Title + Step Counter */}
         <View style={styles.headerRow}>
           <View style={styles.titleRow}>
             <View
               style={[
                 styles.iconBadge,
-                {
-                  backgroundColor: isDark
-                    ? 'rgba(59, 130, 246, 0.22)'
-                    : 'rgba(37, 99, 235, 0.12)',
-                },
+                { backgroundColor: colors.blueTint },
               ]}
             >
               {renderStepIcon(step.icon, colors.accentBlue)}
@@ -291,11 +385,12 @@ export const LiquidGlassAppTour: React.FC<LiquidGlassAppTourProps> = ({
             </Text>
           </View>
           <Pressable
-            testID="lifeos-app-tour-skip"
-            onPress={onComplete}
-            hitSlop={10}
+            onPress={finishAndReturnHome}
+            testID="app-tour-skip-btn"
             accessibilityRole="button"
-            accessibilityLabel="Skip app tour"
+            accessibilityLabel="Skip tour"
+            hitSlop={10}
+            style={webPointer}
           >
             <Text
               style={[
@@ -308,7 +403,6 @@ export const LiquidGlassAppTour: React.FC<LiquidGlassAppTourProps> = ({
           </Pressable>
         </View>
 
-        {/* Description */}
         <Text
           style={[
             styles.description,
@@ -318,161 +412,267 @@ export const LiquidGlassAppTour: React.FC<LiquidGlassAppTourProps> = ({
           {step.description}
         </Text>
 
-        {/* Footer: Progress Dots + Next Button (matches reference) */}
         <View style={styles.footerRow}>
           <View style={styles.dotsRow}>
-            {TOUR_STEPS.map((s, idx) => {
-              const active = idx === stepIndex;
-              return (
-                <View
-                  key={s.id}
-                  style={[
-                    styles.dot,
-                    active ? styles.dotActive : null,
-                    {
-                      backgroundColor: active
-                        ? colors.textPrimary
-                        : isDark
-                          ? 'rgba(255,255,255,0.28)'
-                          : 'rgba(17,18,20,0.2)',
-                    },
-                  ]}
-                />
-              );
-            })}
+            {TOUR_STEPS.map((s, idx) => (
+              <View
+                key={s.id}
+                style={[
+                  styles.dot,
+                  {
+                    width: idx === stepIndex ? 18 : 6,
+                    backgroundColor:
+                      idx === stepIndex ? colors.textPrimary : colors.borderSubtle,
+                  },
+                ]}
+              />
+            ))}
           </View>
 
-          <Pressable
-            testID="lifeos-app-tour-next"
-            onPress={handleNext}
-            accessibilityRole="button"
-            accessibilityLabel={isLast ? 'Finish tour' : 'Next tip'}
-            style={({ pressed }) => [
-              styles.nextBtn,
-              {
-                backgroundColor: colors.textPrimary,
-                opacity: pressed ? 0.82 : 1,
-                transform: [{ scale: pressed ? 0.95 : 1 }],
-              },
-            ]}
-          >
-            {isLast ? (
-              <Check size={16} color={colors.surfacePrimary} strokeWidth={2.6} />
-            ) : (
-              <ArrowRight size={16} color={colors.surfacePrimary} strokeWidth={2.5} />
-            )}
-          </Pressable>
+          <View style={styles.actionsRow}>
+            {!isFirst ? (
+              <Pressable
+                onPress={handleBack}
+                testID="app-tour-back-btn"
+                accessibilityRole="button"
+                accessibilityLabel="Previous tip"
+                style={[
+                  styles.backBtn,
+                  {
+                    borderColor: colors.borderSubtle,
+                    backgroundColor: colors.surfaceSecondary,
+                  },
+                  webPointer,
+                ]}
+              >
+                <ArrowLeft size={15} color={colors.textPrimary} strokeWidth={2.2} />
+              </Pressable>
+            ) : null}
+
+            <Pressable
+              onPress={handleNext}
+              testID="app-tour-next-btn"
+              accessibilityRole="button"
+              accessibilityLabel={isLast ? 'Finish tour' : 'Next tip'}
+              style={[
+                styles.nextBtn,
+                {
+                  backgroundColor: isDark ? '#F5F6F8' : '#111214',
+                },
+                webPointer,
+              ]}
+            >
+              {isLast ? (
+                <>
+                  <Text
+                    style={[
+                      styles.nextLabel,
+                      {
+                        fontFamily: fonts.semiBold,
+                        color: isDark ? '#111214' : '#FFFFFF',
+                      },
+                    ]}
+                  >
+                    Done
+                  </Text>
+                  <Check
+                    size={15}
+                    color={isDark ? '#111214' : '#FFFFFF'}
+                    strokeWidth={2.4}
+                  />
+                </>
+              ) : (
+                <>
+                  <Text
+                    style={[
+                      styles.nextLabel,
+                      {
+                        fontFamily: fonts.semiBold,
+                        color: isDark ? '#111214' : '#FFFFFF',
+                      },
+                    ]}
+                  >
+                    Next
+                  </Text>
+                  <ArrowRight
+                    size={15}
+                    color={isDark ? '#111214' : '#FFFFFF'}
+                    strokeWidth={2.4}
+                  />
+                </>
+              )}
+            </Pressable>
+          </View>
         </View>
       </View>
 
-      {step.pointer === 'down' ? (
+      {spotlight && !placeBelow ? (
         <View
           style={[
             styles.arrowDown,
-            pointerAlignStyle,
-            { borderTopColor: glassBorder },
+            {
+              marginLeft: arrowOffsetLeft,
+              borderTopColor: glassBorder,
+            },
           ]}
         />
       ) : null}
     </View>
   );
 
-  const animatedStyle =
-    HAS_ANIMATED && anim.current
-      ? {
-          opacity: anim.current,
-          transform: [
-            {
-              translateY: anim.current.interpolate({
-                inputRange: [0, 1],
-                outputRange: [12, 0],
-              }),
-            },
-            {
-              scale: anim.current.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0.96, 1],
-              }),
-            },
-          ],
-        }
-      : undefined;
-
   return (
-    <View style={styles.root} pointerEvents="box-none" testID="lifeos-app-tour">
-      <Pressable
-        onPress={handleNext}
-        style={[styles.backdrop, webBackdrop]}
-        accessibilityRole="button"
-        accessibilityLabel="Next tour step"
-      />
-      <View style={[styles.positioner, positionStyle]} pointerEvents="box-none">
-        {HAS_ANIMATED && animatedStyle ? (
-          <Animated.View style={[styles.animWrap, animatedStyle]}>
-            {bubbleContent}
-          </Animated.View>
-        ) : (
-          <View style={styles.animWrap}>{bubbleContent}</View>
-        )}
-      </View>
+    <View
+      testID="liquid-glass-app-tour"
+      style={styles.overlayRoot}
+      pointerEvents="box-none"
+    >
+      {/* 4-panel spotlight scrim: leaves the target element 100% sharp and unblurred */}
+      {spotlight ? (
+        <>
+          {/* Top scrim */}
+          <View
+            style={[
+              styles.scrimPanel,
+              {
+                backgroundColor: scrimColor,
+                top: 0,
+                left: 0,
+                right: 0,
+                height: Math.max(0, spotlight.y),
+              },
+            ]}
+          />
+          {/* Bottom scrim */}
+          <View
+            style={[
+              styles.scrimPanel,
+              {
+                backgroundColor: scrimColor,
+                top: spotlight.y + spotlight.height,
+                left: 0,
+                right: 0,
+                bottom: 0,
+              },
+            ]}
+          />
+          {/* Left scrim */}
+          <View
+            style={[
+              styles.scrimPanel,
+              {
+                backgroundColor: scrimColor,
+                top: spotlight.y,
+                left: 0,
+                width: Math.max(0, spotlight.x),
+                height: spotlight.height,
+              },
+            ]}
+          />
+          {/* Right scrim */}
+          <View
+            style={[
+              styles.scrimPanel,
+              {
+                backgroundColor: scrimColor,
+                top: spotlight.y,
+                left: spotlight.x + spotlight.width,
+                right: 0,
+                height: spotlight.height,
+              },
+            ]}
+          />
+
+          {/* Crisp highlight ring — tapping the highlighted element also advances */}
+          <Pressable
+            onPress={handleNext}
+            testID="app-tour-spotlight-target"
+            accessibilityRole="button"
+            accessibilityLabel={`Highlighted: ${step.title}. Tap to continue.`}
+            style={[
+              styles.spotlightRing,
+              {
+                top: spotlight.y,
+                left: spotlight.x,
+                width: spotlight.width,
+                height: spotlight.height,
+                borderRadius: step.borderRadius ?? 20,
+              },
+              webSpotlightRing,
+            ]}
+          />
+        </>
+      ) : (
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: scrimColor },
+          ]}
+        />
+      )}
+
+      {/* Animated Liquid Glass tooltip */}
+      {HAS_ANIMATED && anim.current ? (
+        <Animated.View
+          pointerEvents="box-none"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              opacity: anim.current,
+              transform: [
+                {
+                  translateY: anim.current.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [8, 0],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          {tooltipCard}
+        </Animated.View>
+      ) : (
+        tooltipCard
+      )}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  root: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 90,
+  overlayRoot: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 9999,
+    elevation: 9999,
   },
-  absoluteFill: {
+  scrimPanel: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
   },
-  backdrop: {
+  spotlightRing: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(10, 14, 22, 0.52)',
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.92)',
+    backgroundColor: 'transparent',
   },
-  positioner: {
-    flex: 1,
+  tooltipContainer: {
+    position: 'absolute',
+  },
+  card: {
+    borderRadius: 22,
+    borderWidth: 1.25,
     paddingHorizontal: 18,
-    alignItems: 'center',
-  },
-  animWrap: {
-    width: '100%',
-    maxWidth: 420,
-  },
-  bubbleWrap: {
-    width: '100%',
-  },
-  glassCard: {
-    borderRadius: 24,
-    borderWidth: 1.4,
-    padding: 18,
-    gap: 10,
-    overflow: 'hidden',
+    paddingVertical: 16,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    marginBottom: 8,
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
-    flex: 1,
+    gap: 10,
+    flexShrink: 1,
   },
   iconBadge: {
     width: 30,
@@ -482,23 +682,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   title: {
-    fontSize: 15.5,
-    lineHeight: 20,
+    fontSize: 16,
     letterSpacing: -0.2,
   },
   skipText: {
     fontSize: 13,
-    lineHeight: 17,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
   },
   description: {
     fontSize: 13.5,
     lineHeight: 20,
+    marginBottom: 14,
   },
   footerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 4,
   },
   dotsRow: {
     flexDirection: 'row',
@@ -506,19 +706,32 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   dot: {
-    width: 6,
     height: 6,
     borderRadius: 3,
   },
-  dotActive: {
-    width: 18,
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
-  nextBtn: {
+  backBtn: {
     width: 34,
     height: 34,
-    borderRadius: 11,
+    borderRadius: 17,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  nextBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    height: 34,
+    borderRadius: 17,
+  },
+  nextLabel: {
+    fontSize: 13,
   },
   arrowUp: {
     width: 0,
