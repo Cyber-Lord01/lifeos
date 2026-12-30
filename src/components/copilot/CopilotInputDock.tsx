@@ -229,130 +229,134 @@ export const CopilotInputDock: React.FC<CopilotInputDockProps> = ({
       : undefined;
 
   const pillInner = (
-    <View
-      testID="lifeos-input-group"
-      style={[
-        styles.pillContainer,
-        shadows.floating,
-        {
-          backgroundColor: colors.surfacePrimary,
-          borderColor: colors.borderSubtle,
-          borderRadius: radii.pill,
-        },
-      ]}
-    >
-      {/* Left Plus Button (toggles `/` command menu or fires quick prompt) */}
-      <Pressable
-        testID="copilot-prompt-plus-btn"
-        onPress={() => {
-          if (menuOverride === 'slash') {
-            setMenuOverride(null);
-            onQuickPlusPress?.();
-          } else {
-            setMenuOverride((prev) => (prev === 'slash' ? null : 'slash'));
-          }
-        }}
-        disabled={isThinking}
-        style={({ pressed }) => [
-          styles.plusButton,
-          {
-            backgroundColor:
-              menuOverride === 'slash'
-                ? colors.blueTint
-                : colors.surfaceSecondary,
-          },
-          isThinking && styles.buttonDisabled,
-          webPointer,
-          pressed && !isThinking && styles.buttonPressed,
-        ]}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: isThinking }}
-        accessibilityLabel="Open quick commands or add prompt"
-        hitSlop={8}
-      >
-        <Plus
-          size={18}
-          color={menuOverride === 'slash' ? colors.accentBlue : colors.textPrimary}
-          strokeWidth={2.2}
-        />
-      </Pressable>
-
-      {/* Text Input */}
-      <TextInput
-        value={inputText}
-        onChangeText={(txt) => {
-          setInputText(txt);
-          if (menuOverride) setMenuOverride(null);
-        }}
-        onSubmitEditing={handleSend}
-        returnKeyType="send"
-        placeholder={isThinking ? 'Thinking...' : 'Message LifeOS... (try / or @)'}
-        placeholderTextColor={colors.textMuted}
+    <View style={styles.isolineRow}>
+      <View
+        testID="lifeos-input-group"
         style={[
-          styles.textInput,
-          { fontFamily: fonts.regular, color: colors.textPrimary },
-        ]}
-        accessibilityLabel="Ask LifeOS Copilot anything"
-      />
-
-      {/* Prominent Isoline Glowing Voice Mic Button */}
-      <Pressable
-        testID="copilot-mic-button"
-        onPress={() => {
-          if (onStartVoice) {
-            onStartVoice();
-          } else {
-            setVoiceActive((prev) => !prev);
-          }
-        }}
-        style={({ pressed }) => [
-          styles.voiceButton,
+          styles.pillContainer,
           {
-            backgroundColor: '#5B5AF7',
+            backgroundColor: 'rgba(255, 255, 255, 0.06)',
+            borderColor: 'rgba(255, 255, 255, 0.11)',
+            borderRadius: radii.pill,
           },
-          Platform.OS === 'web'
-            ? ({
-                boxShadow: '0 4px 16px rgba(91, 90, 247, 0.42)',
-              } as unknown as ViewStyle)
-            : undefined,
-          webPointer,
-          pressed && styles.buttonPressed,
+          webGlassPopover,
         ]}
-        accessibilityRole="button"
-        accessibilityState={{ selected: voiceActive }}
-        accessibilityLabel="Voice input"
-        hitSlop={8}
       >
-        <Mic
-          size={17}
-          color="#FFFFFF"
-          strokeWidth={2.2}
+        {/* Text Input */}
+        <TextInput
+          value={inputText}
+          onChangeText={(txt) => {
+            setInputText(txt);
+            if (menuOverride) setMenuOverride(null);
+          }}
+          onSubmitEditing={handleSend}
+          returnKeyType="send"
+          placeholder={isThinking ? 'Thinking...' : 'Ask LifeOS anything'}
+          placeholderTextColor="rgba(148, 163, 184, 0.65)"
+          style={[
+            styles.textInput,
+            { fontFamily: fonts.regular, color: '#F8FAFC' },
+          ]}
+          accessibilityLabel="Ask LifeOS Copilot anything"
         />
-      </Pressable>
 
-      {/* Solid Charcoal Send Button */}
-      <Pressable
-        onPress={handleSend}
-        disabled={isThinking}
-        style={({ pressed }) => [
-          styles.sendButton,
-          { backgroundColor: colors.accentCyan },
-          (!hasText || isThinking) && styles.sendInactive,
-          webPointer,
-          pressed && !isThinking && styles.buttonPressed,
-        ]}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: isThinking }}
-        accessibilityLabel="Send message to LifeOS Copilot"
-        hitSlop={8}
-      >
-        <ArrowUp size={18} color={colors.onAccentCyan} strokeWidth={2.4} />
-      </Pressable>
+        {/* Subtle + Action inside pill (matches Isoline 00:00) */}
+        <Pressable
+          testID="copilot-prompt-plus-btn"
+          onPress={() => {
+            if (menuOverride === 'slash') {
+              setMenuOverride(null);
+              onQuickPlusPress?.();
+            } else {
+              setMenuOverride((prev) => (prev === 'slash' ? null : 'slash'));
+            }
+          }}
+          disabled={isThinking}
+          style={({ pressed }) => [
+            styles.plusButton,
+            {
+              backgroundColor:
+                menuOverride === 'slash'
+                  ? 'rgba(91, 90, 247, 0.28)'
+                  : 'rgba(255, 255, 255, 0.07)',
+            },
+            isThinking && styles.buttonDisabled,
+            webPointer,
+            pressed && !isThinking && styles.buttonPressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: isThinking }}
+          accessibilityLabel="Open quick commands or add prompt"
+          hitSlop={8}
+        >
+          <Plus
+            size={17}
+            color={menuOverride === 'slash' ? '#A5B4FC' : '#CBD5E1'}
+            strokeWidth={2.1}
+          />
+        </Pressable>
+      </View>
+
+      {/* Single Standalone Glowing Indigo Mic Button (morphs to Send arrow when typing) */}
+      {hasText ? (
+        <Pressable
+          onPress={handleSend}
+          disabled={isThinking}
+          style={({ pressed }) => [
+            styles.sendButton,
+            { backgroundColor: '#5B5AF7' },
+            Platform.OS === 'web'
+              ? ({
+                  boxShadow: '0 6px 20px rgba(91, 90, 247, 0.48)',
+                } as unknown as ViewStyle)
+              : undefined,
+            isThinking && styles.sendInactive,
+            webPointer,
+            pressed && !isThinking && styles.buttonPressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: isThinking }}
+          accessibilityLabel="Send message to LifeOS Copilot"
+          hitSlop={8}
+        >
+          <ArrowUp size={19} color="#FFFFFF" strokeWidth={2.4} />
+        </Pressable>
+      ) : (
+        <Pressable
+          testID="copilot-mic-button"
+          onPress={() => {
+            if (onStartVoice) {
+              onStartVoice();
+            } else {
+              setVoiceActive((prev) => !prev);
+            }
+          }}
+          disabled={isThinking}
+          style={({ pressed }) => [
+            styles.sendButton,
+            { backgroundColor: '#5B5AF7' },
+            Platform.OS === 'web'
+              ? ({
+                  boxShadow: '0 6px 22px rgba(91, 90, 247, 0.5)',
+                } as unknown as ViewStyle)
+              : undefined,
+            isThinking && styles.sendInactive,
+            webPointer,
+            pressed && !isThinking && styles.buttonPressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityState={{ selected: voiceActive, disabled: isThinking }}
+          accessibilityLabel="Voice input"
+          hitSlop={8}
+        >
+          <Mic size={19} color="#FFFFFF" strokeWidth={2.2} />
+        </Pressable>
+      )}
     </View>
   );
 
   return (
-    <View style={[styles.dockOuter, { backgroundColor: colors.backgroundPrimary }]}>
+    <View style={[styles.dockOuter, { backgroundColor: '#09090E' }]}>
       {/* Floating Liquid Glass Autocomplete Popover (`/` Commands & `@` Mentions) */}
       {activeAutocomplete && !isThinking ? (
         <View
@@ -527,19 +531,26 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     lineHeight: 15,
   },
+  isolineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+  },
   pillContainer: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingVertical: 6,
-    paddingLeft: 8,
-    paddingRight: 6,
+    paddingLeft: 16,
+    paddingRight: 7,
     borderWidth: 1,
   },
   plusButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -547,8 +558,8 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     lineHeight: 20,
-    paddingVertical: 6,
-    paddingHorizontal: 4,
+    paddingVertical: 7,
+    paddingHorizontal: 2,
     minWidth: 0,
   },
   voiceButton: {
@@ -559,9 +570,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sendButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
   },

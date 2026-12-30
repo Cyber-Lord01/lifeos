@@ -804,12 +804,12 @@ export const PendingTaskActionCard: React.FC<PendingTaskActionCardProps> = ({
 const styles = StyleSheet.create({
   card: {
     marginTop: 12,
-    backgroundColor: Colors.surfaceContainerLowest,
-    borderRadius: 22,
+    backgroundColor: '#14141D',
+    borderRadius: 20,
     padding: 16,
     gap: 10,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
   },
   headerRow: {
     flexDirection: 'row',
@@ -817,16 +817,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     flexWrap: 'wrap',
     gap: 8,
-    paddingBottom: 8,
+    paddingBottom: 9,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(223, 226, 237, 0.75)',
+    borderBottomColor: 'rgba(255, 255, 255, 0.07)',
   },
   overline: {
     fontFamily: FontFamily.semiBold,
-    fontSize: 10,
+    fontSize: 10.5,
     lineHeight: 14,
-    letterSpacing: 0.8,
-    color: Colors.secondary,
+    letterSpacing: 0.75,
+    color: 'rgba(148, 163, 184, 0.86)',
     textTransform: 'uppercase',
   },
   statusBadge: {
@@ -840,55 +840,55 @@ const styles = StyleSheet.create({
     lineHeight: 14,
   },
   badgePending: {
-    backgroundColor: Colors.primaryFixed,
+    backgroundColor: 'rgba(91, 90, 247, 0.22)',
   },
   badgePendingText: {
-    color: Colors.primary,
+    color: '#A5B4FC',
   },
   badgeExecuted: {
-    backgroundColor: Colors.successContainer,
+    backgroundColor: 'rgba(34, 197, 94, 0.16)',
   },
   badgeExecutedText: {
-    color: Colors.success,
+    color: '#4ADE80',
   },
   badgeWarning: {
-    backgroundColor: Colors.warningContainer,
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
   },
   badgeWarningText: {
-    color: Colors.warning,
+    color: '#FBBF24',
   },
   badgeError: {
-    backgroundColor: Colors.errorContainer,
+    backgroundColor: 'rgba(239, 68, 68, 0.18)',
   },
   badgeErrorText: {
-    color: Colors.error,
+    color: '#F87171',
   },
   badgeNeutral: {
-    backgroundColor: Colors.surfaceContainerHighest,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
   badgeNeutralText: {
-    color: Colors.onSurfaceVariant,
+    color: '#94A3B8',
   },
   preConfirmNotice: {
     fontFamily: FontFamily.medium,
     fontSize: 12,
     lineHeight: 17,
-    color: Colors.secondary,
+    color: 'rgba(148, 163, 184, 0.78)',
   },
   bodySection: {
     gap: 4,
   },
   taskTitle: {
     fontFamily: FontFamily.semiBold,
-    fontSize: 15,
-    lineHeight: 21,
-    color: Colors.onSurface,
+    fontSize: 15.5,
+    lineHeight: 22,
+    color: '#F8FAFC',
   },
   taskDescription: {
     fontFamily: FontFamily.regular,
-    fontSize: 13,
+    fontSize: 13.5,
     lineHeight: 19,
-    color: Colors.onSurfaceVariant,
+    color: 'rgba(203, 213, 225, 0.74)',
   },
   metaChipsWrap: {
     flexDirection: 'row',
@@ -1053,7 +1053,9 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     paddingHorizontal: 16,
     borderRadius: 14,
-    backgroundColor: Colors.surfaceContainerHighest,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1061,7 +1063,7 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.medium,
     fontSize: 13,
     lineHeight: 17,
-    color: Colors.onSurfaceVariant,
+    color: '#E2E8F0',
   },
   btnDisabled: {
     opacity: 0.65,

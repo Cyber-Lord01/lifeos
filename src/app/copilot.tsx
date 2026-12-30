@@ -1163,7 +1163,7 @@ export default function CopilotModal() {
 
   return (
     <SafeAreaView
-      style={[styles.safeArea, { backgroundColor: colors.backgroundPrimary }]}
+      style={[styles.safeArea, { backgroundColor: '#09090E' }]}
       edges={['top', 'bottom']}
     >
       <View style={styles.shellRow}>
@@ -1181,7 +1181,7 @@ export default function CopilotModal() {
         />
 
         <KeyboardAvoidingView
-          style={[styles.keyboardContainer, { backgroundColor: colors.backgroundPrimary }]}
+          style={[styles.keyboardContainer, { backgroundColor: '#09090E' }]}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           {/* 1. Minimal Transparent Top Bar with Isoline "LifeOS LIVE" Pill */}
@@ -1512,7 +1512,7 @@ export default function CopilotModal() {
           </View>
         )}
 
-        {/* Compact 1-Line Expandable Bill Pill anchored above composer */}
+        {/* Legacy Compact 1-Line Expandable Bill Pill (commented out for clean Isoline canvas; preserved in case needed)
         {chatMessages.length === 0 &&
           user.smartBillWarnings &&
           user.companionInsightFrequency !== 'Paused' && (
@@ -1521,6 +1521,7 @@ export default function CopilotModal() {
               onConfirmPreauthorize={payBill}
             />
           )}
+        */}
 
         {/* 3. Fixed Bottom Message Input Dock with Prominent Glowing Isoline Mic */}
         <CopilotInputDock

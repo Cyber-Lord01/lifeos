@@ -204,10 +204,11 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
         <View
           style={[
             styles.userBubble,
-            shadows.subtle,
             {
-              backgroundColor: colors.accentCyan,
-              borderRadius: 22,
+              backgroundColor: 'rgba(255, 255, 255, 0.08)',
+              borderWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.09)',
+              borderRadius: 20,
               borderBottomRightRadius: 6,
             },
           ]}
@@ -215,7 +216,7 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
           <Text
             style={[
               styles.userBubbleText,
-              { fontFamily: fonts.regular, color: colors.onAccentCyan },
+              { fontFamily: fonts.regular, color: '#F8FAFC' },
             ]}
           >
             {message.text}
@@ -224,7 +225,7 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
         <Text
           style={[
             styles.userTimestamp,
-            { fontFamily: fonts.regular, color: colors.textMuted },
+            { fontFamily: fonts.regular, color: 'rgba(148, 163, 184, 0.62)' },
           ]}
         >
           {message.timestamp}
@@ -273,13 +274,13 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
 
   const assistantBubbleNode = (
     <View style={styles.assistantRowWrap}>
-      {/* Beautiful UI Open Editorial Assistant Column */}
+      {/* Isoline Deep Obsidian Assistant Column */}
       <View style={styles.assistantCol}>
         <View style={styles.assistantHeaderRow}>
           <LiveVoiceOrb
-            size={24}
+            size={26}
             state={isActivelyRevealing ? 'speaking' : 'idle'}
-            isDark={isDark}
+            isDark
             compact
             reducedMotion={prefersReducedMotion}
             testID="copilot-message-mini-orb"
@@ -287,7 +288,7 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
           <Text
             style={[
               styles.assistantSenderLabel,
-              { fontFamily: fonts.semiBold, color: colors.textPrimary },
+              { fontFamily: fonts.semiBold, color: '#F8FAFC' },
             ]}
           >
             LifeOS
@@ -300,13 +301,13 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
               <View
                 style={[
                   styles.streamingBadgeDot,
-                  { backgroundColor: colors.accentBlue },
+                  { backgroundColor: '#818CF8' },
                 ]}
               />
               <Text
                 style={[
                   styles.streamingBadgeText,
-                  { fontFamily: fonts.medium, color: colors.textMuted },
+                  { fontFamily: fonts.medium, color: 'rgba(203, 213, 225, 0.7)' },
                 ]}
               >
                 Responding
@@ -316,24 +317,24 @@ const CopilotMessageItemComponent: React.FC<CopilotMessageItemProps> = ({
         </View>
 
         <View style={styles.assistantEditorialBody}>
-          {/* Main Body Text (Markdown-rendered directly on canvas; preserves highlighted seed spans) */}
+          {/* Main Body Text (Markdown-rendered directly on obsidian canvas) */}
           {message.highlightedSpan || message.trailingText ? (
             <Text
               style={[
                 styles.assistantBodyText,
-                { fontFamily: fonts.regular, color: colors.textPrimary },
+                { fontFamily: fonts.regular, color: '#F8FAFC' },
               ]}
             >
               {message.text}
               {message.highlightedSpan ? (
-                <Text style={[styles.highlightedSpanText, { color: colors.accentBlue }]}>
+                <Text style={[styles.highlightedSpanText, { color: '#A5B4FC' }]}>
                   {message.highlightedSpan}
                 </Text>
               ) : null}
               {message.trailingText || ''}
             </Text>
           ) : (
-            <MarkdownMessageText text={displayedText} />
+            <MarkdownMessageText text={displayedText} forceDark />
           )}
 
           {/* Optional Synced Pill Badge (revealed after text finishes streaming) */}

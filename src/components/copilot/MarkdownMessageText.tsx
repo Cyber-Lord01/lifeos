@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { Colors, Fonts as FontFamily } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
-import type { ThemeColors } from '../../constants/designTokens';
+import { DARK_THEME_COLORS, type ThemeColors } from '../../constants/designTokens';
 import {
   MarkdownBlock,
   MarkdownInline,
@@ -20,6 +20,7 @@ import {
 
 interface MarkdownMessageTextProps {
   text: string;
+  forceDark?: boolean;
 }
 
 const MONOSPACE_FONT = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
@@ -129,8 +130,10 @@ function getHeadingStyle(level: 1 | 2 | 3 | 4 | 5 | 6, styles: ReturnType<typeof
 
 export const MarkdownMessageText: React.FC<MarkdownMessageTextProps> = ({
   text,
+  forceDark = false,
 }) => {
-  const { colors } = useTheme();
+  const { colors: themeColors } = useTheme();
+  const colors = forceDark ? DARK_THEME_COLORS : themeColors;
   const styles = useMemo(() => createStyles(colors), [colors]);
   const blocks: MarkdownBlock[] = useMemo(
     () => parseMarkdownBlocks(text),

@@ -37,13 +37,13 @@ interface StateVisualTarget {
 }
 
 const STATE_TARGETS: Record<LiveVoiceState, StateVisualTarget> = {
-  idle: { speed: 0.45, swirl: 0.42, glow: 0.56, tintMode: 0, targetFps: 30 },
-  connecting: { speed: 0.95, swirl: 0.68, glow: 0.72, tintMode: 0.4, targetFps: 45 },
-  listening: { speed: 1.25, swirl: 0.85, glow: 0.88, tintMode: 0, targetFps: 60 },
-  thinking: { speed: 1.9, swirl: 1.05, glow: 0.95, tintMode: 1.0, targetFps: 60 },
-  speaking: { speed: 1.55, swirl: 0.98, glow: 0.98, tintMode: 0.25, targetFps: 60 },
-  muted: { speed: 0.25, swirl: 0.22, glow: 0.3, tintMode: 2.0, targetFps: 30 },
-  error: { speed: 0.7, swirl: 0.55, glow: 0.7, tintMode: 3.0, targetFps: 30 },
+  idle: { speed: 1.15, swirl: 0.78, glow: 0.74, tintMode: 0, targetFps: 45 },
+  connecting: { speed: 1.75, swirl: 1.05, glow: 0.86, tintMode: 0.4, targetFps: 60 },
+  listening: { speed: 2.25, swirl: 1.32, glow: 0.98, tintMode: 0, targetFps: 60 },
+  thinking: { speed: 2.95, swirl: 1.55, glow: 1.05, tintMode: 1.0, targetFps: 60 },
+  speaking: { speed: 2.65, swirl: 1.48, glow: 1.08, tintMode: 0.25, targetFps: 60 },
+  muted: { speed: 0.45, swirl: 0.3, glow: 0.34, tintMode: 2.0, targetFps: 30 },
+  error: { speed: 1.1, swirl: 0.75, glow: 0.78, tintMode: 3.0, targetFps: 45 },
 };
 
 const VERTEX_SHADER = `
@@ -55,9 +55,9 @@ void main() {
 }
 `;
 
-// Isoline-inspired 3D Translucent Crystal Glass Orb:
-// Poised spherical glass shell, volumetric swirling indigo/periwinkle mist inside,
-// crisp curved top glossy glass reflection, hairline specular rim, and voice-reactive glow.
+// Isoline-inspired 3D Translucent Crystal Glass Orb (High-Activity Edition):
+// Poised spherical glass shell with kinetic counter-rotating volumetric indigo/violet mist,
+// pulsing liquid plasma ribbons, glossy curved top reflection, and voice-reactive surge.
 const FRAGMENT_SHADER = `
 precision highp float;
 varying vec2 v_uv;
@@ -101,12 +101,16 @@ void main() {
   float r = length(p);
   float angle = atan(p.y, p.x);
 
-  // Poised 3D glass sphere with subtle alive voice pulse (no jarring distortion)
-  float microWave = (sin(angle * 3.0 + u_time * 1.4) * 0.008 + cos(angle * 5.0 - u_time * 1.9) * 0.005) * (0.25 + u_audio * 2.4);
-  float radius = 0.88 + u_audio * 0.045 + microWave;
+  // Active breathing & fluid rim undulation inside a poised 3D glass sphere
+  float breath = sin(u_time * 1.35) * 0.014;
+  float microWave = (
+    sin(angle * 3.0 + u_time * 2.1) * 0.012 +
+    cos(angle * 5.0 - u_time * 2.7) * 0.008
+  ) * (0.45 + u_audio * 2.6);
+  float radius = 0.87 + breath + u_audio * 0.055 + microWave;
   float dist = r - radius;
 
-  if (dist > 0.14) {
+  if (dist > 0.16) {
     gl_FragColor = vec4(0.0);
     return;
   }
@@ -116,53 +120,68 @@ void main() {
   float z = sqrt(max(0.001, 1.0 - rNorm * rNorm));
   vec3 normal = normalize(vec3(p / max(radius, 0.001), z));
 
-  // Volumetric swirling mist inside the glass sphere (spherical refraction distortion)
-  vec2 refracted = p * (1.28 - z * 0.34);
+  // Counter-rotating volumetric vapor swirl inside the glass sphere
   float t = u_time;
-  vec2 q = vec2(
-    fbm(refracted * 1.45 + vec2(t * 0.34, -t * 0.28)),
-    fbm(refracted * 1.45 + vec2(-t * 0.26, t * 0.36) + vec2(4.1, 2.3))
-  );
-  float cloud = fbm(refracted * 1.85 + (1.6 + u_swirl * 0.85 + u_audio * 1.1) * q + vec2(t * 0.18, -t * 0.22));
-  float mistCore = smoothstep(0.18, 0.86, cloud) * (1.0 - smoothstep(0.58, 1.02, rNorm));
+  float cRot = cos(t * 0.35);
+  float sRot = sin(t * 0.35);
+  vec2 spinUv = mat2(cRot, -sRot, sRot, cRot) * (p * (1.32 - z * 0.36));
 
-  // Base smoked glass interior (deep obsidian-indigo in dark, deep sapphire-indigo in light)
+  vec2 q = vec2(
+    fbm(spinUv * 1.55 + vec2(t * 0.58, -t * 0.44)),
+    fbm(spinUv * 1.55 + vec2(-t * 0.46, t * 0.62) + vec2(4.1, 2.3))
+  );
+  vec2 rFlow = vec2(
+    fbm(spinUv * 1.9 + 1.85 * q + vec2(t * 0.42, t * 0.36)),
+    fbm(spinUv * 1.9 + 1.85 * q + vec2(-t * 0.5, -t * 0.32) + vec2(7.4, 1.9))
+  );
+  float cloud = fbm(spinUv * 1.95 + (1.75 + u_swirl * 0.95 + u_audio * 1.35) * rFlow);
+  float mistCore = smoothstep(0.16, 0.84, cloud) * (1.0 - smoothstep(0.54, 1.02, rNorm));
+
+  // Kinetic luminous energy ribbon sweeping inside the crystal
+  float sweep = sin(cloud * 8.0 + angle * 2.0 - t * 2.4) * 0.5 + 0.5;
+  float ribbon = smoothstep(0.68, 0.94, sweep) * (1.0 - smoothstep(0.42, 0.96, rNorm));
+
+  // Deep smoked indigo-obsidian glass base
   vec3 glassBase = mix(
-    vec3(0.12, 0.14, 0.34), // Light mode: rich translucent indigo-glass base so it never washes out
-    vec3(0.05, 0.05, 0.11), // Dark mode: deep smoky obsidian-indigo glass like Isoline
+    vec3(0.10, 0.11, 0.30),
+    vec3(0.04, 0.04, 0.10),
     u_isDark
   );
-  vec3 indigoMist = vec3(0.36, 0.35, 0.88);
-  vec3 lavenderGlow = vec3(0.68, 0.66, 0.99);
-  vec3 pearlMist = vec3(0.92, 0.93, 1.0);
+  vec3 indigoMist = vec3(0.38, 0.36, 0.94);
+  vec3 violetGlow = vec3(0.66, 0.54, 1.00);
+  vec3 cyanSpark  = vec3(0.45, 0.84, 1.00);
+  vec3 pearlMist  = vec3(0.95, 0.96, 1.00);
 
   vec3 col = glassBase;
-  col = mix(col, indigoMist, smoothstep(0.18, 0.72, cloud) * (0.62 + u_glow * 0.28));
-  col = mix(col, lavenderGlow, mistCore * (0.66 + u_audio * 0.34));
-  col += pearlMist * pow(mistCore, 2.2) * (0.36 + u_audio * 0.38);
+  col = mix(col, indigoMist, smoothstep(0.14, 0.72, cloud) * (0.68 + u_glow * 0.28));
+  col = mix(col, violetGlow, mistCore * (0.72 + u_audio * 0.36));
+  col += cyanSpark * ribbon * (0.28 + u_audio * 0.42);
+  col += pearlMist * pow(mistCore, 2.0) * (0.42 + u_audio * 0.46);
 
-  // Inner bottom-right soft lavender caustics bounce (adds 3D glass depth)
-  float bounce = smoothstep(0.35, 0.92, rNorm) * smoothstep(-0.2, 0.85, p.y * 0.7 + p.x * 0.45);
-  col += vec3(0.46, 0.44, 0.94) * bounce * 0.32;
+  // Orbiting inner caustics glow near lower rim
+  float orbitAngle = t * 1.1;
+  vec2 orbitPos = vec2(cos(orbitAngle), sin(orbitAngle)) * 0.42;
+  float orbitGlow = exp(-dot(p - orbitPos, p - orbitPos) * 3.8) * (0.32 + u_audio * 0.35);
+  col += vec3(0.56, 0.52, 1.0) * orbitGlow;
 
   // Signature Isoline wide curved glossy top glass reflection
   vec2 topSpecUv = vec2(p.x * 0.95, (p.y + 0.56) * 2.35);
-  float topCrescent = exp(-dot(topSpecUv, topSpecUv) * 5.2) * smoothstep(0.25, 0.92, z + 0.12);
-  float topStreak = smoothstep(0.55, 0.94, -p.y / max(radius, 0.01)) * (1.0 - smoothstep(0.0, 0.68, abs(p.x)));
-  col += vec3(1.0, 1.0, 1.0) * (topCrescent * 0.48 + topStreak * 0.22);
+  float topCrescent = exp(-dot(topSpecUv, topSpecUv) * 5.0) * smoothstep(0.24, 0.92, z + 0.12);
+  float topStreak = smoothstep(0.54, 0.94, -p.y / max(radius, 0.01)) * (1.0 - smoothstep(0.0, 0.68, abs(p.x)));
+  col += vec3(1.0, 1.0, 1.0) * (topCrescent * 0.52 + topStreak * 0.24);
 
   // Crisp Fresnel hairline glass rim
-  float fresnel = pow(1.0 - max(dot(normal, vec3(0.0, 0.0, 1.0)), 0.0), 3.0);
+  float fresnel = pow(1.0 - max(dot(normal, vec3(0.0, 0.0, 1.0)), 0.0), 2.8);
   vec3 rimCol = mix(
-    vec3(0.44, 0.46, 0.96), // Light mode: crisp indigo-violet glass rim
-    vec3(0.76, 0.78, 1.0),  // Dark mode: luminous crystal-glass rim
+    vec3(0.48, 0.48, 0.98),
+    vec3(0.78, 0.80, 1.0),
     u_isDark
   );
-  col = mix(col, rimCol, fresnel * 0.78);
+  col = mix(col, rimCol, fresnel * 0.82);
 
-  // State tint transitions: thinking (brighter periwinkle), muted (cool silver), error (soft rose)
+  // Smooth state tint adjustments
   float thinkingAmt = clamp(1.0 - abs(u_tintMode - 1.0), 0.0, 1.0);
-  col = mix(col, col + vec3(0.14, 0.12, 0.32) * (0.5 + mistCore), thinkingAmt * 0.65);
+  col = mix(col, col + vec3(0.18, 0.14, 0.38) * (0.55 + mistCore), thinkingAmt * 0.72);
 
   float mutedAmt = clamp(1.0 - abs(u_tintMode - 2.0), 0.0, 1.0);
   float luma = dot(col, vec3(0.299, 0.587, 0.114));
@@ -171,11 +190,11 @@ void main() {
   float errorAmt = clamp(1.0 - abs(u_tintMode - 3.0), 0.0, 1.0);
   col = mix(col, mix(vec3(0.42, 0.08, 0.16), vec3(0.95, 0.38, 0.46), cloud), errorAmt * 0.68);
 
-  // Soft ambient halo glow just outside the glass sphere
-  float outerHalo = (1.0 - sphereMask) * exp(-max(dist, 0.0) * 18.0);
-  vec3 haloCol = mix(vec3(0.32, 0.34, 0.86), vec3(0.48, 0.46, 0.96), u_isDark);
+  // Pulsing ambient halo glow outside the glass sphere
+  float outerHalo = (1.0 - sphereMask) * exp(-max(dist, 0.0) * 15.0);
+  vec3 haloCol = mix(vec3(0.36, 0.38, 0.92), vec3(0.52, 0.48, 0.98), u_isDark);
   vec3 finalCol = mix(haloCol, col, sphereMask);
-  float finalAlpha = clamp(sphereMask + outerHalo * (0.28 + u_audio * 0.3), 0.0, 1.0);
+  float finalAlpha = clamp(sphereMask + outerHalo * (0.34 + u_audio * 0.36), 0.0, 1.0);
 
   gl_FragColor = vec4(finalCol, finalAlpha);
 }

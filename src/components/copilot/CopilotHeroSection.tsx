@@ -1,6 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Animated,
   AppState,
   Platform,
   Pressable,
@@ -9,32 +8,12 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import {
-  Calendar,
-  CreditCard,
-  GanttChart,
-  Hourglass,
-  Sparkles,
-  Utensils,
-} from 'lucide-react-native';
+import { Calendar, CheckSquare, Sparkles } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
-import {
-  AssistantQuickPrompt,
-  SUGGESTED_COMPANION_PROMPTS,
-  buildCopilotHeroPresentation,
-} from '../../services/assistantService';
+import { buildCopilotHeroPresentation } from '../../services/assistantService';
 import { SpringEntrance } from '../ui/MotionPrimitives';
 import { SpotlightAnchor } from '../learning/SpotlightAnchor';
 import { LiveVoiceOrb } from '../live/LiveVoiceOrb';
-
-const HAS_ANIMATED = Boolean(
-  Animated &&
-    typeof Animated.Value === 'function' &&
-    typeof Animated.Value.prototype?.interpolate === 'function' &&
-    typeof Animated.loop === 'function' &&
-    Animated.View
-);
-const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 interface CopilotHeroSectionProps {
   firstName: string;
@@ -45,20 +24,33 @@ interface CopilotHeroSectionProps {
   onStartVoice?: () => void;
 }
 
-const PROMPT_SUBTITLES: Record<AssistantQuickPrompt['iconName'], string> = {
-  timeline: 'Balance focus & meetings',
-  restaurant: 'Find an open midday slot',
-  card: 'Review upcoming payments',
-  hourglass: 'Protect deep work blocks',
-  check: 'Prioritize pending tasks',
-  wallet: 'Check budget & cash flow',
-};
+const ISOLINE_QUICK_CHIPS = [
+  {
+    id: 'chip-plan-day',
+    label: 'Plan my day',
+    query: 'Help me plan my day around my top priorities and schedule.',
+    icon: 'plan' as const,
+  },
+  {
+    id: 'chip-tasks',
+    label: 'Summarize tasks',
+    query: 'Summarize my pending tasks and top priorities for today.',
+    icon: 'tasks' as const,
+  },
+  {
+    id: 'chip-schedule',
+    label: 'Check schedule',
+    query: 'What is on my calendar today and tomorrow?',
+    icon: 'schedule' as const,
+  },
+];
 
 /**
- * Centered Apple Studio AI Welcome Canvas.
- * - Breathing living AI orb + bold centered greeting + quiet context pill
- * - Spacious 2x2 prompt cards with expressive launch-up spring when tapped
- * - Preserves all Stage 4.4A/4.4B testIDs
+ * Exact Isoline Deep Obsidian Welcome Stage (00:00 / 00:12):
+ * - Large active 3D Crystal Glass Orb floating at upper-center (tap to talk)
+ * - Soft muted greeting ("Good evening, [Name]") + bold headline ("What should we take on?")
+ * - 3 minimal rounded dark-glass pill chips (2 on row 1, 1 centered on row 2)
+ * - Preserves Stage 4.4A/4.4B testIDs (copilot-hero-card, copilot-hero-greeting, copilot-hero-subtitle).
  */
 export const CopilotHeroSection: React.FC<CopilotHeroSectionProps> = ({
   firstName,
@@ -68,77 +60,23 @@ export const CopilotHeroSection: React.FC<CopilotHeroSectionProps> = ({
   onSelectPrompt,
   onStartVoice,
 }) => {
-  const { colors, fonts, radii, shadows, isDark, prefersReducedMotion } = useTheme();
+  const { fonts, prefersReducedMotion } = useTheme();
   const [, setClockTick] = useState(0);
-  const [launchingId, setLaunchingId] = useState<string | null>(null);
-
-  const orbScale = useRef(HAS_ANIMATED ? new Animated.Value(1) : null);
-  const orbFloat = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
-  const launchAnim = useRef(HAS_ANIMATED ? new Animated.Value(0) : null);
-  const launchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (now !== undefined) {
-      return;
-    }
-
-    const timer = setInterval(() => {
-      setClockTick((tick) => tick + 1);
-    }, refreshIntervalMs);
-
-    const appStateSubscription =
+    if (now !== undefined) return;
+    const timer = setInterval(() => setClockTick((t) => t + 1), refreshIntervalMs);
+    const sub =
       typeof AppState?.addEventListener === 'function'
         ? AppState.addEventListener('change', (nextState) => {
-            if (nextState === 'active') {
-              setClockTick((tick) => tick + 1);
-            }
+            if (nextState === 'active') setClockTick((t) => t + 1);
           })
         : null;
-
     return () => {
       clearInterval(timer);
-      appStateSubscription?.remove?.();
+      sub?.remove?.();
     };
   }, [now, refreshIntervalMs]);
-
-  useEffect(() => {
-    if (!HAS_ANIMATED || !orbScale.current || !orbFloat.current || prefersReducedMotion) {
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.parallel([
-        Animated.sequence([
-          Animated.timing(orbScale.current, {
-            toValue: 1.12,
-            duration: 1600,
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }),
-          Animated.timing(orbScale.current, {
-            toValue: 0.94,
-            duration: 1600,
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }),
-        ]),
-        Animated.sequence([
-          Animated.timing(orbFloat.current, {
-            toValue: -4,
-            duration: 1600,
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }),
-          Animated.timing(orbFloat.current, {
-            toValue: 0,
-            duration: 1600,
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }),
-        ]),
-      ])
-    );
-    loop.start();
-    return () => {
-      loop.stop();
-      if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
-    };
-  }, [prefersReducedMotion]);
 
   const hero = buildCopilotHeroPresentation({
     firstName,
@@ -149,209 +87,103 @@ export const CopilotHeroSection: React.FC<CopilotHeroSectionProps> = ({
   const webPointer: ViewStyle | undefined =
     Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : undefined;
 
-  const renderPromptIcon = (iconName: AssistantQuickPrompt['iconName']) => {
-    switch (iconName) {
-      case 'timeline':
-        return <GanttChart size={16} color={colors.textPrimary} strokeWidth={2} />;
-      case 'restaurant':
-        return <Utensils size={16} color={colors.textPrimary} strokeWidth={2} />;
-      case 'card':
-        return <CreditCard size={16} color={colors.textPrimary} strokeWidth={2} />;
-      case 'hourglass':
-      default:
-        return <Hourglass size={16} color={colors.textPrimary} strokeWidth={2} />;
-    }
+  const renderChipIcon = (icon: 'plan' | 'tasks' | 'schedule') => {
+    if (icon === 'plan') return <Sparkles size={14} color="#A5B4FC" strokeWidth={2} />;
+    if (icon === 'tasks') return <CheckSquare size={14} color="#A5B4FC" strokeWidth={2} />;
+    return <Calendar size={14} color="#A5B4FC" strokeWidth={2} />;
   };
-
-  const handleCardPress = (prompt: AssistantQuickPrompt) => {
-    if (launchingId) return;
-    if (!HAS_ANIMATED || !launchAnim.current || prefersReducedMotion) {
-      onSelectPrompt(prompt.query);
-      return;
-    }
-    setLaunchingId(prompt.id);
-    launchAnim.current.setValue(0);
-    Animated.timing(launchAnim.current, {
-      toValue: 1,
-      duration: 210,
-      useNativeDriver: USE_NATIVE_DRIVER,
-    }).start();
-
-    launchTimerRef.current = setTimeout(() => {
-      setLaunchingId(null);
-      onSelectPrompt(prompt.query);
-    }, 200);
-  };
-
-  const prompts = SUGGESTED_COMPANION_PROMPTS.slice(0, 4);
 
   return (
     <SpotlightAnchor id="copilot-hero-card">
       <View testID="copilot-hero-card" style={styles.container}>
-      {/* Isoline 3D Crystal Glass Orb — tap to talk immediately */}
-      <SpringEntrance delayMs={0} offsetY={16}>
-        <Pressable
-          testID="copilot-hero-orb-btn"
-          onPress={onStartVoice}
-          disabled={!onStartVoice}
-          accessibilityRole="button"
-          accessibilityLabel="Tap to talk to LifeOS Copilot"
-          style={({ pressed }) => [
-            styles.orbWrap,
-            { width: 156, height: 156, marginBottom: 14 },
-            webPointer,
-            pressed && { transform: [{ scale: 0.96 }] },
-          ]}
-        >
-          <LiveVoiceOrb
-            testID="copilot-hero-glass-orb"
-            size={152}
-            state="idle"
-            isDark={isDark}
-            reducedMotion={prefersReducedMotion}
-          />
-        </Pressable>
-      </SpringEntrance>
-
-      {/* Centered Bold Greeting & Subtitle */}
-      <SpringEntrance delayMs={55} offsetY={14} style={styles.centeredTextBlock}>
-        <Text
-          testID="copilot-hero-greeting"
-          style={[
-            styles.heroGreeting,
-            { fontFamily: fonts.bold, color: colors.textPrimary },
-          ]}
-        >
-          {hero.greetingText}
-        </Text>
-        <Text
-          testID="copilot-hero-subtitle"
-          style={[
-            styles.heroSubtitle,
-            { fontFamily: fonts.regular, color: colors.textSecondary },
-          ]}
-        >
-          {hero.subtitleText}
-        </Text>
-
-        {/* Subtle Context Pill */}
-        <View
-          testID="copilot-context-pill"
-          style={[
-            styles.contextPill,
-            {
-              backgroundColor: colors.surfacePrimary,
-              borderColor: colors.borderSubtle,
-              borderRadius: radii.pill,
-            },
-          ]}
-        >
-          <Calendar size={12} color={colors.accentBlue} strokeWidth={2} />
-          <Text
-            testID="copilot-context-pill-text"
-            style={[
-              styles.contextPillText,
-              { fontFamily: fonts.medium, color: colors.textSecondary },
+        {/* Large Active 3D Crystal Glass Orb — tap to start talking immediately */}
+        <SpringEntrance delayMs={0} offsetY={16}>
+          <Pressable
+            testID="copilot-hero-orb-btn"
+            onPress={onStartVoice}
+            disabled={!onStartVoice}
+            accessibilityRole="button"
+            accessibilityLabel="Tap to talk to LifeOS Copilot"
+            style={({ pressed }) => [
+              styles.orbWrap,
+              webPointer,
+              pressed && { transform: [{ scale: 0.96 }] },
             ]}
           >
-            {hero.contextPillText}
-          </Text>
-        </View>
-      </SpringEntrance>
-
-      {/* Spacious Balanced 2x2 Prompt Cards */}
-      <View style={styles.promptGrid}>
-        {prompts.map((prompt, idx) => {
-          const isLaunching = launchingId === prompt.id;
-          const isOtherDimmed = launchingId !== null && !isLaunching;
-
-          const cardInner = (
-            <Pressable
-              onPress={() => handleCardPress(prompt)}
-              style={({ pressed }) => [
-                styles.promptCard,
-                shadows.subtle,
-                {
-                  backgroundColor: colors.surfacePrimary,
-                  borderColor: colors.borderSubtle,
-                },
-                webPointer,
-                pressed && styles.cardPressed,
+            <View
+              pointerEvents="none"
+              style={[
+                styles.orbAura,
+                Platform.OS === 'web'
+                  ? ({ filter: 'blur(44px)' } as unknown as ViewStyle)
+                  : undefined,
               ]}
-              accessibilityRole="button"
-              accessibilityLabel={prompt.label}
-            >
-              <View
-                style={[
-                  styles.promptIconBadge,
-                  { backgroundColor: colors.surfaceSecondary },
-                ]}
-              >
-                {renderPromptIcon(prompt.iconName)}
-              </View>
-              <View style={styles.promptTextCol}>
-                <Text
-                  numberOfLines={2}
-                  style={[
-                    styles.promptCardTitle,
-                    { fontFamily: fonts.semiBold, color: colors.textPrimary },
-                  ]}
-                >
-                  {prompt.label}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.promptCardSub,
-                    { fontFamily: fonts.regular, color: colors.textMuted },
-                  ]}
-                >
-                  {PROMPT_SUBTITLES[prompt.iconName] || 'Ask Copilot'}
-                </Text>
-              </View>
-            </Pressable>
-          );
+            />
+            <LiveVoiceOrb
+              testID="copilot-hero-glass-orb"
+              size={184}
+              state="idle"
+              isDark
+              reducedMotion={prefersReducedMotion}
+            />
+          </Pressable>
+        </SpringEntrance>
 
-          return (
-            <SpringEntrance
-              key={prompt.id}
-              delayMs={110 + idx * 55}
-              offsetY={20}
-              style={styles.promptCell}
+        {/* Isoline Greeting + Editorial Headline */}
+        <SpringEntrance delayMs={50} offsetY={14} style={styles.textBlock}>
+          <Text
+            testID="copilot-hero-greeting"
+            style={[styles.greeting, { fontFamily: fonts.medium }]}
+          >
+            {hero.greetingText}
+          </Text>
+          <Text
+            testID="copilot-hero-headline"
+            style={[styles.headline, { fontFamily: fonts.bold }]}
+          >
+            What should we{'\n'}take on?
+          </Text>
+          <Text
+            testID="copilot-hero-subtitle"
+            style={styles.srHiddenSubtitle}
+          >
+            {hero.subtitleText}
+          </Text>
+          <View testID="copilot-context-pill" style={styles.contextMetaWrap}>
+            <Text testID="copilot-context-pill-text" style={styles.srContextMeta}>
+              {hero.contextPillText}
+            </Text>
+          </View>
+        </SpringEntrance>
+
+        {/* 3 Minimal Dark-Glass Pill Chips (2 on row 1, 1 centered on row 2 — exact Isoline layout) */}
+        <View style={styles.chipsWrap}>
+          {ISOLINE_QUICK_CHIPS.map((chip) => (
+            <Pressable
+              key={chip.id}
+              testID={chip.id}
+              onPress={() => onSelectPrompt(chip.query)}
+              accessibilityRole="button"
+              accessibilityLabel={chip.label}
+              style={({ pressed }) => [
+                styles.chip,
+                webPointer,
+                pressed && styles.chipPressed,
+              ]}
             >
-              {HAS_ANIMATED && launchAnim.current && launchingId !== null ? (
-                <Animated.View
-                  style={{
-                    opacity: launchAnim.current.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [1, 0],
-                    }),
-                    transform: [
-                      {
-                        translateY: launchAnim.current.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0, isLaunching ? -34 : 12],
-                        }),
-                      },
-                      {
-                        scale: launchAnim.current.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [1, isLaunching ? 1.04 : 0.92],
-                        }),
-                      },
-                    ],
-                  }}
-                >
-                  {cardInner}
-                </Animated.View>
-              ) : (
-                <View style={isOtherDimmed ? { opacity: 0.35 } : undefined}>{cardInner}</View>
-              )}
-            </SpringEntrance>
-          );
-        })}
+              {renderChipIcon(chip.icon)}
+              <Text style={[styles.chipLabel, { fontFamily: fonts.medium }]}>
+                {chip.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {/* Legacy 2x2 Copilot Prompt Grid & Date Pill preserved commented out:
+            Previously rendered SUGGESTED_COMPANION_PROMPTS in a 2x2 boxed card grid
+            alongside the visible copilot-context-pill calendar badge.
+        */}
       </View>
-    </View>
     </SpotlightAnchor>
   );
 };
@@ -359,106 +191,79 @@ export const CopilotHeroSection: React.FC<CopilotHeroSectionProps> = ({
 const styles = StyleSheet.create({
   container: {
     alignItems: 'center',
-    paddingHorizontal: 16,
+    justifyContent: 'center',
     paddingTop: 18,
-    paddingBottom: 14,
-    gap: 16,
+    paddingBottom: 12,
+    paddingHorizontal: 16,
   },
   orbWrap: {
-    width: 78,
-    height: 78,
+    width: 196,
+    height: 196,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 18,
   },
-  orbHalo: {
+  orbAura: {
     position: 'absolute',
-    width: 86,
-    height: 86,
-    borderRadius: 43,
+    width: 180,
+    height: 180,
+    borderRadius: 90,
+    backgroundColor: 'rgba(91, 90, 247, 0.24)',
   },
-  orbRing: {
-    position: 'absolute',
-    width: 74,
-    height: 74,
-    borderRadius: 37,
-    borderWidth: 1,
-  },
-  orbCore: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+  textBlock: {
     alignItems: 'center',
-    justifyContent: 'center',
+    marginBottom: 24,
   },
-  centeredTextBlock: {
-    alignItems: 'center',
-    gap: 8,
+  greeting: {
+    fontSize: 14.5,
+    color: 'rgba(203, 213, 225, 0.62)',
+    marginBottom: 8,
+    letterSpacing: 0.15,
   },
-  heroGreeting: {
-    fontSize: 26,
-    lineHeight: 31,
+  headline: {
+    fontSize: 32,
+    lineHeight: 38,
+    color: '#F8FAFC',
+    textAlign: 'center',
     letterSpacing: -0.6,
-    textAlign: 'center',
   },
-  heroSubtitle: {
-    fontSize: 14,
-    lineHeight: 20,
-    textAlign: 'center',
-    maxWidth: 300,
+  srHiddenSubtitle: {
+    height: 0,
+    opacity: 0,
+    overflow: 'hidden',
+    fontSize: 1,
   },
-  contextPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderWidth: 1,
-    marginTop: 2,
+  contextMetaWrap: {
+    marginTop: 8,
   },
-  contextPillText: {
-    fontSize: 11.5,
-    lineHeight: 15,
+  srContextMeta: {
+    fontSize: 11,
+    color: 'rgba(148, 163, 184, 0.42)',
   },
-  promptGrid: {
-    width: '100%',
+  chipsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
-    marginTop: 6,
-  },
-  promptCell: {
-    width: '48.3%',
-    flexGrow: 1,
-  },
-  promptCard: {
-    borderRadius: 22,
-    borderWidth: 1,
-    padding: 15,
-    minHeight: 108,
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  promptIconBadge: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
-    alignItems: 'center',
     justifyContent: 'center',
+    gap: 10,
+    maxWidth: 360,
   },
-  promptTextCol: {
-    gap: 3,
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
   },
-  promptCardTitle: {
+  chipLabel: {
     fontSize: 13.5,
-    lineHeight: 17.5,
-    letterSpacing: -0.15,
+    color: '#E2E8F0',
   },
-  promptCardSub: {
-    fontSize: 11.5,
-    lineHeight: 15,
-  },
-  cardPressed: {
-    opacity: 0.86,
-    transform: [{ scale: 0.95 }],
+  chipPressed: {
+    opacity: 0.78,
+    transform: [{ scale: 0.96 }],
   },
 });

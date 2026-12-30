@@ -22,9 +22,9 @@ interface CopilotVoiceStageProps {
 }
 
 /**
- * Isoline-inspired Voice Stage rendered directly inside Copilot.
- * - Listening: large 3D Crystal Glass Orb + progressive spoken transcript + Keyboard / Mic / Close dock.
- * - Thinking: spoken prompt slides into a sleek top bubble while the orb swirls with a quiet status line.
+ * Exact Deep Obsidian Isoline Voice Stage (00:01–00:05):
+ * - Listening: Large high-activity 3D Glass Orb + "Listening" + progressive bright-to-muted caption + [Keyboard · Glowing Mic · ×].
+ * - Thinking: Spoken prompt slides into a right-aligned dark-glass bubble at top while orb swirls over quiet status text.
  */
 export const CopilotVoiceStage: React.FC<CopilotVoiceStageProps> = ({
   state,
@@ -38,13 +38,10 @@ export const CopilotVoiceStage: React.FC<CopilotVoiceStageProps> = ({
   onToggleMute,
   onCloseVoice,
 }) => {
-  const { isDark, colors, fonts, prefersReducedMotion } = useTheme();
+  const { fonts, prefersReducedMotion } = useTheme();
 
   const progressive = useMemo(
-    () =>
-      splitProgressiveCaption(
-        transcript || 'Say what you want to plan, schedule, or add...'
-      ),
+    () => splitProgressiveCaption(transcript || ''),
     [transcript]
   );
 
@@ -57,64 +54,32 @@ export const CopilotVoiceStage: React.FC<CopilotVoiceStageProps> = ({
         } as unknown as ViewStyle)
       : undefined;
 
-  const glassSurface = isDark
-    ? 'rgba(255, 255, 255, 0.08)'
-    : 'rgba(255, 255, 255, 0.72)';
-  const glassBorder = isDark
-    ? 'rgba(255, 255, 255, 0.14)'
-    : 'rgba(15, 23, 42, 0.1)';
-
-  const spillStrength = Math.min(1, 0.25 + audioLevel * 0.75);
+  const spillStrength = Math.min(1, 0.3 + audioLevel * 0.7);
   const spillColor =
     state === 'error'
-      ? `rgba(225, 29, 72, ${(spillStrength * 0.28).toFixed(2)})`
-      : isDark
-      ? `rgba(99, 102, 241, ${(spillStrength * 0.34).toFixed(2)})`
-      : `rgba(79, 70, 229, ${(spillStrength * 0.2).toFixed(2)})`;
+      ? `rgba(225, 29, 72, ${(spillStrength * 0.34).toFixed(2)})`
+      : `rgba(99, 102, 241, ${(spillStrength * 0.4).toFixed(2)})`;
 
   const isThinking = state === 'thinking';
 
   return (
     <View testID="copilot-voice-stage" style={styles.container}>
-      {/* Top status or sliding user bubble while thinking (Isoline 00:05) */}
+      {/* Top area: quiet "Listening" OR right-aligned user bubble when thinking (00:05) */}
       <View style={styles.topArea}>
         {isThinking && submittedPrompt ? (
-          <View
-            testID="copilot-voice-submitted-bubble"
-            style={[
-              styles.submittedBubble,
-              {
-                backgroundColor: isDark
-                  ? 'rgba(255, 255, 255, 0.08)'
-                  : 'rgba(15, 23, 42, 0.06)',
-                borderColor: glassBorder,
-              },
-            ]}
-          >
-            <Text
-              numberOfLines={3}
-              style={[
-                styles.submittedBubbleText,
-                { fontFamily: fonts.medium, color: colors.textPrimary },
-              ]}
-            >
+          <View testID="copilot-voice-submitted-bubble" style={styles.submittedBubble}>
+            <Text numberOfLines={3} style={[styles.submittedBubbleText, { fontFamily: fonts.medium }]}>
               {submittedPrompt}
             </Text>
           </View>
         ) : (
-          <Text
-            testID="copilot-voice-status"
-            style={[
-              styles.statusText,
-              { fontFamily: fonts.medium, color: colors.textMuted },
-            ]}
-          >
+          <Text testID="copilot-voice-status" style={[styles.statusText, { fontFamily: fonts.medium }]}>
             {statusLabel}
           </Text>
         )}
       </View>
 
-      {/* Centerpiece 3D Crystal Glass Orb + soft voice-reactive light spill */}
+      {/* Centerpiece High-Activity 3D Crystal Glass Orb + Voice-Reactive Indigo Light Spill */}
       <View style={styles.orbCenter}>
         <View
           pointerEvents="none"
@@ -122,10 +87,10 @@ export const CopilotVoiceStage: React.FC<CopilotVoiceStageProps> = ({
             styles.lightSpill,
             {
               backgroundColor: spillColor,
-              transform: [{ scale: 0.92 + audioLevel * 0.28 }],
+              transform: [{ scale: 0.94 + audioLevel * 0.3 }],
             },
             Platform.OS === 'web'
-              ? ({ filter: 'blur(48px)' } as unknown as ViewStyle)
+              ? ({ filter: 'blur(52px)' } as unknown as ViewStyle)
               : undefined,
           ]}
         />
@@ -136,25 +101,22 @@ export const CopilotVoiceStage: React.FC<CopilotVoiceStageProps> = ({
           accessibilityLabel={`LifeOS voice orb, ${state}`}
         >
           <LiveVoiceOrb
-            size={isThinking ? 196 : 224}
+            size={isThinking ? 204 : 232}
             state={state}
             audioLevel={audioLevel}
-            isDark={isDark}
+            isDark
             reducedMotion={prefersReducedMotion}
             testID="copilot-voice-main-orb"
           />
         </Pressable>
       </View>
 
-      {/* Progressive spoken caption OR subtle thinking status */}
+      {/* Progressive spoken caption OR quiet thinking label */}
       <View style={styles.captionWrap}>
         {isThinking ? (
           <Text
             testID="copilot-voice-thinking-caption"
-            style={[
-              styles.thinkingCaption,
-              { fontFamily: fonts.medium, color: colors.textMuted },
-            ]}
+            style={[styles.thinkingCaption, { fontFamily: fonts.medium }]}
           >
             {statusLabel}
           </Text>
@@ -167,28 +129,12 @@ export const CopilotVoiceStage: React.FC<CopilotVoiceStageProps> = ({
             {transcript ? (
               <>
                 {progressive.dimmedPrefix ? (
-                  <Text style={{ color: colors.textPrimary }}>
-                    {progressive.dimmedPrefix}
-                  </Text>
+                  <Text style={styles.transcriptBright}>{progressive.dimmedPrefix}</Text>
                 ) : null}
-                <Text
-                  style={{
-                    color: isDark
-                      ? 'rgba(203, 213, 225, 0.72)'
-                      : 'rgba(15, 23, 42, 0.56)',
-                  }}
-                >
-                  {progressive.highlightedSuffix}
-                </Text>
+                <Text style={styles.transcriptTrailing}>{progressive.highlightedSuffix}</Text>
               </>
             ) : (
-              <Text
-                style={{
-                  color: isDark
-                    ? 'rgba(203, 213, 225, 0.5)'
-                    : 'rgba(15, 23, 42, 0.44)',
-                }}
-              >
+              <Text style={styles.transcriptPlaceholder}>
                 Say what you want to plan, schedule, or add...
               </Text>
             )}
@@ -196,21 +142,16 @@ export const CopilotVoiceStage: React.FC<CopilotVoiceStageProps> = ({
         )}
       </View>
 
-      {/* Minimal Isoline bottom dock: Keyboard · Glowing Mic/Send · Close (plus mute toggle) */}
+      {/* Exact Isoline bottom voice dock: [Keyboard] · [Glowing Mic] · [×] */}
       <View style={styles.controlsRow}>
         <Pressable
           testID="copilot-voice-keyboard-btn"
           onPress={onSwitchToKeyboard}
           accessibilityRole="button"
           accessibilityLabel="Switch to keyboard typing"
-          style={({ pressed }) => [
-            styles.sideBtn,
-            { backgroundColor: glassSurface, borderColor: glassBorder },
-            webGlass,
-            pressed && styles.pressed,
-          ]}
+          style={({ pressed }) => [styles.sideBtn, webGlass, pressed && styles.pressed]}
         >
-          <Keyboard size={19} color={colors.textPrimary} strokeWidth={2} />
+          <Keyboard size={19} color="#E2E8F0" strokeWidth={2} />
         </Pressable>
 
         <Pressable
@@ -222,12 +163,9 @@ export const CopilotVoiceStage: React.FC<CopilotVoiceStageProps> = ({
           }
           style={({ pressed }) => [
             styles.micCircle,
-            {
-              backgroundColor: state === 'listening' ? '#6366F1' : '#4F46E5',
-            },
             Platform.OS === 'web'
               ? ({
-                  boxShadow: `0 10px 30px ${spillColor}, 0 0 0 1.5px rgba(165, 180, 252, 0.55)`,
+                  boxShadow: `0 10px 32px ${spillColor}, 0 0 0 1.5px rgba(165, 180, 252, 0.55)`,
                   cursor: 'pointer',
                 } as unknown as ViewStyle)
               : undefined,
@@ -246,18 +184,13 @@ export const CopilotVoiceStage: React.FC<CopilotVoiceStageProps> = ({
           onPress={onCloseVoice}
           accessibilityRole="button"
           accessibilityLabel="Exit voice mode"
-          style={({ pressed }) => [
-            styles.sideBtn,
-            { backgroundColor: glassSurface, borderColor: glassBorder },
-            webGlass,
-            pressed && styles.pressed,
-          ]}
+          style={({ pressed }) => [styles.sideBtn, webGlass, pressed && styles.pressed]}
         >
-          <X size={20} color={colors.textPrimary} strokeWidth={2.2} />
+          <X size={20} color="#E2E8F0" strokeWidth={2.2} />
         </Pressable>
       </View>
 
-      {/* Quiet secondary speaker mute pill */}
+      {/* Quiet secondary speaker mute toggle */}
       <Pressable
         testID="copilot-voice-mute-btn"
         onPress={onToggleMute}
@@ -266,11 +199,11 @@ export const CopilotVoiceStage: React.FC<CopilotVoiceStageProps> = ({
         style={styles.muteRow}
       >
         {voiceMuted ? (
-          <VolumeX size={13} color={colors.textMuted} strokeWidth={2} />
+          <VolumeX size={13} color="rgba(148, 163, 184, 0.72)" strokeWidth={2} />
         ) : (
-          <Volume2 size={13} color={colors.textMuted} strokeWidth={2} />
+          <Volume2 size={13} color="rgba(148, 163, 184, 0.72)" strokeWidth={2} />
         )}
-        <Text style={[styles.muteLabel, { fontFamily: fonts.medium, color: colors.textMuted }]}>
+        <Text style={[styles.muteLabel, { fontFamily: fonts.medium }]}>
           {voiceMuted ? 'Spoken replies off' : 'Spoken replies on'}
         </Text>
       </Pressable>
@@ -286,6 +219,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     paddingTop: 14,
     paddingBottom: 18,
+    backgroundColor: '#09090E',
   },
   topArea: {
     width: '100%',
@@ -295,6 +229,7 @@ const styles = StyleSheet.create({
   },
   statusText: {
     fontSize: 15,
+    color: 'rgba(203, 213, 225, 0.68)',
     letterSpacing: 0.2,
   },
   submittedBubble: {
@@ -303,12 +238,15 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderBottomRightRadius: 6,
     borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
     paddingHorizontal: 16,
     paddingVertical: 11,
   },
   submittedBubbleText: {
     fontSize: 15,
     lineHeight: 21,
+    color: '#F8FAFC',
   },
   orbCenter: {
     alignItems: 'center',
@@ -317,9 +255,9 @@ const styles = StyleSheet.create({
   },
   lightSpill: {
     position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
+    width: 230,
+    height: 230,
+    borderRadius: 115,
   },
   captionWrap: {
     width: '100%',
@@ -335,8 +273,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     letterSpacing: -0.25,
   },
+  transcriptBright: {
+    color: '#F8FAFC',
+  },
+  transcriptTrailing: {
+    color: 'rgba(203, 213, 225, 0.62)',
+  },
+  transcriptPlaceholder: {
+    color: 'rgba(148, 163, 184, 0.5)',
+  },
   thinkingCaption: {
     fontSize: 15,
+    color: 'rgba(203, 213, 225, 0.62)',
     textAlign: 'center',
     letterSpacing: 0.15,
   },
@@ -352,6 +300,8 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 24,
     borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -359,12 +309,13 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
+    backgroundColor: '#5B5AF7',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#4F46E5',
+    shadowColor: '#5B5AF7',
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.42,
-    shadowRadius: 22,
+    shadowOpacity: 0.48,
+    shadowRadius: 24,
     elevation: 12,
   },
   muteRow: {
@@ -375,6 +326,7 @@ const styles = StyleSheet.create({
   },
   muteLabel: {
     fontSize: 12,
+    color: 'rgba(148, 163, 184, 0.72)',
   },
   pressed: {
     opacity: 0.84,
