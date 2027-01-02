@@ -268,6 +268,7 @@ function loadCopilotUiHarness() {
   const prevTsxExt = require.extensions['.tsx'];
 
   const pressHandlers = new Map();
+  const textInputs = new Map();
   const mockIcons = new Proxy(
     {},
     {
@@ -303,7 +304,19 @@ function loadCopilotUiHarness() {
         props.testID ? { 'data-testid': props.testID } : null,
         props.children || null
       ),
-    TextInput: () => React.createElement('rn-textinput', null),
+    TextInput: (props) => {
+      if (props.testID) {
+        textInputs.set(props.testID, {
+          onChangeText: props.onChangeText,
+          onSubmitEditing: props.onSubmitEditing,
+          value: props.value,
+        });
+      }
+      return React.createElement(
+        'rn-textinput',
+        props.testID ? { 'data-testid': props.testID } : null
+      );
+    },
     Image: () => React.createElement('rn-image', null),
     ActivityIndicator: (props) =>
       React.createElement('rn-activity', props.testID ? { 'data-testid': props.testID } : null),
@@ -382,6 +395,8 @@ function loadCopilotUiHarness() {
   try {
     const pathsToReset = [
       '../src/app/copilot.tsx',
+      '../src/components/live/LiveActionCard.tsx',
+      '../src/components/live/LiveVoiceOrb.tsx',
       '../src/components/copilot/CopilotHeroSection.tsx',
       '../src/components/copilot/CopilotTopBar.tsx',
       '../src/components/copilot/ProactiveInsightBanner.tsx',
@@ -403,6 +418,7 @@ function loadCopilotUiHarness() {
       CopilotMessageItem,
       PendingTaskActionCard,
       getPressHandler: (testId) => pressHandlers.get(testId),
+      getTextInput: (testId) => textInputs.get(testId),
       clearPressHandlers: () => pressHandlers.clear(),
     };
   } finally {
@@ -1508,7 +1524,7 @@ test('Stage 5.0-M3 Frontend AI Task Action Confirmation Tests', async (suite) =>
 
     const dom = installDomStub();
     const root = ReactDOMClient.createRoot(dom.rootNode);
-    const { CopilotScreen, getPressHandler, clearPressHandlers } = loadCopilotUiHarness();
+    const { CopilotScreen, getPressHandler, getTextInput, clearPressHandlers } = loadCopilotUiHarness();
     let latestCtx = null;
 
     function ScreenHarness() {
@@ -1528,23 +1544,25 @@ test('Stage 5.0-M3 Frontend AI Task Action Confirmation Tests', async (suite) =>
       clearPressHandlers();
 
       await React.act(async () => {
-        await latestCtx.sendChatMessage('Remind me to renew my passport');
+        getTextInput('copilot-live-text-input').onChangeText('Remind me to renew my passport');
+        await flushReact(2);
       });
       await React.act(async () => {
-        await new Promise((r) => setTimeout(r, 450));
+        await getPressHandler('copilot-live-send-btn').onPress();
+        await flushReact(4);
       });
 
       const renderedBeforeConfirm = collectDomText(dom.rootNode);
-      assert.ok(renderedBeforeConfirm.includes('This Task will only be created after you confirm.'));
+      assert.ok(findNodeByTestId(dom.rootNode, 'live-action-card-act-screen-1'));
       assert.ok(renderedBeforeConfirm.includes('Renew passport'));
       assert.strictEqual(latestCtx.tasks.length, initialCount);
 
-      const confirmHandler = getPressHandler('confirm-pending-task-btn');
+      const confirmHandler = getPressHandler('live-action-confirm-act-screen-1');
       assert.ok(confirmHandler && confirmHandler.disabled === false);
 
       await React.act(async () => {
         await confirmHandler.onPress();
-        await flushReact(2);
+        await flushReact(4);
       });
 
       assert.strictEqual(confirmPosted, 1);
@@ -1555,9 +1573,9 @@ test('Stage 5.0-M3 Frontend AI Task Action Confirmation Tests', async (suite) =>
       assert.strictEqual(createdTask.syncStatus, 'synced');
 
       const renderedAfterConfirm = collectDomText(dom.rootNode);
-      assert.ok(renderedAfterConfirm.includes('Created'));
+      assert.ok(renderedAfterConfirm.includes('Done') || renderedAfterConfirm.includes('Created'));
       assert.ok(renderedAfterConfirm.includes('Created "Renew passport"'));
-      assert.strictEqual(findNodeByTestId(dom.rootNode, 'confirm-pending-task-btn'), null);
+      assert.strictEqual(findNodeByTestId(dom.rootNode, 'live-action-confirm-act-screen-1'), null);
     } finally {
       await React.act(async () => {
         root.unmount();
@@ -1891,13 +1909,24 @@ test('Stage 5.0-M3 Frontend AI Task Action Confirmation Tests', async (suite) =>
 
     const dom = installDomStub();
     const root = ReactDOMClient.createRoot(dom.rootNode);
-    const { CopilotScreen, getPressHandler, clearPressHandlers } = loadCopilotUiHarness();
+    const { CopilotScreen, getPressHandler, getTextInput, clearPressHandlers } = loadCopilotUiHarness();
     let latestCtx = null;
 
     function M4Harness() {
       latestCtx = useLifeOS();
       return React.createElement(CopilotScreen);
     }
+
+    const sendLivePrompt = async (prompt) => {
+      await React.act(async () => {
+        getTextInput('copilot-live-text-input').onChangeText(prompt);
+        await flushReact(2);
+      });
+      await React.act(async () => {
+        await getPressHandler('copilot-live-send-btn').onPress();
+        await flushReact(4);
+      });
+    };
 
     try {
       await React.act(async () => {
@@ -1912,22 +1941,17 @@ test('Stage 5.0-M3 Frontend AI Task Action Confirmation Tests', async (suite) =>
 
       // Scenario A: Proposal 1 -> cancel -> task stays incomplete
       clearPressHandlers();
-      await React.act(async () => {
-        await latestCtx.sendChatMessage('Mark File expense report done');
-      });
-      await React.act(async () => {
-        await new Promise((r) => setTimeout(r, 450));
-      });
+      await sendLivePrompt('Mark File expense report done');
       assert.strictEqual(
         latestCtx.tasks.find((t) => t.id === targetClientId).completed,
         false,
         'Preview must NOT complete the task before confirmation'
       );
-      const cancelBtn = getPressHandler('cancel-pending-task-btn');
+      const cancelBtn = getPressHandler('live-action-cancel-act-m4-1');
       assert.ok(cancelBtn);
       await React.act(async () => {
         await cancelBtn.onPress();
-        await flushReact(2);
+        await flushReact(3);
       });
       assert.strictEqual(cancelCalls, 1);
       assert.strictEqual(confirmCalls, 0);
@@ -1972,21 +1996,16 @@ test('Stage 5.0-M3 Frontend AI Task Action Confirmation Tests', async (suite) =>
         releaseConfirm = resolve;
       });
       clearPressHandlers();
-      await React.act(async () => {
-        await latestCtx.sendChatMessage('Complete File expense report now');
-      });
-      await React.act(async () => {
-        await new Promise((r) => setTimeout(r, 450));
-      });
-      const confirmBtn = getPressHandler('confirm-pending-task-btn');
-      const liveMsg = latestCtx.chatMessages[latestCtx.chatMessages.length - 1];
+      await sendLivePrompt('Complete File expense report now');
+      const confirmBtn = getPressHandler('live-action-confirm-act-m4-4');
+      assert.ok(confirmBtn);
       const callsBeforeClick = confirmCalls;
 
       let p1;
       let p2;
       await React.act(async () => {
         p1 = confirmBtn.onPress();
-        p2 = latestCtx.confirmPendingAction(liveMsg.id, liveMsg.pendingAction.actionId);
+        p2 = confirmBtn.onPress();
         await flushReact(1);
       });
       assert.strictEqual(confirmCalls, callsBeforeClick + 1, 'Duplicate confirm clicks must be deduplicated');
@@ -1995,7 +2014,7 @@ test('Stage 5.0-M3 Frontend AI Task Action Confirmation Tests', async (suite) =>
         releaseConfirm();
         holdConfirm = null;
         await Promise.all([p1, p2]);
-        await flushReact(2);
+        await flushReact(3);
       });
 
       const targetAfter = latestCtx.tasks.find((t) => t.id === targetClientId);

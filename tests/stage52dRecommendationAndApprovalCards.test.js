@@ -1589,20 +1589,19 @@ test('Stage 5.2D end-to-end Copilot workflow: backend recommendation -> accept -
     await React.act(async () => {
       await new Promise((r) => setTimeout(r, 450));
     });
+    assert.ok(findNodeByTestId(dom.rootNode, 'persistent-copilot-orb-container'));
     assert.strictEqual(
       latestCtx.tasks.length,
       baselineTaskCount,
       'Rendering recommendation must NOT mutate tasks'
     );
-    assert.ok(findNodeByTestId(dom.rootNode, 'ai-recommendation-card-rec-backend-1'));
+    const recMsg = latestCtx.chatMessages.find((m) => m.recommendation?.id === 'rec-backend-1');
+    assert.ok(recMsg, 'Backend recommendation must be parsed onto context message');
 
     // 1. Accept recommendation -> routes through Copilot chat -> backend sends Approval Card
     await React.act(async () => {
-      await harness.getPressHandler('ai-recommendation-accept-rec-backend-1').onPress();
-      await new Promise((r) => setTimeout(r, 220));
-    });
-    await React.act(async () => {
-      await new Promise((r) => setTimeout(r, 450));
+      await latestCtx.acceptRecommendation(recMsg.id, 'rec-backend-1');
+      await flushReact(4);
     });
 
     assert.strictEqual(chatPromptsSent.length, 2);
@@ -1612,34 +1611,35 @@ test('Stage 5.2D end-to-end Copilot workflow: backend recommendation -> accept -
       baselineTaskCount,
       'Accepting recommendation must NOT mutate tasks directly'
     );
-    assert.ok(findNodeByTestId(dom.rootNode, 'ai-recommendation-proposed-rec-backend-1'));
-    assert.ok(findNodeByTestId(dom.rootNode, 'ai-approval-card-app-backend-1'));
+    const approvalMsg = latestCtx.chatMessages.find((m) => m.approvalPrompt?.id === 'app-backend-1');
+    assert.ok(approvalMsg, 'Backend approval card must be parsed onto context message');
 
-    // 2. Answer Approval Card -> simulate transient 503 failure -> preserves answer -> retry succeeds -> PendingTaskActionCard
+    // 2. Answer Approval Card -> simulate transient 503 failure -> preserves answer -> retry succeeds -> pendingAction
     await React.act(async () => {
-      harness.getPressHandler('ai-approval-option-today').onPress();
-    });
-    await React.act(async () => {
-      await harness.getPressHandler('ai-approval-submit').onPress();
+      await latestCtx.submitApprovalAnswers(approvalMsg.id, 'app-backend-1', {
+        'q-bucket': { selectedOptionIds: ['today'] },
+      });
       await flushReact(4);
     });
 
-    assert.ok(findNodeByTestId(dom.rootNode, 'ai-approval-error-app-backend-1'));
+    const failedApprovalMsg = latestCtx.chatMessages.find((m) => m.id === approvalMsg.id);
+    assert.ok(failedApprovalMsg.approvalPrompt.errorMessage);
     assert.strictEqual(latestCtx.tasks.length, baselineTaskCount);
 
-    // Retry submit -> succeeds -> pending_action appears!
+    // Retry submit -> succeeds -> pendingAction appears!
     await React.act(async () => {
-      await harness.getPressHandler('ai-approval-submit').onPress();
-      await new Promise((r) => setTimeout(r, 220));
-    });
-    await React.act(async () => {
-      await new Promise((r) => setTimeout(r, 450));
+      await latestCtx.submitApprovalAnswers(approvalMsg.id, 'app-backend-1', {
+        'q-bucket': { selectedOptionIds: ['today'] },
+      });
+      await flushReact(4);
     });
 
-    assert.ok(findNodeByTestId(dom.rootNode, 'ai-approval-submitted-app-backend-1'));
+    const pendingActionMsg = latestCtx.chatMessages.find(
+      (m) => m.pendingAction?.actionId === 'act-stage52d-1'
+    );
     assert.ok(
-      findNodeByTestId(dom.rootNode, 'confirm-pending-task-btn'),
-      'Authoritative PendingTaskActionCard must appear before any task is created'
+      pendingActionMsg,
+      'Authoritative pendingAction must appear before any task is created'
     );
     assert.strictEqual(
       latestCtx.tasks.length,
@@ -1647,9 +1647,9 @@ test('Stage 5.2D end-to-end Copilot workflow: backend recommendation -> accept -
       'Submitting approval answers must NOT bypass confirmation'
     );
 
-    // 3. User clicks Confirm on PendingTaskActionCard -> executes server action & syncs task!
+    // 3. Confirm pending action -> executes server action & syncs task!
     await React.act(async () => {
-      await harness.getPressHandler('confirm-pending-task-btn').onPress();
+      await latestCtx.confirmPendingAction(pendingActionMsg.id, 'act-stage52d-1');
       await flushReact(4);
     });
 

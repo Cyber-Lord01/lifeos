@@ -996,6 +996,20 @@ class TestStage4DomainServicesAndPrivacy(unittest.TestCase):
         self.assertFalse(prod_perms.ephemeral_mode)
 
         headers = self._register_and_login_headers("ai_fail_closed@example.com")
+        disable_res = self.client.put(
+            "/api/v1/ai/permissions",
+            json={
+                "allow_tasks_context": False,
+                "allow_tasks_write": False,
+                "allow_calendar_context": False,
+                "allow_calendar_write": False,
+                "allow_finance_context": False,
+                "allow_private_notes": False,
+                "allow_personal_context": False,
+            },
+            headers=headers,
+        )
+        self.assertEqual(disable_res.status_code, 200)
         for scope in ("tasks", "calendar", "habits", "preferences", "finance"):
             res = self.client.post(
                 "/api/v1/ai/chat",

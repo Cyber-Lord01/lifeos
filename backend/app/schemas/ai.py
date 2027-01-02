@@ -265,13 +265,78 @@ class AIDeleteCalendarEventPendingActionResponse(BaseModel):
     proposed_calendar_event_delete: AIPendingCalendarEventDeleteProposalResponse
 
 
+class AIPendingTaskUpdateProposalResponse(BaseModel):
+    task_id: int
+    client_id: str
+    title: str
+    before: Dict[str, Any] = Field(default_factory=dict)
+    after: Dict[str, Any] = Field(default_factory=dict)
+    changed_fields: List[str] = Field(default_factory=list)
+
+
+class AIUpdateTaskPendingActionResponse(BaseModel):
+    action_id: str
+    action_type: Literal["update_task"] = "update_task"
+    status: Literal["pending"] = "pending"
+    expires_at: datetime
+    proposed_task_update: AIPendingTaskUpdateProposalResponse
+
+
+class AIPendingDraftMessageProposalResponse(BaseModel):
+    recipient: str
+    channel: Literal["message", "email", "slack", "sms"] = "message"
+    subject: Optional[str] = None
+    body: str
+    delivery_note: str = (
+        "LifeOS prepares and approves message drafts locally. "
+        "External sending requires a connected messaging integration."
+    )
+
+
+class AIDraftMessagePendingActionResponse(BaseModel):
+    action_id: str
+    action_type: Literal["draft_message"] = "draft_message"
+    status: Literal["pending"] = "pending"
+    expires_at: datetime
+    proposed_draft_message: AIPendingDraftMessageProposalResponse
+
+
+class AICreateFinanceTransactionPendingActionResponse(BaseModel):
+    action_id: str
+    action_type: Literal["create_finance_transaction"] = "create_finance_transaction"
+    status: Literal["pending"] = "pending"
+    expires_at: datetime
+    proposed_finance_transaction: Dict[str, Any]
+
+
+class AICreateFinanceBillPendingActionResponse(BaseModel):
+    action_id: str
+    action_type: Literal["create_finance_bill"] = "create_finance_bill"
+    status: Literal["pending"] = "pending"
+    expires_at: datetime
+    proposed_finance_bill: Dict[str, Any]
+
+
+class AICreateFinanceSubscriptionPendingActionResponse(BaseModel):
+    action_id: str
+    action_type: Literal["create_finance_subscription"] = "create_finance_subscription"
+    status: Literal["pending"] = "pending"
+    expires_at: datetime
+    proposed_finance_subscription: Dict[str, Any]
+
+
 AIPendingActionResponse = Annotated[
     Union[
         AICreateTaskPendingActionResponse,
+        AIUpdateTaskPendingActionResponse,
         AICompleteTaskPendingActionResponse,
         AICreateCalendarEventPendingActionResponse,
         AIUpdateCalendarEventPendingActionResponse,
         AIDeleteCalendarEventPendingActionResponse,
+        AIDraftMessagePendingActionResponse,
+        AICreateFinanceTransactionPendingActionResponse,
+        AICreateFinanceBillPendingActionResponse,
+        AICreateFinanceSubscriptionPendingActionResponse,
     ],
     Field(discriminator="action_type"),
 ]
@@ -292,6 +357,7 @@ class AIChatResponse(BaseModel):
     latency_ms: int
     is_mock: bool = False
     pending_action: Optional[AIPendingActionResponse] = None
+    pending_actions: List[AIPendingActionResponse] = Field(default_factory=list)
     task_composer: Optional[AITaskComposerResponse] = None
     recommendation: Optional[AIRecommendationResponse] = None
     approval_prompt: Optional[AIApprovalPromptResponse] = None
@@ -399,6 +465,21 @@ class AIActionDecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class AIActionUpdateRequest(BaseModel):
+    """
+    In-place editable fields for PATCH /api/v1/ai/actions/{action_id}.
+    Updates a still-pending action owned by the authenticated user without
+    creating a duplicate confirmation record.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    updates: Dict[str, Any] = Field(
+        ...,
+        description="Partial field updates for the pending action payload.",
+    )
+
+
 class AIActionConfirmResponse(BaseModel):
     """Response returned when a pending AI write confirmation executes atomically."""
 
@@ -407,16 +488,23 @@ class AIActionConfirmResponse(BaseModel):
     action_id: str
     action_type: Literal[
         "create_task",
+        "update_task",
         "complete_task",
         "create_calendar_event",
         "update_calendar_event",
         "delete_calendar_event",
+        "draft_message",
+        "create_finance_transaction",
+        "create_finance_bill",
+        "create_finance_subscription",
     ]
     status: Literal["executed"]
     confirmed_at: datetime
     executed_entity_client_id: str
     task: Optional[TaskResponse] = None
     calendar_event: Optional[CalendarEventResponse] = None
+    approved_draft: Optional[Dict[str, Any]] = None
+    finance_record: Optional[Dict[str, Any]] = None
 
 
 class AIActionCancelResponse(BaseModel):
@@ -427,10 +515,15 @@ class AIActionCancelResponse(BaseModel):
     action_id: str
     action_type: Literal[
         "create_task",
+        "update_task",
         "complete_task",
         "create_calendar_event",
         "update_calendar_event",
         "delete_calendar_event",
+        "draft_message",
+        "create_finance_transaction",
+        "create_finance_bill",
+        "create_finance_subscription",
     ]
     status: Literal["cancelled"]
 
@@ -486,11 +579,32 @@ class AITranscribeRequest(BaseModel):
     )
     mime_type: str = Field(default="audio/webm", max_length=64)
     language: Optional[str] = Field(default=None, max_length=16)
+    prompt: Optional[str] = Field(default=None, max_length=500)
 
 
 class AITranscribeResponse(BaseModel):
     text: str
     provider: str = "groq"
     model: str = "whisper-large-v3-turbo"
+
+
+class ProactiveInsightItem(BaseModel):
+    """Evidence-based proactive intelligence observation, recommendation, or action suggestion."""
+
+    id: str
+    kind: Literal["observation", "recommendation", "action_suggestion"]
+    category: Literal["tasks", "calendar", "routines", "finance"]
+    title: str
+    summary: str
+    suggested_prompt: str
+    evidence_count: int = 0
+    severity: Literal["info", "attention", "urgent"] = "info"
+
+
+class ProactiveInsightsResponse(BaseModel):
+    generated_at: datetime
+    timezone: str
+    insights: List[ProactiveInsightItem] = Field(default_factory=list)
+
 
 

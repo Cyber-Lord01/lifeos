@@ -240,6 +240,7 @@ class TestStage52ETaskComposerPreparation(_Stage52ETestBase):
                 "message": "Create a task to finish assignment on Nov 20 at 10 AM urgent priority",
                 "provider": "mock",
                 "model": "mock-calm-v1",
+                "active_task_draft": {"title": ""},
             },
         )
         self.assertEqual(full_res.status_code, 200, full_res.text)
@@ -289,6 +290,7 @@ class TestStage52ETaskComposerPreparation(_Stage52ETestBase):
                 "message": "Help me create a task.",
                 "provider": "mock",
                 "model": "mock-calm-v1",
+                "active_task_draft": {"title": ""},
             },
         )
         self.assertEqual(blank_res.status_code, 200, blank_res.text)
@@ -369,6 +371,7 @@ class TestStage52ETaskComposerPreparation(_Stage52ETestBase):
         executor = ToolExecutor(registry=build_default_tool_registry())
 
         # Disabled write permission fails closed
+        update_user_ai_permissions(self.db, user.id, {"allow_tasks_write": False})
         with self.assertRaises(PrivacyPolicyBlockedError):
             executor.execute(
                 db=self.db,
@@ -496,7 +499,8 @@ class TestStage52EProposalEndpoint(_Stage52ETestBase):
         user = self._create_user("propose_guards@example.com")
         headers = self._login_headers("propose_guards@example.com")
 
-        # Missing permission record fails closed
+        # Disabled write permission fails closed
+        update_user_ai_permissions(self.db, user.id, {"allow_tasks_write": False})
         no_perm = self.client.post(
             "/api/v1/ai/actions/propose-task",
             headers=headers,

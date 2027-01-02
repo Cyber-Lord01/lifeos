@@ -1149,29 +1149,19 @@ test('Stage 5.2C AI Activity Loader & Expandable Thinking Trace Suite', async (s
         await flushReact(8);
       });
 
-      // A. Normal/Streaming request -> active loader & auto-expanded trace -> collapses after completion
+      // A. Normal request -> active trace completes cleanly while Single Live AI Assistant orb stays persistent
+      assert.ok(findNodeByTestId(dom.rootNode, 'persistent-copilot-orb-container'));
       let req1 = null;
       await React.act(async () => {
         req1 = latestCtx.sendChatMessage('Summarize today');
       });
-      assert.ok(findNodeByTestId(dom.rootNode, 'copilot-activity-indicator'));
-      assert.ok(findNodeByTestId(dom.rootNode, 'pixel-grid-cell-0'));
-      assert.ok(findNodeByTestId(dom.rootNode, 'copilot-activity-timer'));
-      assert.strictEqual(
-        findNodeByTestId(dom.rootNode, 'ai-trace-body'),
-        null,
-        'Expandable trace box is hidden during work'
-      );
+      assert.strictEqual(latestCtx.chatOperationTraces.length, 1);
+      assert.strictEqual(latestCtx.chatOperationTraces[0].status, 'active');
 
       await React.act(async () => {
         resolveChat('Focus on architecture review and sprint priorities cleanly today.');
         await req1;
       });
-      // Streaming reveal finishes within ~200ms
-      await React.act(async () => {
-        await new Promise((r) => setTimeout(r, 250));
-      });
-      assert.strictEqual(findNodeByTestId(dom.rootNode, 'copilot-activity-indicator'), null);
       assert.strictEqual(latestCtx.chatOperationTraces.length, 1);
       assert.strictEqual(latestCtx.chatOperationTraces[0].status, 'completed');
       const firstTraceId = latestCtx.chatOperationTraces[0].operationId;
@@ -1186,7 +1176,6 @@ test('Stage 5.2C AI Activity Loader & Expandable Thinking Trace Suite', async (s
           pending_action: makePendingTaskProposal(),
         });
         await req2;
-        await new Promise((r) => setTimeout(r, 200));
       });
       assert.strictEqual(latestCtx.chatOperationTraces.length, 2);
       const pendingTrace = latestCtx.chatOperationTraces[1];
@@ -1199,13 +1188,12 @@ test('Stage 5.2C AI Activity Loader & Expandable Thinking Trace Suite', async (s
       assert.strictEqual(latestCtx.chatOperationTraces[0].operationId, firstTraceId);
       assert.strictEqual(latestCtx.chatOperationTraces[0].status, 'completed');
 
-      // Click Confirm -> backend executes -> trace marks action completed
-      await React.act(async () => {
-        await new Promise((r) => setTimeout(r, 450));
-      });
+      // Confirm -> backend executes -> trace marks action completed
       confirmMode = 'success';
+      const pendingMsg = latestCtx.chatMessages.find((m) => m.pendingAction?.actionId === 'act-52c-1');
+      assert.ok(pendingMsg);
       await React.act(async () => {
-        await harness.getPressHandler('confirm-pending-task-btn').onPress();
+        await latestCtx.confirmPendingAction(pendingMsg.id, 'act-52c-1');
         await flushReact(2);
       });
       const confirmedTrace = latestCtx.chatOperationTraces[1];
@@ -1219,31 +1207,29 @@ test('Stage 5.2C AI Activity Loader & Expandable Thinking Trace Suite', async (s
         'Executed & synced'
       );
 
-      // C. Failed request -> loader stops, failed trace preserved cleanly without success summary
+      // C. Failed request -> failed trace preserved cleanly without success summary
       let req3 = null;
       await React.act(async () => {
         req3 = latestCtx.sendChatMessage('Trigger network failure');
       });
-      assert.ok(findNodeByTestId(dom.rootNode, 'copilot-activity-indicator'));
+      assert.strictEqual(latestCtx.chatOperationTraces[2].status, 'active');
       await React.act(async () => {
         rejectChat(new Error('Network offline'));
         await req3;
       });
-      assert.strictEqual(findNodeByTestId(dom.rootNode, 'copilot-activity-indicator'), null);
       assert.strictEqual(latestCtx.chatOperationTraces.length, 3);
       assert.strictEqual(latestCtx.chatOperationTraces[2].status, 'failed');
       assert.strictEqual(latestCtx.chatOperationTraces[2].summaryText, undefined);
 
-      // D. Cancelled request -> loader stops, unfinished steps marked cancelled, preserved in trace list
+      // D. Cancelled request -> unfinished steps marked cancelled, preserved in trace list
       await React.act(async () => {
         void latestCtx.sendChatMessage('Trigger cancellation');
       });
-      assert.ok(findNodeByTestId(dom.rootNode, 'copilot-activity-indicator'));
+      assert.strictEqual(latestCtx.chatOperationTraces[3].status, 'active');
       await React.act(async () => {
         latestCtx.cancelActiveChatRequest();
         await flushReact(2);
       });
-      assert.strictEqual(findNodeByTestId(dom.rootNode, 'copilot-activity-indicator'), null);
       assert.strictEqual(latestCtx.chatOperationTraces.length, 4);
       assert.strictEqual(latestCtx.chatOperationTraces[3].status, 'cancelled');
       assert.ok(

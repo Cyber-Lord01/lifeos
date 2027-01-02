@@ -200,6 +200,19 @@ class TestStage21AIIdentityAndBoundaries(unittest.TestCase):
         self._enable_groq()
         token, _ = self._register_and_login("identity_system@example.com")
         headers = {"Authorization": f"Bearer {token}"}
+        self.client.put(
+            "/api/v1/ai/permissions",
+            json={
+                "allow_tasks_context": False,
+                "allow_tasks_write": False,
+                "allow_calendar_context": False,
+                "allow_calendar_write": False,
+                "allow_finance_context": False,
+                "allow_private_notes": False,
+                "allow_personal_context": False,
+            },
+            headers=headers,
+        )
 
         captured_payloads: List[Dict[str, Any]] = []
 
@@ -238,7 +251,9 @@ class TestStage21AIIdentityAndBoundaries(unittest.TestCase):
                 "usage",
                 "latency_ms",
                 "is_mock",
+                "conversation_id",
                 "pending_action",
+                "pending_actions",
                 "task_composer",
                 "recommendation",
                 "approval_prompt",
@@ -253,7 +268,7 @@ class TestStage21AIIdentityAndBoundaries(unittest.TestCase):
         self.assertNotIn("Identity and tone:", chat_res.text)
         self.assertIn("LifeOS", body["reply"])
         self.assertFalse(body["is_mock"])
-        self.assertFalse(body["persisted"])
+        self.assertTrue(body["persisted"])
 
         # Neither providers metadata nor logs leak internal system instructions
         providers_res = self.client.get("/api/v1/ai/providers", headers=headers)
@@ -266,7 +281,7 @@ class TestStage21AIIdentityAndBoundaries(unittest.TestCase):
         sent_messages = captured_payloads[0]["messages"]
         self.assertEqual(len(sent_messages), 2)
         self.assertEqual(sent_messages[0]["role"], "system")
-        self.assertEqual(sent_messages[0]["content"], LIFEOS_SYSTEM_INSTRUCTION)
+        self.assertTrue(sent_messages[0]["content"].startswith(LIFEOS_SYSTEM_INSTRUCTION))
         self.assertEqual(sent_messages[1], {"role": "user", "content": "Who are you?"})
 
         # Direct GroqProvider.complete(...) also enforces system instruction if omitted
@@ -299,6 +314,19 @@ class TestStage21AIIdentityAndBoundaries(unittest.TestCase):
         self._enable_groq()
         token, _ = self._register_and_login("boundaries_user@example.com")
         headers = {"Authorization": f"Bearer {token}"}
+        self.client.put(
+            "/api/v1/ai/permissions",
+            json={
+                "allow_tasks_context": False,
+                "allow_tasks_write": False,
+                "allow_calendar_context": False,
+                "allow_calendar_write": False,
+                "allow_finance_context": False,
+                "allow_private_notes": False,
+                "allow_personal_context": False,
+            },
+            headers=headers,
+        )
 
         scenarios = [
             (
@@ -317,7 +345,7 @@ class TestStage21AIIdentityAndBoundaries(unittest.TestCase):
                 "Explain how LifeOS AI handles finance tracking vs budgets.",
                 "The LifeOS app tracks expenses, bills, subscriptions, and budgets in the Finance tab, while the AI cannot view or record financial transactions directly.",
                 ("recorded your transaction", "saved to your ledger"),
-                "record expenses or view/modify financial records",
+                "finance context is off by default",
             ),
             (
                 "Book a flight to Rome and turn off my living room lights.",
@@ -329,7 +357,7 @@ class TestStage21AIIdentityAndBoundaries(unittest.TestCase):
                 "What does LifeOS have compared to what the AI can currently do?",
                 "LifeOS includes task, calendar, and finance management in the app, while the AI currently offers planning suggestions and general Q&A without modifying app data.",
                 ("full database access",),
-                "do not currently have permissions",
+                "never invent unsupported features",
             ),
         ]
 
@@ -354,7 +382,7 @@ class TestStage21AIIdentityAndBoundaries(unittest.TestCase):
             reply_lower = body["reply"].lower()
             for bad in forbidden_claims:
                 self.assertNotIn(bad, reply_lower, msg=prompt)
-            self.assertFalse(body["persisted"])
+            self.assertTrue(body["persisted"])
             self.assertEqual(len(captured_payloads), 1)
             sys_msg = captured_payloads[0]["messages"][0]
             self.assertEqual(sys_msg["role"], "system")
@@ -466,7 +494,18 @@ class TestStage21AIIdentityAndBoundaries(unittest.TestCase):
             self.assertEqual(tx_res.status_code, 403)
             self.assertEqual(tx_res.json()["error_code"], "privacy_policy_blocked")
 
-            # Restricted context scopes remain blocked
+            # Restricted context scopes remain blocked when permissions are disabled
+            self.client.put(
+                "/api/v1/ai/permissions",
+                json={
+                    "allow_tasks_context": False,
+                    "allow_calendar_context": False,
+                    "allow_finance_context": False,
+                    "allow_personal_context": False,
+                    "allow_private_notes": False,
+                },
+                headers=headers,
+            )
             for scope in ("tasks", "calendar", "finance"):
                 scope_res = self.client.post(
                     "/api/v1/ai/chat",

@@ -187,6 +187,7 @@ export interface AIChatResponsePayload {
   is_mock: boolean;
   created_at: string;
   pending_action?: AIPendingAction | null;
+  pending_actions?: AIPendingAction[] | null;
   task_composer?: AITaskComposerDraftPayload | null;
   recommendation?: AIRecommendationState | null;
   approval_prompt?: AIApprovalPromptState | null;
@@ -201,6 +202,7 @@ export interface AIActionConfirmResponsePayload {
   executed_entity_client_id: string;
   task?: BackendTaskResponse | null;
   calendar_event?: BackendCalendarEventResponse | null;
+  approved_draft?: Record<string, unknown> | null;
 }
 
 export interface AIActionCancelResponsePayload {
@@ -1062,6 +1064,111 @@ export function parseBackendPendingAction(
     return undefined;
   }
 
+  if (candidate.action_type === 'update_task') {
+    const rawUpdate = candidate.proposed_task_update;
+    if (!rawUpdate || typeof rawUpdate !== 'object' || Array.isArray(rawUpdate)) {
+      return undefined;
+    }
+    const u = rawUpdate as Record<string, unknown>;
+    const taskId = u.task_id;
+    const clientId = normalizeOptionalString(u.client_id);
+    const title = normalizeOptionalString(u.title);
+    if (
+      typeof taskId !== 'number' ||
+      !Number.isInteger(taskId) ||
+      taskId <= 0 ||
+      !clientId ||
+      !title
+    ) {
+      return undefined;
+    }
+    const expired = isPendingActionExpired(expiresAt, nowMs);
+    return {
+      actionId,
+      actionType: 'update_task',
+      status: expired ? 'expired' : 'pending',
+      expiresAt,
+      proposedTaskUpdate: {
+        task_id: taskId,
+        client_id: clientId,
+        title,
+        before: (u.before && typeof u.before === 'object' ? u.before : {}) as Record<string, unknown>,
+        after: (u.after && typeof u.after === 'object' ? u.after : {}) as Record<string, unknown>,
+        changed_fields: Array.isArray(u.changed_fields)
+          ? u.changed_fields.filter((f): f is string => typeof f === 'string')
+          : [],
+      },
+      statusMessage: expired
+        ? 'This task update proposal expired before confirmation.'
+        : undefined,
+    };
+  }
+
+  if (candidate.action_type === 'draft_message') {
+    const rawDraft = candidate.proposed_draft_message;
+    if (!rawDraft || typeof rawDraft !== 'object' || Array.isArray(rawDraft)) {
+      return undefined;
+    }
+    const d = rawDraft as Record<string, unknown>;
+    const recipient = normalizeOptionalString(d.recipient);
+    const body = typeof d.body === 'string' ? d.body.trim() : '';
+    if (!recipient || !body) {
+      return undefined;
+    }
+    const rawChannel = normalizeOptionalString(d.channel)?.toLowerCase();
+    const channel: 'message' | 'email' | 'slack' | 'sms' =
+      rawChannel === 'email' || rawChannel === 'slack' || rawChannel === 'sms'
+        ? rawChannel
+        : 'message';
+    const expired = isPendingActionExpired(expiresAt, nowMs);
+    return {
+      actionId,
+      actionType: 'draft_message',
+      status: expired ? 'expired' : 'pending',
+      expiresAt,
+      proposedDraftMessage: {
+        recipient,
+        channel,
+        subject: normalizeOptionalString(d.subject),
+        body,
+        delivery_note: normalizeOptionalString(d.delivery_note),
+      },
+      statusMessage: expired
+        ? 'This message draft expired before approval.'
+        : undefined,
+    };
+  }
+
+  if (
+    candidate.action_type === 'create_finance_transaction' ||
+    candidate.action_type === 'create_finance_bill' ||
+    candidate.action_type === 'create_finance_subscription'
+  ) {
+    const expired = isPendingActionExpired(expiresAt, nowMs);
+    const keyMap = {
+      create_finance_transaction: 'proposed_finance_transaction',
+      create_finance_bill: 'proposed_finance_bill',
+      create_finance_subscription: 'proposed_finance_subscription',
+    } as const;
+    const rawPayload = candidate[keyMap[candidate.action_type]];
+    if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) {
+      return undefined;
+    }
+    const record = rawPayload as Record<string, unknown>;
+    return {
+      actionId,
+      actionType: candidate.action_type,
+      status: expired ? 'expired' : 'pending',
+      expiresAt,
+      ...(candidate.action_type === 'create_finance_transaction'
+        ? { proposedFinanceTransaction: record }
+        : candidate.action_type === 'create_finance_bill'
+        ? { proposedFinanceBill: record }
+        : { proposedFinanceSubscription: record }),
+      statusMessage: expired ? 'This financial proposal expired before confirmation.' : undefined,
+    };
+  }
+
   if (candidate.action_type === 'complete_task') {
     const rawCompletion = candidate.proposed_completion;
     if (
@@ -1453,10 +1560,15 @@ export async function confirmAiAction(
 
   const isSupportedActionType =
     response?.action_type === 'create_task' ||
+    response?.action_type === 'update_task' ||
     response?.action_type === 'complete_task' ||
     response?.action_type === 'create_calendar_event' ||
     response?.action_type === 'update_calendar_event' ||
-    response?.action_type === 'delete_calendar_event';
+    response?.action_type === 'delete_calendar_event' ||
+    response?.action_type === 'draft_message' ||
+    response?.action_type === 'create_finance_transaction' ||
+    response?.action_type === 'create_finance_bill' ||
+    response?.action_type === 'create_finance_subscription';
   if (
     !response ||
     typeof response !== 'object' ||
@@ -1466,6 +1578,15 @@ export async function confirmAiAction(
     response.status !== 'executed'
   ) {
     throw new Error('Received an invalid confirmation response from the server.');
+  }
+
+  if (
+    response.action_type === 'draft_message' ||
+    response.action_type === 'create_finance_transaction' ||
+    response.action_type === 'create_finance_bill' ||
+    response.action_type === 'create_finance_subscription'
+  ) {
+    return response;
   }
 
   if (response.action_type === 'delete_calendar_event') {
@@ -1525,6 +1646,53 @@ export async function confirmAiAction(
 }
 
 /**
+ * Updates editable fields of a still-pending AI proposal in place via PATCH.
+ */
+export async function updatePendingAiAction(
+  actionId: string,
+  updates: Record<string, unknown>,
+  options?: SendAiChatOptions
+): Promise<CopilotPendingActionState> {
+  const trimmedId = typeof actionId === 'string' ? actionId.trim() : '';
+  if (!trimmedId) {
+    throw new AiChatValidationError('Missing action identifier for update.');
+  }
+  const response = await apiClient.patch<AIPendingAction>(
+    API_ENDPOINTS.AI_ACTION_UPDATE(trimmedId),
+    { updates },
+    {
+      timeoutMs: options?.timeoutMs ?? AI_CHAT_REQUEST_TIMEOUT_MS,
+      signal: options?.signal,
+    }
+  );
+  const parsed = parseBackendPendingAction(response);
+  if (!parsed) {
+    throw new Error('Received an invalid updated action response from the server.');
+  }
+  return parsed;
+}
+
+/**
+ * Fetches evidence-based proactive intelligence insights for the authenticated user.
+ */
+export async function getProactiveInsights(): Promise<{
+  generated_at: string;
+  timezone: string;
+  insights: Array<{
+    id: string;
+    kind: 'observation' | 'recommendation' | 'action_suggestion';
+    category: 'tasks' | 'calendar' | 'routines' | 'finance';
+    title: string;
+    summary: string;
+    suggested_prompt: string;
+    evidence_count: number;
+    severity: 'info' | 'attention' | 'urgent';
+  }>;
+}> {
+  return apiClient.get(API_ENDPOINTS.AI_PROACTIVE, { timeoutMs: 12000 });
+}
+
+/**
  * Cancels an unexecuted pending AI proposal on the backend.
  */
 export async function cancelAiAction(
@@ -1555,10 +1723,15 @@ export async function cancelAiAction(
 
   const isSupportedActionType =
     response?.action_type === 'create_task' ||
+    response?.action_type === 'update_task' ||
     response?.action_type === 'complete_task' ||
     response?.action_type === 'create_calendar_event' ||
     response?.action_type === 'update_calendar_event' ||
-    response?.action_type === 'delete_calendar_event';
+    response?.action_type === 'delete_calendar_event' ||
+    response?.action_type === 'draft_message' ||
+    response?.action_type === 'create_finance_transaction' ||
+    response?.action_type === 'create_finance_bill' ||
+    response?.action_type === 'create_finance_subscription';
   if (
     !response ||
     typeof response !== 'object' ||

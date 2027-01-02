@@ -143,6 +143,19 @@ class _Stage42DTestBase(unittest.TestCase):
         self.db.add(user)
         self.db.commit()
         self.db.refresh(user)
+        update_user_ai_permissions(
+            self.db,
+            user.id,
+            {
+                "allow_tasks_context": False,
+                "allow_tasks_write": False,
+                "allow_calendar_context": False,
+                "allow_calendar_write": False,
+                "allow_finance_context": False,
+                "allow_private_notes": False,
+                "allow_personal_context": False,
+            },
+        )
         return user
 
     def _login_headers(self, email: str, password: str = "StrongPass123!") -> dict[str, str]:
@@ -556,7 +569,10 @@ class TestStage42DBoundedOrchestration(_Stage42DTestBase):
             )
 
         orch, provider = self._build_mock_orchestrator(
-            scripted_outcomes=[mk_call(1), mk_call(2), mk_call(3), rt4_forced_text]
+            scripted_outcomes=[
+                *[mk_call(i) for i in range(1, MAX_TOOL_CALLS_PER_REQUEST + 1)],
+                rt4_forced_text,
+            ]
         )
 
         res = asyncio.run(
@@ -607,10 +623,7 @@ class TestStage42DBoundedOrchestration(_Stage42DTestBase):
 
         orch, provider = self._build_mock_orchestrator(
             scripted_outcomes=[
-                always_calls(1),
-                always_calls(2),
-                always_calls(3),
-                always_calls(4),
+                always_calls(i) for i in range(1, MAX_PROVIDER_ROUND_TRIPS + 1)
             ],
             tool_executor=CountingExecutor(),
         )
@@ -1166,9 +1179,7 @@ class TestStage42DBoundedOrchestration(_Stage42DTestBase):
 
         orch, provider = self._build_mock_orchestrator(
             scripted_outcomes=[
-                mk_call(1),
-                mk_call(2),
-                mk_call(3),
+                *[mk_call(i) for i in range(1, MAX_TOOL_CALLS_PER_REQUEST + 1)],
                 ProviderUnavailableError(
                     "Groq failed to generate a valid tool call.",
                     provider="mock",
@@ -1186,7 +1197,7 @@ class TestStage42DBoundedOrchestration(_Stage42DTestBase):
                 db=self.db,
             )
         )
-        self.assertEqual(len(provider.recorded_requests), 4)
+        self.assertEqual(len(provider.recorded_requests), MAX_PROVIDER_ROUND_TRIPS)
         self.assertEqual(res.finish_reason, "length")
         self.assertIn("execution budget", res.content.lower())
 
@@ -1304,7 +1315,7 @@ class TestStage42DEndpointIntegration(_Stage42DTestBase):
             body["reply"],
             "Your high-priority task is Submit Stage 4.2D report.",
         )
-        self.assertEqual(body["persisted"], False)
+        self.assertEqual(body["persisted"], True)
         self.assertNotIn("tool_calls", body)
         self.assertNotIn("_tool_provenance", body)
         self.assertEqual(body["usage"]["total_tokens"], 255)

@@ -286,7 +286,12 @@ class TestCopilotCardsAndBrandingFixes(unittest.TestCase):
         res = asyncio.run(
             orch.complete_chat(
                 user_id=user.id,
-                messages=[AIMessage(role="user", content="Help me create a task")],
+                messages=[
+                    AIMessage(
+                        role="user",
+                        content="[Active Task Composer Draft] Help me create a task",
+                    )
+                ],
                 requested_provider="mock",
                 requested_model="mock-calm-v1",
                 db=self.db,

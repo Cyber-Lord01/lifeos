@@ -39,9 +39,9 @@ from app.services.time_utils import (
 # Architectural execution and output limits (Section 8)
 MAX_TOOL_LIST_LIMIT: Final[int] = MAX_LIST_LIMIT
 MAX_TOOL_OUTPUT_BYTES: Final[int] = 8192
-MAX_TOOL_CALLS_PER_REQUEST: Final[int] = 3
+MAX_TOOL_CALLS_PER_REQUEST: Final[int] = 6
 MAX_TOOL_CALLS_PER_RESPONSE: Final[int] = 1
-MAX_PROVIDER_ROUND_TRIPS: Final[int] = 4
+MAX_PROVIDER_ROUND_TRIPS: Final[int] = 7
 MAX_ORCHESTRATION_BUDGET_SECONDS: Final[float] = 28.0
 
 _CONTROL_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x1f\x7f]")
@@ -1425,3 +1425,277 @@ TOOL_ARGUMENT_SPECS: Final[Dict[str, ToolSchemaSpec]] = {
         },
     ),
 }
+
+
+class ProposeUpdateTaskArgs(_StrictToolArgsBase):
+    """Strict model-supplied arguments for proposing an update/reschedule to an existing Task."""
+
+    task_id: Optional[int] = Field(default=None, ge=1, le=2_147_483_647)
+    client_id: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    title: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=500)
+    priority: Optional[Literal["low", "medium", "high", "urgent"]] = None
+    due_date: Optional[str] = Field(default=None, max_length=40)
+    time_slot: Optional[str] = Field(default=None, max_length=50)
+    schedule_bucket: Optional[Literal["today", "upcoming", "someday"]] = None
+
+    @field_validator("task_id", mode="before")
+    @classmethod
+    def validate_task_id(cls, value: Any) -> Optional[int]:
+        return _validate_strict_positive_int(value, field_name="task_id")
+
+    @field_validator("client_id", mode="before")
+    @classmethod
+    def validate_client_id(cls, value: Any) -> Optional[str]:
+        return _validate_client_identifier(value)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def validate_title(cls, value: Any) -> Optional[str]:
+        return _clean_optional_text(value, field_name="title", max_length=120)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def validate_description(cls, value: Any) -> Optional[str]:
+        return _clean_optional_text(value, field_name="description", max_length=500)
+
+    @field_validator("time_slot", mode="before")
+    @classmethod
+    def validate_time_slot(cls, value: Any) -> Optional[str]:
+        return _clean_optional_text(value, field_name="time_slot", max_length=50)
+
+    @field_validator("due_date", mode="before")
+    @classmethod
+    def validate_due_date(cls, value: Any) -> Optional[str]:
+        cleaned = _clean_optional_text(value, field_name="due_date", max_length=40)
+        if cleaned is None:
+            return None
+        return validate_propose_due_date_iso(cleaned)
+
+    @model_validator(mode="after")
+    def require_identifier_and_change(self) -> "ProposeUpdateTaskArgs":
+        if self.task_id is None and self.client_id is None:
+            raise ValueError("Provide task_id or client_id of the existing task to update.")
+        editable = (
+            self.title,
+            self.description,
+            self.priority,
+            self.due_date,
+            self.time_slot,
+            self.schedule_bucket,
+        )
+        if all(v is None for v in editable):
+            raise ValueError("Provide at least one updated field for the task.")
+        return self
+
+
+class ProposeDraftMessageArgs(_StrictToolArgsBase):
+    """Strict model-supplied arguments for proposing an editable message draft."""
+
+    recipient: str = Field(..., min_length=1, max_length=120)
+    channel: Literal["message", "email", "slack", "sms"] = "message"
+    subject: Optional[str] = Field(default=None, max_length=160)
+    body: str = Field(..., min_length=1, max_length=2000)
+
+    @field_validator("recipient", mode="before")
+    @classmethod
+    def validate_recipient(cls, value: Any) -> str:
+        cleaned = _clean_optional_text(value, field_name="recipient", max_length=120)
+        if not cleaned:
+            raise ValueError("recipient is required.")
+        return cleaned
+
+    @field_validator("subject", mode="before")
+    @classmethod
+    def validate_subject(cls, value: Any) -> Optional[str]:
+        return _clean_optional_text(value, field_name="subject", max_length=160)
+
+    @field_validator("body", mode="before")
+    @classmethod
+    def validate_body(cls, value: Any) -> str:
+        if not isinstance(value, str):
+            raise ValueError("body must be a string.")
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("body cannot be empty.")
+        if len(cleaned) > 2000:
+            raise ValueError("body exceeds maximum length of 2000 characters.")
+        return cleaned
+
+
+class GetFinanceSummaryArgs(_StrictToolArgsBase):
+    """Read-only minimized finance summary arguments (strictly gated by allow_finance_context)."""
+
+    include_bills: bool = Field(default=True)
+    include_recent_categories: bool = Field(default=True)
+
+
+TOOL_ARGUMENT_SPECS["propose_update_task"] = ToolSchemaSpec(
+    args_model=ProposeUpdateTaskArgs,
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "task_id": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Numeric server ID of the existing Task to update.",
+            },
+            "client_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "description": "Client identifier string of the existing Task to update.",
+            },
+            "title": {"type": "string", "minLength": 1, "maxLength": 120},
+            "description": {"type": ["string", "null"], "maxLength": 500},
+            "priority": {"type": "string", "enum": list(TASK_PRIORITIES)},
+            "due_date": {
+                "type": ["string", "null"],
+                "description": "Updated due date in YYYY-MM-DD or ISO-8601 datetime format.",
+            },
+            "time_slot": {
+                "type": ["string", "null"],
+                "maxLength": 50,
+                "description": "Updated clock time such as '10:00' or '09:00 AM'.",
+            },
+            "schedule_bucket": {"type": "string", "enum": list(TASK_SCHEDULE_BUCKETS)},
+        },
+        "additionalProperties": False,
+    },
+)
+
+TOOL_ARGUMENT_SPECS["propose_draft_message"] = ToolSchemaSpec(
+    args_model=ProposeDraftMessageArgs,
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "recipient": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "Name, team, or email of the intended recipient.",
+            },
+            "channel": {
+                "type": "string",
+                "enum": ["message", "email", "slack", "sms"],
+                "description": "Delivery channel label for the draft.",
+            },
+            "subject": {
+                "type": ["string", "null"],
+                "maxLength": 160,
+                "description": "Optional subject line for emails or team updates.",
+            },
+            "body": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "Concise, ready-to-review message body.",
+            },
+        },
+        "required": ["recipient", "body"],
+        "additionalProperties": False,
+    },
+)
+
+TOOL_ARGUMENT_SPECS["get_finance_summary"] = ToolSchemaSpec(
+    args_model=GetFinanceSummaryArgs,
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "include_bills": {
+                "type": "boolean",
+                "description": "Include upcoming unpaid bills summary.",
+            },
+            "include_recent_categories": {
+                "type": "boolean",
+                "description": "Include top spending categories for the current month.",
+            },
+        },
+        "additionalProperties": False,
+    },
+)
+
+
+class ProposeCreateTransactionArgs(_StrictToolArgsBase):
+    """Strict model-supplied arguments for proposing an expense or income transaction."""
+
+    title: str = Field(..., min_length=1, max_length=160)
+    amount: float = Field(..., gt=0, le=1_000_000_000)
+    transaction_type: Literal["debit", "credit"] = "debit"
+    category: str = Field(default="General", min_length=1, max_length=80)
+    currency: str = Field(default="USD", min_length=3, max_length=10)
+    merchant: Optional[str] = Field(default=None, max_length=160)
+    date: Optional[str] = Field(default=None, max_length=60)
+
+
+class ProposeCreateBillArgs(_StrictToolArgsBase):
+    """Strict model-supplied arguments for proposing a new bill obligation."""
+
+    merchant: str = Field(..., min_length=1, max_length=160)
+    amount: float = Field(..., gt=0, le=1_000_000_000)
+    currency: str = Field(default="USD", min_length=3, max_length=10)
+    due_date: str = Field(..., min_length=1, max_length=60)
+    category: str = Field(default="utilities", min_length=1, max_length=30)
+    is_auto_pay: bool = False
+
+
+class ProposeCreateSubscriptionArgs(_StrictToolArgsBase):
+    """Strict model-supplied arguments for proposing a new recurring subscription."""
+
+    name: str = Field(..., min_length=1, max_length=160)
+    monthly_cost: float = Field(..., gt=0, le=1_000_000_000)
+    currency: str = Field(default="USD", min_length=3, max_length=10)
+    cycle_interval: Literal["monthly", "yearly"] = "monthly"
+
+
+TOOL_ARGUMENT_SPECS["propose_create_transaction"] = ToolSchemaSpec(
+    args_model=ProposeCreateTransactionArgs,
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "title": {"type": "string", "minLength": 1, "maxLength": 160},
+            "amount": {"type": "number", "exclusiveMinimum": 0},
+            "transaction_type": {"type": "string", "enum": ["debit", "credit"]},
+            "category": {"type": "string", "minLength": 1, "maxLength": 80},
+            "currency": {"type": "string", "minLength": 3, "maxLength": 10},
+            "merchant": {"type": ["string", "null"], "maxLength": 160},
+            "date": {"type": ["string", "null"], "maxLength": 60},
+        },
+        "required": ["title", "amount"],
+        "additionalProperties": False,
+    },
+)
+
+TOOL_ARGUMENT_SPECS["propose_create_bill"] = ToolSchemaSpec(
+    args_model=ProposeCreateBillArgs,
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "merchant": {"type": "string", "minLength": 1, "maxLength": 160},
+            "amount": {"type": "number", "exclusiveMinimum": 0},
+            "currency": {"type": "string", "minLength": 3, "maxLength": 10},
+            "due_date": {"type": "string", "minLength": 1, "maxLength": 60},
+            "category": {"type": "string", "minLength": 1, "maxLength": 30},
+            "is_auto_pay": {"type": "boolean"},
+        },
+        "required": ["merchant", "amount", "due_date"],
+        "additionalProperties": False,
+    },
+)
+
+TOOL_ARGUMENT_SPECS["propose_create_subscription"] = ToolSchemaSpec(
+    args_model=ProposeCreateSubscriptionArgs,
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "minLength": 1, "maxLength": 160},
+            "monthly_cost": {"type": "number", "exclusiveMinimum": 0},
+            "currency": {"type": "string", "minLength": 3, "maxLength": 10},
+            "cycle_interval": {"type": "string", "enum": ["monthly", "yearly"]},
+        },
+        "required": ["name", "monthly_cost"],
+        "additionalProperties": False,
+    },
+)
+
+

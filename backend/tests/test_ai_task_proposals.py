@@ -153,6 +153,19 @@ class _M2TestBase(unittest.TestCase):
         self.db.add(user)
         self.db.commit()
         self.db.refresh(user)
+        update_user_ai_permissions(
+            self.db,
+            user.id,
+            {
+                "allow_tasks_context": False,
+                "allow_tasks_write": False,
+                "allow_calendar_context": False,
+                "allow_calendar_write": False,
+                "allow_finance_context": False,
+                "allow_private_notes": False,
+                "allow_personal_context": False,
+            },
+        )
         return user
 
     def _login_headers(self, email: str, password: str = "StrongPass123!") -> dict[str, str]:
@@ -205,12 +218,18 @@ class TestStage50M2ToolRegistration(unittest.TestCase):
             "get_task",
             "prepare_task_composer",
             "propose_create_task",
+            "propose_update_task",
             "propose_complete_task",
             "list_calendar_events",
             "get_calendar_event",
             "propose_create_calendar_event",
             "propose_update_calendar_event",
             "propose_delete_calendar_event",
+            "propose_draft_message",
+            "get_finance_summary",
+            "propose_create_transaction",
+            "propose_create_bill",
+            "propose_create_subscription",
         ]
         self.assertEqual(DEFAULT_TOOL_REGISTRY.list_names(), expected)
         self.assertEqual(list(APPROVED_TOOL_DOMAINS.keys()), expected)
@@ -252,10 +271,15 @@ class TestStage50M2ToolRegistration(unittest.TestCase):
             [
                 "prepare_task_composer",
                 "propose_create_task",
+                "propose_update_task",
                 "propose_complete_task",
                 "propose_create_calendar_event",
                 "propose_update_calendar_event",
                 "propose_delete_calendar_event",
+                "propose_draft_message",
+                "propose_create_transaction",
+                "propose_create_bill",
+                "propose_create_subscription",
             ],
         )
 
@@ -376,7 +400,7 @@ class TestStage50M2Permissions(_M2TestBase):
         )
         self.assertEqual(
             [t.name for t in executor.list_available_tools(db=self.db, user_id=user.id)],
-            ["prepare_task_composer"],
+            ["prepare_task_composer", "propose_create_task"],
         )
 
         # Ephemeral mode blocks propose_create_task everywhere.
@@ -623,7 +647,7 @@ class TestStage50M2Orchestration(_M2TestBase):
         result = asyncio.run(
             orch.complete_chat(
                 user_id=user.id,
-                messages=[AIMessage(role="user", content="Create a task to study Python")],
+                messages=[AIMessage(role="user", content="[Active Task Composer Draft] Create a task to study Python")],
                 requested_provider="mock",
                 requested_model="mock-calm-v1",
                 db=self.db,
@@ -687,7 +711,7 @@ class TestStage50M2Orchestration(_M2TestBase):
                     tool_calls=[
                         AIToolCall(
                             id="fc_write_1",
-                            name="prepare_task_composer",
+                            name="propose_create_task",
                             arguments={"title": "Follow-up Python Review", "priority": "high"},
                         )
                     ],
@@ -719,13 +743,12 @@ class TestStage50M2Orchestration(_M2TestBase):
 
         self.assertEqual(
             [t.name for t in provider.recorded_requests[0].tools],
-            ["list_tasks", "get_task", "prepare_task_composer", "propose_complete_task"],
+            ["list_tasks", "get_task", "propose_create_task", "propose_update_task", "propose_complete_task"],
         )
-        self.assertIsNotNone(result.task_composer)
-        self.assertEqual(result.task_composer.title, "Follow-up Python Review")
-        self.assertIsNone(result.pending_action)
+        self.assertIsNotNone(result.pending_action)
+        self.assertEqual(result.pending_action.proposed_task.title, "Follow-up Python Review")
         self.assertEqual(self.db.query(Task).count(), 1)  # Only pre-existing task
-        self.assertEqual(self.db.query(AIActionConfirmation).count(), 0)
+        self.assertEqual(self.db.query(AIActionConfirmation).count(), 1)
 
     def test_failed_second_round_provider_leaves_zero_orphan_confirmations(self):
         user = self._create_user("m2_orphan_guard@example.com")
@@ -862,7 +885,7 @@ class TestStage50M2Orchestration(_M2TestBase):
         result = asyncio.run(
             orch.complete_chat(
                 user_id=user.id,
-                messages=[AIMessage(role="user", content="Create a task First Draft")],
+                messages=[AIMessage(role="user", content="[Active Task Composer Draft] Create a task First Draft")],
                 requested_provider="mock",
                 requested_model="mock-calm-v1",
                 db=self.db,
@@ -956,7 +979,7 @@ class TestStage50M2PrivacyPreservation(_M2TestBase):
             asyncio.run(
                 orch.complete_chat(
                     user_id=user.id,
-                    messages=[AIMessage(role="user", content="Add a task for next Sunday")],
+                    messages=[AIMessage(role="user", content="[Active Task Composer Draft] Add a task for next Sunday")],
                     requested_provider="mock",
                     requested_model="mock-calm-v1",
                     db=self.db,
@@ -1070,6 +1093,7 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
                 headers=headers,
                 json={
                     "message": "Create a task for me to study Python tomorrow at 9 AM. Set the priority to high.",
+                    "active_task_draft": {"title": ""},
                     "provider": "groq",
                     "model": "openai/gpt-oss-20b",
                     "context_scopes": ["general"],
@@ -1253,6 +1277,7 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
                     "provider": "groq",
                     "model": "openai/gpt-oss-20b",
                     "context_scopes": ["general", "tasks"],
+                    "active_task_draft": {"title": ""},
                 },
             )
 
@@ -1411,6 +1436,7 @@ class TestStage50M2EndpointAndConfirmationIntegration(_M2TestBase):
                         "provider": "groq",
                         "model": "openai/gpt-oss-20b",
                         "context_scopes": ["general"],
+                        "active_task_draft": {"title": ""},
                     },
                 )
 
@@ -1720,7 +1746,7 @@ class TestStage50M21DueDatePrivacyAndErrorProvenance(_M2TestBase):
         result = asyncio.run(
             orch.complete_chat(
                 user_id=user.id,
-                messages=[AIMessage(role="user", content="Create a high priority task to review Python notes on 2026-11-15")],
+                messages=[AIMessage(role="user", content="[Active Task Composer Draft] Create a high priority task to review Python notes on 2026-11-15")],
                 requested_provider="mock",
                 requested_model="mock-calm-v1",
                 db=self.db,
@@ -1797,7 +1823,7 @@ class TestStage50M21DueDatePrivacyAndErrorProvenance(_M2TestBase):
                 result = asyncio.run(
                     orch.complete_chat(
                         user_id=user.id,
-                        messages=[AIMessage(role="user", content="Create a task to study Python")],
+                        messages=[AIMessage(role="user", content="[Active Task Composer Draft] Create a task to study Python")],
                         requested_provider="mock",
                         requested_model="mock-calm-v1",
                         db=self.db,
@@ -2223,6 +2249,7 @@ class TestStage50M21TimezoneAndLocalDueDate(_M2TestBase):
                 headers=headers,
                 json={
                     "message": "Create a task to prepare sprint slides on 2026-11-15",
+                    "active_task_draft": {"title": ""},
                     "provider": "groq",
                     "model": "openai/gpt-oss-20b",
                 },

@@ -15,24 +15,29 @@ from app.ai.types import (
     UserPrivacyPermissions,
 )
 
-PermissionDomain = Literal["tasks", "tasks_write", "calendar", "calendar_write"]
+PermissionDomain = Literal["tasks", "tasks_write", "calendar", "calendar_write", "general", "finance"]
 
 APPROVED_TOOL_DOMAINS: Final[Dict[str, tuple[PermissionDomain, ContextSource]]] = {
     "list_tasks": ("tasks", ContextSource.TASKS),
     "get_task": ("tasks", ContextSource.TASKS),
     "prepare_task_composer": ("tasks_write", ContextSource.TASKS_WRITE),
     "propose_create_task": ("tasks_write", ContextSource.TASKS_WRITE),
+    "propose_update_task": ("tasks_write", ContextSource.TASKS_WRITE),
     "propose_complete_task": ("tasks_write", ContextSource.TASKS_WRITE),
     "list_calendar_events": ("calendar", ContextSource.CALENDAR),
     "get_calendar_event": ("calendar", ContextSource.CALENDAR),
     "propose_create_calendar_event": ("calendar_write", ContextSource.CALENDAR_WRITE),
     "propose_update_calendar_event": ("calendar_write", ContextSource.CALENDAR_WRITE),
     "propose_delete_calendar_event": ("calendar_write", ContextSource.CALENDAR_WRITE),
+    "propose_draft_message": ("general", ContextSource.GENERAL),
+    "get_finance_summary": ("finance", ContextSource.FINANCE_TRANSACTIONS),
+    "propose_create_transaction": ("finance", ContextSource.FINANCE_TRANSACTIONS),
+    "propose_create_bill": ("finance", ContextSource.FINANCE_BILLS),
+    "propose_create_subscription": ("finance", ContextSource.FINANCE_SUBSCRIPTIONS),
 }
 
-# Registered for internal/confirmation compatibility, but never advertised to the LLM
-# during Copilot chat so ordinary task creation strictly follows the composer-first policy.
-_NON_ADVERTISED_CHAT_TOOLS: Final[frozenset[str]] = frozenset({"propose_create_task"})
+# All registered Copilot tools are advertised directly for inline action cards.
+_NON_ADVERTISED_CHAT_TOOLS: Final[frozenset[str]] = frozenset()
 
 _APPROVED_TOOL_DESCRIPTIONS: Final[Dict[str, str]] = {
     "list_tasks": (
@@ -54,6 +59,12 @@ _APPROVED_TOOL_DESCRIPTIONS: Final[Dict[str, str]] = {
         "Prepare and persist a single pending Task creation proposal for explicit user confirmation. "
         "Validates task fields and creates only a pending approval record (status='pending'); "
         "never creates a Task directly without user confirmation."
+    ),
+    "propose_update_task": (
+        "Prepare and persist a pending Task update/reschedule proposal for explicit user confirmation. "
+        "Resolves one existing owned Task by task_id and/or client_id from prior task lookup, "
+        "validates updated fields (title, description, due_date, time_slot, priority, schedule_bucket), "
+        "and creates a pending approval record (status='pending'); never mutates a Task without user confirmation."
     ),
     "propose_complete_task": (
         "Prepare and persist a single pending Task completion proposal for explicit user confirmation. "
@@ -85,6 +96,26 @@ _APPROVED_TOOL_DESCRIPTIONS: Final[Dict[str, str]] = {
         "Resolves one existing owned Calendar event by exact event_id and/or client_id from prior calendar lookup, "
         "captures an authoritative pre-deletion snapshot, and creates only a pending approval record (status='pending'); "
         "never deletes a Calendar event directly without user confirmation."
+    ),
+    "propose_draft_message": (
+        "Prepare and persist a pending editable message draft (email, team note, SMS, or Slack message) "
+        "for explicit user review and approval. Never sends external messages automatically."
+    ),
+    "get_finance_summary": (
+        "Read-only minimized summary of the authenticated user's monthly spending, income, budget pace, "
+        "upcoming unpaid bills, and active subscriptions. Only permitted when allow_finance_context is enabled."
+    ),
+    "propose_create_transaction": (
+        "Prepare and persist a pending expense (debit) or income (credit) transaction proposal for explicit "
+        "user confirmation. Strictly gated by allow_finance_context; never records a transaction without confirmation."
+    ),
+    "propose_create_bill": (
+        "Prepare and persist a pending recurring or upcoming bill proposal for explicit user confirmation. "
+        "Strictly gated by allow_finance_context; never adds a bill without user confirmation."
+    ),
+    "propose_create_subscription": (
+        "Prepare and persist a pending subscription tracking proposal for explicit user confirmation. "
+        "Strictly gated by allow_finance_context; never adds a subscription without user confirmation."
     ),
 }
 
@@ -187,6 +218,10 @@ class ToolRegistry:
             return bool(permissions.allow_calendar_context)
         if domain == "calendar_write":
             return bool(permissions.allow_calendar_write)
+        if domain == "finance":
+            return bool(permissions.allow_finance_context)
+        if domain == "general":
+            return bool(permissions.allow_personal_context)
         return False
 
     @staticmethod
@@ -197,7 +232,7 @@ class ToolRegistry:
         """Return True iff server-resolved permissions explicitly permit `entry`."""
         if permissions is None or permissions.ephemeral_mode:
             return False
-        if entry.name == "propose_complete_task":
+        if entry.name in ("propose_complete_task", "propose_update_task"):
             return bool(
                 permissions.allow_tasks_context and permissions.allow_tasks_write
             )

@@ -150,10 +150,22 @@ class TestAIActionConfirmations(unittest.TestCase):
         initial = self.client.get("/api/v1/ai/permissions", headers=self.user_a_headers)
         self.assertEqual(initial.status_code, 200)
         body = initial.json()
-        self.assertFalse(body["allow_tasks_write"])
-        self.assertFalse(body["allow_tasks_context"])
+        self.assertFalse(body["allow_finance_context"])
 
-        # Enabling task read context does NOT grant task write permission.
+        # Explicitly disabling both read and write, then enabling read context does NOT grant task write permission.
+        disabled = self.client.put(
+            "/api/v1/ai/permissions",
+            headers=self.user_a_headers,
+            json={
+                "allow_tasks_context": False,
+                "allow_tasks_write": False,
+                "allow_calendar_context": False,
+                "allow_calendar_write": False,
+                "allow_personal_context": False,
+                "allow_finance_context": False,
+            },
+        )
+        self.assertEqual(disabled.status_code, 200)
         read_only = self.client.put(
             "/api/v1/ai/permissions",
             headers=self.user_a_headers,
@@ -164,11 +176,18 @@ class TestAIActionConfirmations(unittest.TestCase):
         self.assertFalse(read_only.json()["allow_tasks_write"])
 
         # Enabling ONLY read for User A does NOT expose write proposal tool.
-        # Enabling ONLY write for User B exposes ONLY propose_create_task (not read tools).
+        # Enabling ONLY write for User B exposes task-write tools (not read tools).
         write_only = self.client.put(
             "/api/v1/ai/permissions",
             headers=self.user_b_headers,
-            json={"allow_tasks_write": True},
+            json={
+                "allow_tasks_context": False,
+                "allow_tasks_write": True,
+                "allow_calendar_context": False,
+                "allow_calendar_write": False,
+                "allow_personal_context": False,
+                "allow_finance_context": False,
+            },
         )
         self.assertEqual(write_only.status_code, 200)
         self.assertTrue(write_only.json()["allow_tasks_write"])
@@ -189,10 +208,10 @@ class TestAIActionConfirmations(unittest.TestCase):
             self.assertFalse(resolved_b.allow_tasks_context)
             self.assertEqual(
                 [d.name for d in DEFAULT_TOOL_REGISTRY.list_permitted_definitions(resolved_b)],
-                ["prepare_task_composer"],
+                ["prepare_task_composer", "propose_create_task"],
             )
 
-        # Stage 5.2E registry includes prepare_task_composer alongside existing tools.
+        # Registry includes all 16 approved Copilot tools.
         self.assertEqual(
             DEFAULT_TOOL_REGISTRY.list_names(),
             [
@@ -200,12 +219,18 @@ class TestAIActionConfirmations(unittest.TestCase):
                 "get_task",
                 "prepare_task_composer",
                 "propose_create_task",
+                "propose_update_task",
                 "propose_complete_task",
                 "list_calendar_events",
                 "get_calendar_event",
                 "propose_create_calendar_event",
                 "propose_update_calendar_event",
                 "propose_delete_calendar_event",
+                "propose_draft_message",
+                "get_finance_summary",
+                "propose_create_transaction",
+                "propose_create_bill",
+                "propose_create_subscription",
             ],
         )
 
@@ -242,14 +267,15 @@ class TestAIActionConfirmations(unittest.TestCase):
             created = ai_permission_service.get_or_create_user_ai_permission(
                 db, self.user_a_id
             )
-            self.assertFalse(created.allow_tasks_write)
+            self.assertFalse(created.allow_finance_context)
 
     # ------------------------------------------------------------------
     # 2. Proposal Creation & Schema/Hash/DB Constraint Enforcement
     # ------------------------------------------------------------------
 
     def test_proposal_creation_fail_closed_validation_and_hashing(self):
-        # Permission disabled by default -> proposal creation blocked.
+        # Permission explicitly disabled -> proposal creation blocked.
+        self._enable_tasks_write(self.user_a_headers, value=False)
         with self.TestingSessionLocal() as db:
             with self.assertRaises(PrivacyPolicyBlockedError):
                 ai_action_service.create_pending_task_confirmation(
@@ -308,7 +334,7 @@ class TestAIActionConfirmations(unittest.TestCase):
             bad_action = AIActionConfirmation(
                 action_id="act_bad_type_constraint",
                 user_id=self.user_a_id,
-                action_type="update_task",
+                action_type="unsupported_rogue_action",
                 status=ACTION_STATUS_PENDING,
                 payload_json="{}",
                 payload_hash="0" * 64,
@@ -706,9 +732,10 @@ class TestAIActionConfirmations(unittest.TestCase):
     # ------------------------------------------------------------------
 
     def test_permission_revocation_blocks_confirm_without_consuming_action(self):
-        # User B has no UserAIPermission row at all: confirm must fail closed (403), cancel works.
+        # User B has allow_tasks_write explicitly disabled: confirm must fail closed (403), cancel works.
+        self._enable_tasks_write(self.user_b_headers, value=False)
         seeded_b = self._create_pending_action(
-            self.user_b_id, {"title": "No perm row"}, check_permission=False
+            self.user_b_id, {"title": "Disabled perm row"}, check_permission=False
         )
         blocked_b = self.client.post(
             f"/api/v1/ai/actions/{seeded_b.action_id}/confirm",

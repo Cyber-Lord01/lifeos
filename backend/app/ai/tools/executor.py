@@ -15,15 +15,21 @@ from app.ai.tools.handlers import (
     TaskAlreadyCompletedError,
     TaskIdentifierMismatchError,
     handle_get_calendar_event,
+    handle_get_finance_summary,
     handle_get_task,
     handle_list_calendar_events,
     handle_list_tasks,
     handle_prepare_task_composer,
     handle_propose_complete_task,
+    handle_propose_create_bill,
     handle_propose_create_calendar_event,
+    handle_propose_create_subscription,
     handle_propose_create_task,
+    handle_propose_create_transaction,
     handle_propose_delete_calendar_event,
+    handle_propose_draft_message,
     handle_propose_update_calendar_event,
+    handle_propose_update_task,
 )
 from app.ai.tools.registry import DEFAULT_TOOL_REGISTRY, ToolRegistry
 from app.ai.tools.schemas import MAX_TOOL_OUTPUT_BYTES
@@ -51,12 +57,18 @@ _SEALED_HANDLERS: Final[Dict[str, Callable[..., Dict[str, Any]]]] = {
     "get_task": handle_get_task,
     "prepare_task_composer": handle_prepare_task_composer,
     "propose_create_task": handle_propose_create_task,
+    "propose_update_task": handle_propose_update_task,
     "propose_complete_task": handle_propose_complete_task,
     "list_calendar_events": handle_list_calendar_events,
     "get_calendar_event": handle_get_calendar_event,
     "propose_create_calendar_event": handle_propose_create_calendar_event,
     "propose_update_calendar_event": handle_propose_update_calendar_event,
     "propose_delete_calendar_event": handle_propose_delete_calendar_event,
+    "propose_draft_message": handle_propose_draft_message,
+    "get_finance_summary": handle_get_finance_summary,
+    "propose_create_transaction": handle_propose_create_transaction,
+    "propose_create_bill": handle_propose_create_bill,
+    "propose_create_subscription": handle_propose_create_subscription,
 }
 _LIST_HANDLERS: Final[frozenset[str]] = frozenset(
     {"list_tasks", "list_calendar_events"}
@@ -212,10 +224,15 @@ class ToolExecutor:
                 tool_content = payload["tool_content"]
             elif tool_call.name in (
                 "propose_create_task",
+                "propose_update_task",
                 "propose_complete_task",
                 "propose_create_calendar_event",
                 "propose_update_calendar_event",
                 "propose_delete_calendar_event",
+                "propose_draft_message",
+                "propose_create_transaction",
+                "propose_create_bill",
+                "propose_create_subscription",
             ):
                 payload = handler(
                     db,
@@ -229,7 +246,64 @@ class ToolExecutor:
                     commit=commit_writes,
                     max_output_bytes=self._max_output_bytes,
                 )
-                if tool_call.name == "propose_create_task":
+                if tool_call.name == "propose_create_transaction":
+                    pending_action = AIPendingAction.model_validate(
+                        {
+                            "action_id": payload["action_id"],
+                            "action_type": payload["action_type"],
+                            "status": payload["status"],
+                            "expires_at": payload["expires_at"],
+                            "proposed_finance_transaction": payload["proposed_finance_transaction"],
+                        }
+                    )
+                    tool_content: Dict[str, Any] = {
+                        "status": payload["status"],
+                        "action_type": payload["action_type"],
+                        "confirmation_required": True,
+                        "expires_at": payload["expires_at"],
+                        "timezone": payload["timezone"],
+                        "proposed_finance_transaction": payload["proposed_finance_transaction"],
+                        "notice": "Pending user confirmation. Transaction has NOT been recorded yet.",
+                    }
+                elif tool_call.name == "propose_create_bill":
+                    pending_action = AIPendingAction.model_validate(
+                        {
+                            "action_id": payload["action_id"],
+                            "action_type": payload["action_type"],
+                            "status": payload["status"],
+                            "expires_at": payload["expires_at"],
+                            "proposed_finance_bill": payload["proposed_finance_bill"],
+                        }
+                    )
+                    tool_content = {
+                        "status": payload["status"],
+                        "action_type": payload["action_type"],
+                        "confirmation_required": True,
+                        "expires_at": payload["expires_at"],
+                        "timezone": payload["timezone"],
+                        "proposed_finance_bill": payload["proposed_finance_bill"],
+                        "notice": "Pending user confirmation. Bill has NOT been created yet.",
+                    }
+                elif tool_call.name == "propose_create_subscription":
+                    pending_action = AIPendingAction.model_validate(
+                        {
+                            "action_id": payload["action_id"],
+                            "action_type": payload["action_type"],
+                            "status": payload["status"],
+                            "expires_at": payload["expires_at"],
+                            "proposed_finance_subscription": payload["proposed_finance_subscription"],
+                        }
+                    )
+                    tool_content = {
+                        "status": payload["status"],
+                        "action_type": payload["action_type"],
+                        "confirmation_required": True,
+                        "expires_at": payload["expires_at"],
+                        "timezone": payload["timezone"],
+                        "proposed_finance_subscription": payload["proposed_finance_subscription"],
+                        "notice": "Pending user confirmation. Subscription has NOT been added yet.",
+                    }
+                elif tool_call.name == "propose_create_task":
                     pending_action = AIPendingAction.model_validate(
                         {
                             "action_id": payload["action_id"],
@@ -247,6 +321,44 @@ class ToolExecutor:
                         "timezone": payload["timezone"],
                         "proposed_task": payload["proposed_task"],
                         "notice": "Pending user confirmation. Task has NOT been created yet.",
+                    }
+                elif tool_call.name == "propose_update_task":
+                    pending_action = AIPendingAction.model_validate(
+                        {
+                            "action_id": payload["action_id"],
+                            "action_type": payload["action_type"],
+                            "status": payload["status"],
+                            "expires_at": payload["expires_at"],
+                            "proposed_task_update": payload["proposed_task_update"],
+                        }
+                    )
+                    tool_content = {
+                        "status": payload["status"],
+                        "action_type": payload["action_type"],
+                        "confirmation_required": True,
+                        "expires_at": payload["expires_at"],
+                        "timezone": payload["timezone"],
+                        "proposed_task_update": payload["proposed_task_update"],
+                        "notice": "Pending user confirmation. Task has NOT been updated yet.",
+                    }
+                elif tool_call.name == "propose_draft_message":
+                    pending_action = AIPendingAction.model_validate(
+                        {
+                            "action_id": payload["action_id"],
+                            "action_type": payload["action_type"],
+                            "status": payload["status"],
+                            "expires_at": payload["expires_at"],
+                            "proposed_draft_message": payload["proposed_draft_message"],
+                        }
+                    )
+                    tool_content = {
+                        "status": payload["status"],
+                        "action_type": payload["action_type"],
+                        "confirmation_required": True,
+                        "expires_at": payload["expires_at"],
+                        "timezone": payload["timezone"],
+                        "proposed_draft_message": payload["proposed_draft_message"],
+                        "notice": "Pending user review. Message draft has NOT been approved or sent yet.",
                     }
                 elif tool_call.name == "propose_complete_task":
                     pending_action = AIPendingAction.model_validate(

@@ -293,7 +293,7 @@ class TestDatabaseEngineAndMigrations(unittest.TestCase):
             self.assertIn("users", tables)
             self.assertIn("tasks", tables)
             self.assertIn("rate_limit_buckets", tables)
-            self.assertEqual(head_ver, "f1b2c3d4e5f6")
+            self.assertEqual(head_ver, "a7c9e2f1b4d8")
 
             # Strict environment with SQLite exits non-zero cleanly
             fail_env = env.copy()

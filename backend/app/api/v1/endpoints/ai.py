@@ -22,6 +22,7 @@ from app.schemas.ai import (
     AIActionCancelResponse,
     AIActionConfirmResponse,
     AIActionDecisionRequest,
+    AIActionUpdateRequest,
     AIChatRequest,
     AIChatResponse,
     AICompleteTaskPendingActionResponse,
@@ -30,8 +31,12 @@ from app.schemas.ai import (
     AIConversationSummaryResponse,
     AIConversationUpdateRequest,
     AICreateCalendarEventPendingActionResponse,
+    AICreateFinanceBillPendingActionResponse,
+    AICreateFinanceSubscriptionPendingActionResponse,
+    AICreateFinanceTransactionPendingActionResponse,
     AICreateTaskPendingActionResponse,
     AIDeleteCalendarEventPendingActionResponse,
+    AIDraftMessagePendingActionResponse,
     AIMessageItemResponse,
     AIModelCapabilityResponse,
     AIPendingActionResponse,
@@ -45,7 +50,9 @@ from app.schemas.ai import (
     AITranscribeRequest,
     AITranscribeResponse,
     AIUpdateCalendarEventPendingActionResponse,
+    AIUpdateTaskPendingActionResponse,
     AIUsageResponse,
+    ProactiveInsightsResponse,
     UserPreferencesResponse,
     UserTimezoneUpdateRequest,
 )
@@ -55,6 +62,7 @@ from app.services import (
     ai_action_service,
     ai_conversation_service,
     ai_permission_service,
+    proactive_ai_service,
     user_preference_service,
 )
 from app.services.exceptions import DomainValidationError
@@ -301,6 +309,64 @@ def _format_chat_message_with_active_draft(payload: AIChatRequest) -> str:
     return "\n".join(draft_lines)
 
 
+def _serialize_pending_action_response(
+    pending_item,
+) -> Optional[AIPendingActionResponse]:
+    if pending_item is None:
+        return None
+    if pending_item.status != "pending" or pending_item.expires_at <= datetime.now(timezone.utc):
+        return None
+    dumped = pending_item.model_dump(mode="python")
+    atype = pending_item.action_type
+    base = {
+        "action_id": dumped["action_id"],
+        "action_type": atype,
+        "status": "pending",
+        "expires_at": dumped["expires_at"],
+    }
+    if atype == "create_task" and dumped.get("proposed_task") is not None:
+        return AICreateTaskPendingActionResponse.model_validate(
+            {**base, "proposed_task": dumped["proposed_task"]}
+        )
+    if atype == "update_task" and dumped.get("proposed_task_update") is not None:
+        return AIUpdateTaskPendingActionResponse.model_validate(
+            {**base, "proposed_task_update": dumped["proposed_task_update"]}
+        )
+    if atype == "complete_task" and dumped.get("proposed_completion") is not None:
+        return AICompleteTaskPendingActionResponse.model_validate(
+            {**base, "proposed_completion": dumped["proposed_completion"]}
+        )
+    if atype == "create_calendar_event" and dumped.get("proposed_calendar_event") is not None:
+        return AICreateCalendarEventPendingActionResponse.model_validate(
+            {**base, "proposed_calendar_event": dumped["proposed_calendar_event"]}
+        )
+    if atype == "update_calendar_event" and dumped.get("proposed_calendar_event_update") is not None:
+        return AIUpdateCalendarEventPendingActionResponse.model_validate(
+            {**base, "proposed_calendar_event_update": dumped["proposed_calendar_event_update"]}
+        )
+    if atype == "delete_calendar_event" and dumped.get("proposed_calendar_event_delete") is not None:
+        return AIDeleteCalendarEventPendingActionResponse.model_validate(
+            {**base, "proposed_calendar_event_delete": dumped["proposed_calendar_event_delete"]}
+        )
+    if atype == "draft_message" and dumped.get("proposed_draft_message") is not None:
+        return AIDraftMessagePendingActionResponse.model_validate(
+            {**base, "proposed_draft_message": dumped["proposed_draft_message"]}
+        )
+    if atype == "create_finance_transaction" and dumped.get("proposed_finance_transaction") is not None:
+        return AICreateFinanceTransactionPendingActionResponse.model_validate(
+            {**base, "proposed_finance_transaction": dumped["proposed_finance_transaction"]}
+        )
+    if atype == "create_finance_bill" and dumped.get("proposed_finance_bill") is not None:
+        return AICreateFinanceBillPendingActionResponse.model_validate(
+            {**base, "proposed_finance_bill": dumped["proposed_finance_bill"]}
+        )
+    if atype == "create_finance_subscription" and dumped.get("proposed_finance_subscription") is not None:
+        return AICreateFinanceSubscriptionPendingActionResponse.model_validate(
+            {**base, "proposed_finance_subscription": dumped["proposed_finance_subscription"]}
+        )
+    return None
+
+
 @router.post(
     "/chat",
     response_model=AIChatResponse,
@@ -328,17 +394,37 @@ async def ai_chat_endpoint(
 ):
     """
     Route an authenticated user prompt through DB-authoritative permissions,
-    privacy classification, and bounded provider orchestration. Never trusts client
-    user IDs, tool schemas, timezones, or privacy overrides, and returns a text-only
-    AIChatResponse without exposing internal tool calls or raw exception traces.
+    privacy classification, bounded multi-turn conversation history, and
+    bounded provider orchestration.
     """
     try:
         effective_restrictions = _combine_endpoint_runtime_restrictions(
             runtime_restrictions, server_permissions
         )
+        # Load bounded recent conversation turns strictly scoped to current_user.id
+        history_messages: List[AIMessage] = []
+        if payload.conversation_id:
+            try:
+                conv_data = ai_conversation_service.get_user_conversation_with_messages(
+                    db, current_user.id, payload.conversation_id
+                )
+                if conv_data is not None:
+                    _, prior_rows = conv_data
+                    for row in prior_rows[-12:]:
+                        role = "user" if row.sender == "user" else "assistant"
+                        content = (row.content or "").strip()
+                        if content:
+                            history_messages.append(AIMessage(role=role, content=content[:2000]))
+            except Exception as exc:
+                logger.warning("Could not load prior conversation history: %s", exc)
+
+        history_messages.append(
+            AIMessage(role="user", content=_format_chat_message_with_active_draft(payload))
+        )
+
         result = await orchestrator.complete_chat(
             user_id=current_user.id,
-            messages=[AIMessage(role="user", content=_format_chat_message_with_active_draft(payload))],
+            messages=history_messages,
             requested_provider=payload.provider,
             requested_model=payload.model,
             requested_scopes=payload.context_scopes,
@@ -364,68 +450,19 @@ async def ai_chat_endpoint(
             },
         )
 
-    pending_action_response: Optional[AIPendingActionResponse] = None
-    if result.pending_action is not None:
-        if (
-            result.pending_action.status == "pending"
-            and result.pending_action.expires_at > datetime.now(timezone.utc)
-        ):
-            dumped_pending = result.pending_action.model_dump(mode="python")
-            if (
-                result.pending_action.action_type == "create_task"
-                and dumped_pending.get("proposed_task") is not None
-            ):
-                dumped_pending.pop("proposed_completion", None)
-                dumped_pending.pop("proposed_calendar_event", None)
-                dumped_pending.pop("proposed_calendar_event_update", None)
-                dumped_pending.pop("proposed_calendar_event_delete", None)
-                pending_action_response = AICreateTaskPendingActionResponse.model_validate(
-                    dumped_pending
-                )
-            elif (
-                result.pending_action.action_type == "complete_task"
-                and dumped_pending.get("proposed_completion") is not None
-            ):
-                dumped_pending.pop("proposed_task", None)
-                dumped_pending.pop("proposed_calendar_event", None)
-                dumped_pending.pop("proposed_calendar_event_update", None)
-                dumped_pending.pop("proposed_calendar_event_delete", None)
-                pending_action_response = AICompleteTaskPendingActionResponse.model_validate(
-                    dumped_pending
-                )
-            elif (
-                result.pending_action.action_type == "create_calendar_event"
-                and dumped_pending.get("proposed_calendar_event") is not None
-            ):
-                dumped_pending.pop("proposed_task", None)
-                dumped_pending.pop("proposed_completion", None)
-                dumped_pending.pop("proposed_calendar_event_update", None)
-                dumped_pending.pop("proposed_calendar_event_delete", None)
-                pending_action_response = AICreateCalendarEventPendingActionResponse.model_validate(
-                    dumped_pending
-                )
-            elif (
-                result.pending_action.action_type == "update_calendar_event"
-                and dumped_pending.get("proposed_calendar_event_update") is not None
-            ):
-                dumped_pending.pop("proposed_task", None)
-                dumped_pending.pop("proposed_completion", None)
-                dumped_pending.pop("proposed_calendar_event", None)
-                dumped_pending.pop("proposed_calendar_event_delete", None)
-                pending_action_response = AIUpdateCalendarEventPendingActionResponse.model_validate(
-                    dumped_pending
-                )
-            elif (
-                result.pending_action.action_type == "delete_calendar_event"
-                and dumped_pending.get("proposed_calendar_event_delete") is not None
-            ):
-                dumped_pending.pop("proposed_task", None)
-                dumped_pending.pop("proposed_completion", None)
-                dumped_pending.pop("proposed_calendar_event", None)
-                dumped_pending.pop("proposed_calendar_event_update", None)
-                pending_action_response = AIDeleteCalendarEventPendingActionResponse.model_validate(
-                    dumped_pending
-                )
+    raw_pending_list = list(result.pending_actions or [])
+    if not raw_pending_list and result.pending_action is not None:
+        raw_pending_list = [result.pending_action]
+
+    pending_actions_response: List[AIPendingActionResponse] = []
+    for item in raw_pending_list:
+        serialized = _serialize_pending_action_response(item)
+        if serialized is not None:
+            pending_actions_response.append(serialized)
+
+    pending_action_response: Optional[AIPendingActionResponse] = (
+        pending_actions_response[0] if pending_actions_response else None
+    )
 
     task_composer_response: Optional[AITaskComposerResponse] = None
     if result.task_composer is not None:
@@ -442,6 +479,9 @@ async def ai_chat_endpoint(
                     if pending_action_response is not None
                     else None
                 ),
+                "pending_actions": [
+                    item.model_dump(mode="json") for item in pending_actions_response
+                ],
                 "task_composer": (
                     task_composer_response.model_dump(mode="json")
                     if task_composer_response is not None
@@ -489,6 +529,7 @@ async def ai_chat_endpoint(
         latency_ms=result.latency_ms,
         is_mock=result.is_mock,
         pending_action=pending_action_response,
+        pending_actions=pending_actions_response,
         task_composer=task_composer_response,
         recommendation=result.recommendation,
         approval_prompt=result.approval_prompt,
@@ -747,7 +788,97 @@ def confirm_ai_action(
             if result.calendar_event is not None
             else None
         ),
+        approved_draft=result.approved_draft,
+        finance_record=result.finance_record,
     )
+
+
+@router.patch(
+    "/actions/{action_id}",
+    response_model=AIPendingActionResponse,
+    summary="Edit fields of a pending AI action confirmation in place",
+)
+def update_ai_action(
+    action_id: str,
+    payload: AIActionUpdateRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Update editable fields on a pending AI confirmation owned by `current_user`
+    without creating a duplicate confirmation record.
+    """
+    try:
+        updated_record, updated_dict = ai_action_service.update_pending_action_payload(
+            db,
+            current_user.id,
+            action_id,
+            payload.updates,
+        )
+    except AIError as exc:
+        return _ai_error_json_response(exc)
+    except Exception as exc:
+        return _unexpected_ai_error_response(current_user.id, exc)
+
+    base = {
+        "action_id": updated_record.action_id,
+        "action_type": updated_record.action_type,
+        "status": "pending",
+        "expires_at": updated_record.expires_at,
+    }
+    atype = updated_record.action_type
+    if atype == "create_task":
+        return AICreateTaskPendingActionResponse.model_validate(
+            {**base, "proposed_task": updated_dict}
+        )
+    if atype == "update_task":
+        return AIUpdateTaskPendingActionResponse.model_validate(
+            {**base, "proposed_task_update": updated_dict}
+        )
+    if atype == "create_calendar_event":
+        return AICreateCalendarEventPendingActionResponse.model_validate(
+            {**base, "proposed_calendar_event": updated_dict}
+        )
+    if atype == "update_calendar_event":
+        return AIUpdateCalendarEventPendingActionResponse.model_validate(
+            {**base, "proposed_calendar_event_update": updated_dict}
+        )
+    if atype == "draft_message":
+        return AIDraftMessagePendingActionResponse.model_validate(
+            {**base, "proposed_draft_message": updated_dict}
+        )
+    if atype == "create_finance_transaction":
+        return AICreateFinanceTransactionPendingActionResponse.model_validate(
+            {**base, "proposed_finance_transaction": updated_dict}
+        )
+    if atype == "create_finance_bill":
+        return AICreateFinanceBillPendingActionResponse.model_validate(
+            {**base, "proposed_finance_bill": updated_dict}
+        )
+    if atype == "create_finance_subscription":
+        return AICreateFinanceSubscriptionPendingActionResponse.model_validate(
+            {**base, "proposed_finance_subscription": updated_dict}
+        )
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="This action type does not support inline editing.",
+    )
+
+
+@router.get(
+    "/proactive",
+    response_model=ProactiveInsightsResponse,
+    summary="Get evidence-based proactive intelligence insights for the authenticated user",
+)
+def get_proactive_insights(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Compute evidence-based proactive observations, recommendations, and action
+    suggestions strictly from owned LifeOS data and persisted privacy permissions.
+    """
+    return proactive_ai_service.compute_proactive_insights(db, current_user.id)
 
 
 @router.post(
@@ -993,9 +1124,19 @@ async def ai_transcribe_endpoint(
     filename = f"voice.{ext}"
     model_name = "whisper-large-v3-turbo"
 
-    data_fields = {"model": model_name, "response_format": "json"}
-    if payload.language:
-        data_fields["language"] = payload.language.strip()[:12]
+    default_domain_prompt = (
+        "LifeOS personal AI assistant. Common terms: task, Python task, reminder, "
+        "calendar event, meeting, reschedule, tomorrow morning, routine, habit, "
+        "finance, budget, bill, draft message, team update."
+    )
+    resolved_language = (payload.language or "en").strip()[:12] or "en"
+    resolved_prompt = (payload.prompt or default_domain_prompt).strip()[:500]
+    data_fields = {
+        "model": model_name,
+        "response_format": "json",
+        "language": resolved_language,
+        "prompt": resolved_prompt,
+    }
 
     try:
         async with httpx.AsyncClient(timeout=25.0) as client:

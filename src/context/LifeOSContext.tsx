@@ -67,6 +67,7 @@ import {
 import {
   AI_MAX_MESSAGE_LENGTH,
   AIConversationSummary,
+  AIActionConfirmResponsePayload,
   ClassifiedAiError,
   DEFAULT_AI_PERMISSIONS,
   DEFAULT_AI_PREFERENCES,
@@ -423,6 +424,7 @@ interface LifeOSContextType {
   cancelBentoAction: (actionId: string) => void;
   confirmPendingAction: (messageId: string, actionId: string) => Promise<void>;
   cancelPendingAction: (messageId: string, actionId: string) => Promise<void>;
+  reconcileAiActionResult: (result: AIActionConfirmResponsePayload) => void;
   acceptRecommendation: (
     messageId: string,
     recommendationId: string,
@@ -3693,6 +3695,92 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [applyPendingActionError, updateOperationTrace, updatePendingActionOnMessage]
   );
 
+  const reconcileAiActionResult = useCallback(
+    (result: AIActionConfirmResponsePayload): void => {
+      if (!result || isResettingRef.current) return;
+      if (
+        (result.action_type === 'create_task' ||
+          result.action_type === 'update_task' ||
+          result.action_type === 'complete_task') &&
+        result.task
+      ) {
+        const reconciled = reconcileConfirmedRemoteTask(
+          tasksRef.current,
+          taskTombstonesRef.current,
+          result.task
+        );
+        taskMutationVersionRef.current++;
+        if (taskSyncInFlightRef.current !== null) {
+          midSyncConfirmedClientIdsRef.current.add(reconciled.task.id);
+        }
+        tasksRef.current = reconciled.tasks;
+        setTasks(reconciled.tasks);
+        if (reconciled.tombstones !== taskTombstonesRef.current) {
+          taskTombstonesRef.current = reconciled.tombstones;
+          setTaskTombstones(reconciled.tombstones);
+        }
+        setTaskSyncStatus(reconciled.taskSyncStatus);
+        return;
+      }
+
+      if (
+        (result.action_type === 'create_calendar_event' ||
+          result.action_type === 'update_calendar_event') &&
+        result.calendar_event
+      ) {
+        const reconciled = reconcileConfirmedRemoteEvent(
+          eventsRef.current,
+          eventTombstonesRef.current,
+          result.calendar_event
+        );
+        eventMutationVersionRef.current++;
+        if (
+          !reconciled.preservedPendingLocalChanges &&
+          eventSyncInFlightRef.current !== null
+        ) {
+          midSyncConfirmedEventClientIdsRef.current.add(reconciled.event.id);
+        }
+        eventsRef.current = reconciled.events;
+        setEvents(reconciled.events);
+        if (reconciled.tombstones !== eventTombstonesRef.current) {
+          eventTombstonesRef.current = reconciled.tombstones;
+          setEventTombstones(reconciled.tombstones);
+        }
+        setEventSyncStatus(reconciled.eventSyncStatus);
+        return;
+      }
+
+      if (result.action_type === 'delete_calendar_event') {
+        const targetClientId = result.executed_entity_client_id || '';
+        if (targetClientId) {
+          const reconciled = reconcileConfirmedCalendarDeletion({
+            targetClientId,
+            currentEvents: eventsRef.current,
+            tombstones: eventTombstonesRef.current,
+          });
+          eventMutationVersionRef.current++;
+          eventsRef.current = reconciled.events;
+          setEvents(reconciled.events);
+          if (reconciled.tombstones !== eventTombstonesRef.current) {
+            eventTombstonesRef.current = reconciled.tombstones;
+            setEventTombstones(reconciled.tombstones);
+          }
+          setEventSyncStatus(reconciled.eventSyncStatus);
+        }
+        return;
+      }
+
+      if (
+        result.action_type === 'create_finance_transaction' ||
+        result.action_type === 'create_finance_bill' ||
+        result.action_type === 'create_finance_subscription'
+      ) {
+        void syncFinanceNow().catch(() => {});
+      }
+    },
+    [syncFinanceNow]
+  );
+
   const cancelPendingAction = useCallback(
     async (messageId: string, actionId: string): Promise<void> => {
       const trimmedActionId = typeof actionId === 'string' ? actionId.trim() : '';
@@ -5307,6 +5395,7 @@ export const LifeOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       cancelBentoAction,
       confirmPendingAction,
       cancelPendingAction,
+      reconcileAiActionResult,
       acceptRecommendation,
       selectRecommendationAlternative,
       dismissRecommendation,

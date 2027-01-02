@@ -9,16 +9,22 @@ from sqlalchemy.orm import Session
 from app.ai.errors import InvalidAIRequestError, PrivacyPolicyBlockedError
 from app.ai.tools.schemas import (
     GetCalendarEventArgs,
+    GetFinanceSummaryArgs,
     GetTaskArgs,
     ListCalendarEventsArgs,
     ListTasksArgs,
     MAX_TOOL_OUTPUT_BYTES,
     PrepareTaskComposerArgs,
     ProposeCompleteTaskArgs,
+    ProposeCreateBillArgs,
     ProposeCreateCalendarEventArgs,
+    ProposeCreateSubscriptionArgs,
     ProposeCreateTaskArgs,
+    ProposeCreateTransactionArgs,
     ProposeDeleteCalendarEventArgs,
+    ProposeDraftMessageArgs,
     ProposeUpdateCalendarEventArgs,
+    ProposeUpdateTaskArgs,
 )
 from app.ai.types import AITaskComposerDraft, RuntimePrivacyRestrictions, UserPrivacyPermissions
 from app.schemas.ai_task import (
@@ -1286,3 +1292,330 @@ def handle_propose_delete_calendar_event(
             "event": stored_payload["event"],
         },
     }
+
+
+def handle_propose_update_task(
+    db: Session,
+    user_id: int,
+    args: ProposeUpdateTaskArgs,
+    *,
+    effective_timezone: str,
+    reference_utc: Optional[datetime] = None,
+    runtime_permissions: Optional[UserPrivacyPermissions] = None,
+    runtime_restrictions: Optional[RuntimePrivacyRestrictions] = None,
+    ephemeral_mode: bool = False,
+    commit: bool = True,
+    max_output_bytes: int = MAX_TOOL_OUTPUT_BYTES,
+) -> Dict[str, Any]:
+    """Validate and persist a pending Task update/reschedule confirmation."""
+    del reference_utc, max_output_bytes
+    from app.services.ai_action_service import (
+        PendingUpdateTaskInput,
+        create_pending_update_task_confirmation,
+    )
+    from app.services.ai_permission_service import resolve_effective_privacy_permissions
+
+    effective_perms = resolve_effective_privacy_permissions(
+        db,
+        user_id,
+        runtime_restrictions=runtime_restrictions,
+        runtime_permissions=runtime_permissions,
+        ephemeral_mode=ephemeral_mode,
+    )
+    if effective_perms.ephemeral_mode:
+        raise PrivacyPolicyBlockedError("Task update proposals are blocked in ephemeral mode.")
+    if not effective_perms.allow_tasks_context or not effective_perms.allow_tasks_write:
+        raise PrivacyPolicyBlockedError(
+            "Task updates by AI require both Tasks context and write permissions in Privacy Settings."
+        )
+
+    task_by_id = task_service.get_task_by_id(db, user_id, args.task_id) if args.task_id is not None else None
+    task_by_client = (
+        task_service.get_task_by_client_id(db, user_id, args.client_id)
+        if args.client_id is not None
+        else None
+    )
+    if task_by_id is not None and task_by_client is not None:
+        if task_by_id.id != task_by_client.id:
+            raise TaskIdentifierMismatchError("Provided task_id and client_id refer to different tasks.")
+        target_task = task_by_id
+    else:
+        target_task = task_by_id or task_by_client
+        assert target_task is not None
+
+    before_due = (
+        target_task.due_date.replace(tzinfo=None).isoformat(timespec="seconds")
+        if target_task.due_date is not None
+        else None
+    )
+    before: Dict[str, Any] = {
+        "title": target_task.title,
+        "description": target_task.description,
+        "priority": (target_task.priority or "medium").lower(),
+        "due_date": before_due,
+        "time_slot": target_task.time_slot,
+        "schedule_bucket": (target_task.schedule_bucket or "today").lower(),
+    }
+    after = dict(before)
+    changed_fields: List[str] = []
+    for field_name in ("title", "description", "priority", "due_date", "time_slot", "schedule_bucket"):
+        new_val = getattr(args, field_name)
+        if new_val is not None and new_val != before.get(field_name):
+            after[field_name] = new_val
+            changed_fields.append(field_name)
+
+    if not changed_fields:
+        raise InvalidAIRequestError("No changes were detected compared to the existing task.")
+
+    payload_model = PendingUpdateTaskInput(
+        task_id=target_task.id,
+        client_id=target_task.client_id,
+        title=str(after["title"]),
+        before=before,
+        after=after,
+        changed_fields=changed_fields,
+    )
+    confirmation = create_pending_update_task_confirmation(
+        db,
+        user_id,
+        payload_model,
+        check_permission=True,
+        ephemeral_mode=ephemeral_mode,
+        commit=commit,
+    )
+    stored_payload = json.loads(confirmation.payload_json)
+    return {
+        "status": confirmation.status,
+        "action_id": confirmation.action_id,
+        "action_type": confirmation.action_type,
+        "expires_at": confirmation.expires_at.astimezone(timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z"),
+        "timezone": effective_timezone,
+        "proposed_task_update": stored_payload,
+    }
+
+
+def handle_propose_draft_message(
+    db: Session,
+    user_id: int,
+    args: ProposeDraftMessageArgs,
+    *,
+    effective_timezone: str,
+    reference_utc: Optional[datetime] = None,
+    runtime_permissions: Optional[UserPrivacyPermissions] = None,
+    runtime_restrictions: Optional[RuntimePrivacyRestrictions] = None,
+    ephemeral_mode: bool = False,
+    commit: bool = True,
+    max_output_bytes: int = MAX_TOOL_OUTPUT_BYTES,
+) -> Dict[str, Any]:
+    """Validate and persist a pending editable message draft confirmation."""
+    del reference_utc, max_output_bytes
+    from app.services.ai_action_service import (
+        PendingDraftMessageInput,
+        create_pending_draft_message_confirmation,
+    )
+
+    payload_model = PendingDraftMessageInput(
+        recipient=args.recipient,
+        channel=args.channel,
+        subject=args.subject,
+        body=args.body,
+    )
+    confirmation = create_pending_draft_message_confirmation(
+        db,
+        user_id,
+        payload_model,
+        ephemeral_mode=ephemeral_mode,
+        runtime_permissions=runtime_permissions,
+        runtime_restrictions=runtime_restrictions,
+        commit=commit,
+    )
+    stored_payload = json.loads(confirmation.payload_json)
+    return {
+        "status": confirmation.status,
+        "action_id": confirmation.action_id,
+        "action_type": confirmation.action_type,
+        "expires_at": confirmation.expires_at.astimezone(timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z"),
+        "timezone": effective_timezone,
+        "proposed_draft_message": stored_payload,
+    }
+
+
+def handle_get_finance_summary(
+    db: Session,
+    user_id: int,
+    args: GetFinanceSummaryArgs,
+    *,
+    effective_timezone: str,
+    reference_utc: Optional[datetime] = None,
+    max_output_bytes: int = MAX_TOOL_OUTPUT_BYTES,
+) -> Dict[str, Any]:
+    """Return a minimized read-only financial summary strictly for `user_id`."""
+    del reference_utc, max_output_bytes
+    from app.services import finance_service
+
+    summary = finance_service.get_ai_finance_summary(
+        db,
+        user_id,
+        include_recent_categories=args.include_recent_categories,
+        include_bills=args.include_bills,
+    )
+    return {
+        "content_trust": _CONTENT_TRUST_MARKER,
+        "timezone": effective_timezone,
+        **summary,
+    }
+
+
+def handle_propose_create_transaction(
+    db: Session,
+    user_id: int,
+    args: ProposeCreateTransactionArgs,
+    *,
+    effective_timezone: str,
+    reference_utc: Optional[datetime] = None,
+    runtime_permissions: Optional[UserPrivacyPermissions] = None,
+    runtime_restrictions: Optional[RuntimePrivacyRestrictions] = None,
+    ephemeral_mode: bool = False,
+    commit: bool = True,
+    max_output_bytes: int = MAX_TOOL_OUTPUT_BYTES,
+) -> Dict[str, Any]:
+    """Validate and persist a pending finance transaction (expense/income) proposal."""
+    del reference_utc, runtime_permissions, runtime_restrictions, max_output_bytes
+    from app.models.ai_action_confirmation import ACTION_TYPE_CREATE_FINANCE_TRANSACTION
+    from app.services.ai_action_service import (
+        PendingCreateFinanceTransactionInput,
+        create_pending_finance_confirmation,
+    )
+
+    payload_model = PendingCreateFinanceTransactionInput(
+        title=args.title,
+        amount=args.amount,
+        transaction_type=args.transaction_type,
+        category=args.category,
+        currency=args.currency,
+        merchant=args.merchant,
+        date=args.date or "Today",
+    )
+    confirmation = create_pending_finance_confirmation(
+        db,
+        user_id,
+        ACTION_TYPE_CREATE_FINANCE_TRANSACTION,
+        payload_model,
+        check_permission=True,
+        ephemeral_mode=ephemeral_mode,
+        commit=commit,
+    )
+    return {
+        "status": confirmation.status,
+        "action_id": confirmation.action_id,
+        "action_type": confirmation.action_type,
+        "expires_at": confirmation.expires_at.astimezone(timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z"),
+        "timezone": effective_timezone,
+        "proposed_finance_transaction": json.loads(confirmation.payload_json),
+    }
+
+
+def handle_propose_create_bill(
+    db: Session,
+    user_id: int,
+    args: ProposeCreateBillArgs,
+    *,
+    effective_timezone: str,
+    reference_utc: Optional[datetime] = None,
+    runtime_permissions: Optional[UserPrivacyPermissions] = None,
+    runtime_restrictions: Optional[RuntimePrivacyRestrictions] = None,
+    ephemeral_mode: bool = False,
+    commit: bool = True,
+    max_output_bytes: int = MAX_TOOL_OUTPUT_BYTES,
+) -> Dict[str, Any]:
+    """Validate and persist a pending finance bill proposal."""
+    del reference_utc, runtime_permissions, runtime_restrictions, max_output_bytes
+    from app.models.ai_action_confirmation import ACTION_TYPE_CREATE_FINANCE_BILL
+    from app.services.ai_action_service import (
+        PendingCreateFinanceBillInput,
+        create_pending_finance_confirmation,
+    )
+
+    payload_model = PendingCreateFinanceBillInput(
+        merchant=args.merchant,
+        amount=args.amount,
+        currency=args.currency,
+        due_date=args.due_date,
+        category=args.category,
+        is_auto_pay=args.is_auto_pay,
+    )
+    confirmation = create_pending_finance_confirmation(
+        db,
+        user_id,
+        ACTION_TYPE_CREATE_FINANCE_BILL,
+        payload_model,
+        check_permission=True,
+        ephemeral_mode=ephemeral_mode,
+        commit=commit,
+    )
+    return {
+        "status": confirmation.status,
+        "action_id": confirmation.action_id,
+        "action_type": confirmation.action_type,
+        "expires_at": confirmation.expires_at.astimezone(timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z"),
+        "timezone": effective_timezone,
+        "proposed_finance_bill": json.loads(confirmation.payload_json),
+    }
+
+
+def handle_propose_create_subscription(
+    db: Session,
+    user_id: int,
+    args: ProposeCreateSubscriptionArgs,
+    *,
+    effective_timezone: str,
+    reference_utc: Optional[datetime] = None,
+    runtime_permissions: Optional[UserPrivacyPermissions] = None,
+    runtime_restrictions: Optional[RuntimePrivacyRestrictions] = None,
+    ephemeral_mode: bool = False,
+    commit: bool = True,
+    max_output_bytes: int = MAX_TOOL_OUTPUT_BYTES,
+) -> Dict[str, Any]:
+    """Validate and persist a pending recurring subscription proposal."""
+    del reference_utc, runtime_permissions, runtime_restrictions, max_output_bytes
+    from app.models.ai_action_confirmation import ACTION_TYPE_CREATE_FINANCE_SUBSCRIPTION
+    from app.services.ai_action_service import (
+        PendingCreateFinanceSubscriptionInput,
+        create_pending_finance_confirmation,
+    )
+
+    payload_model = PendingCreateFinanceSubscriptionInput(
+        name=args.name,
+        monthly_cost=args.monthly_cost,
+        currency=args.currency,
+        cycle_interval=args.cycle_interval,
+    )
+    confirmation = create_pending_finance_confirmation(
+        db,
+        user_id,
+        ACTION_TYPE_CREATE_FINANCE_SUBSCRIPTION,
+        payload_model,
+        check_permission=True,
+        ephemeral_mode=ephemeral_mode,
+        commit=commit,
+    )
+    return {
+        "status": confirmation.status,
+        "action_id": confirmation.action_id,
+        "action_type": confirmation.action_type,
+        "expires_at": confirmation.expires_at.astimezone(timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z"),
+        "timezone": effective_timezone,
+        "proposed_finance_subscription": json.loads(confirmation.payload_json),
+    }
+
+

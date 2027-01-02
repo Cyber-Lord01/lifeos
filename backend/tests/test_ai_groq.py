@@ -158,6 +158,19 @@ class TestStage2GroqIntegration(unittest.TestCase):
         self._enable_groq()
         token, user_id = self._register_and_login("groq_success@example.com")
         headers = {"Authorization": f"Bearer {token}"}
+        self.client.put(
+            "/api/v1/ai/permissions",
+            json={
+                "allow_tasks_context": False,
+                "allow_tasks_write": False,
+                "allow_calendar_context": False,
+                "allow_calendar_write": False,
+                "allow_finance_context": False,
+                "allow_private_notes": False,
+                "allow_personal_context": False,
+            },
+            headers=headers,
+        )
 
         providers_res = self.client.get("/api/v1/ai/providers", headers=headers)
         self.assertEqual(providers_res.status_code, 200)
@@ -244,7 +257,7 @@ class TestStage2GroqIntegration(unittest.TestCase):
         self.assertEqual(body["finish_reason"], "stop")
         self.assertEqual(body["privacy_level"], 1)
         self.assertTrue(body["privacy_sanitized"])
-        self.assertFalse(body["persisted"])
+        self.assertTrue(body["persisted"])
         self.assertFalse(body["is_mock"])
         self.assertEqual(body["usage"]["prompt_tokens"], 18)
         self.assertEqual(body["usage"]["completion_tokens"], 14)
@@ -263,12 +276,12 @@ class TestStage2GroqIntegration(unittest.TestCase):
         )
         payload = call["kwargs"]["json"]
         self.assertEqual(payload["model"], "openai/gpt-oss-20b")
+        self.assertEqual(len(payload["messages"]), 2)
+        self.assertEqual(payload["messages"][0]["role"], "system")
+        self.assertTrue(payload["messages"][0]["content"].startswith(LIFEOS_SYSTEM_INSTRUCTION))
         self.assertEqual(
-            payload["messages"],
-            [
-                {"role": "system", "content": LIFEOS_SYSTEM_INSTRUCTION},
-                {"role": "user", "content": "How should I structure deep work blocks?"},
-            ],
+            payload["messages"][1],
+            {"role": "user", "content": "How should I structure deep work blocks?"},
         )
         self.assertFalse(payload["stream"])
         self.assertNotIn("tools", payload)
@@ -657,6 +670,19 @@ class TestStage2GroqIntegration(unittest.TestCase):
 
         token, user_id = self._register_and_login("groq_guards@example.com")
         headers = {"Authorization": f"Bearer {token}"}
+        self.client.put(
+            "/api/v1/ai/permissions",
+            json={
+                "allow_tasks_context": False,
+                "allow_tasks_write": False,
+                "allow_calendar_context": False,
+                "allow_calendar_write": False,
+                "allow_finance_context": False,
+                "allow_private_notes": False,
+                "allow_personal_context": False,
+            },
+            headers=headers,
+        )
 
         # 2. Unsupported or personal/finance scopes fail closed without calling Groq
         with patch(

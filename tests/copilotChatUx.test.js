@@ -343,7 +343,19 @@ function loadCopilotUxHarness() {
         content || null
       );
     },
-    TextInput: () => React.createElement('rn-textinput', null),
+    TextInput: (props) => {
+      if (props.testID) {
+        pressHandlers.set(`__input__:${props.testID}`, {
+          onChangeText: props.onChangeText,
+          onSubmitEditing: props.onSubmitEditing,
+          value: props.value,
+        });
+      }
+      return React.createElement(
+        'rn-textinput',
+        props.testID ? { 'data-testid': props.testID } : null
+      );
+    },
     Image: () => React.createElement('rn-image', null),
     ActivityIndicator: () => React.createElement('rn-activity', null),
   };
@@ -408,6 +420,8 @@ function loadCopilotUxHarness() {
   try {
     const modulesToClear = [
       '../src/app/copilot.tsx',
+      '../src/components/live/LiveActionCard.tsx',
+      '../src/components/live/LiveVoiceOrb.tsx',
       '../src/components/copilot/CopilotMessageItem.tsx',
       '../src/components/copilot/CopilotActivityIndicator.tsx',
       '../src/components/copilot/AIActivityLoader.tsx',
@@ -449,6 +463,7 @@ function loadCopilotUxHarness() {
       getStartedLoopsCount: () => startedLoops.length,
       getStoppedLoopsCount: () => stoppedLoops.length,
       getPressHandler: (id) => pressHandlers.get(id),
+      getTextInput: (id) => pressHandlers.get(`__input__:${id}`),
       clearPressHandlers: () => pressHandlers.clear(),
       emitAppStateChange: (nextState) => {
         appStateListeners.forEach((cb) => cb(nextState));
@@ -1061,73 +1076,39 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
         await flushReact(8);
       });
 
-      // Initial empty content size event does not jump
-      harness.getVerticalScrollProps().onContentSizeChange(360, 420);
-      raf.flushFrames();
-      assert.strictEqual(harness.getScrollToEndCalls().length, 0);
+      // Idle live stage renders persistent orb + greeting with no chat bubbles
+      assert.ok(findNodeByTestId(dom.rootNode, 'persistent-copilot-orb-container'));
+      assert.ok(findNodeByTestId(dom.rootNode, 'copilot-idle-stage'));
+      assert.strictEqual(findNodeByTestId(dom.rootNode, 'copilot-live-response-stage'), null);
 
-      // Start request -> user at bottom follows
-      let chatPromise = null;
+      // Submit live prompt -> transitions cleanly into processing state while orb stays persistent
       await React.act(async () => {
-        chatPromise = latestCtx.sendChatMessage('Give me a deep-work plan');
+        harness.getTextInput('copilot-live-text-input').onChangeText('Give me a deep-work plan');
+        await flushReact(2);
       });
-      raf.flushFrames();
-      assert.strictEqual(harness.getScrollToEndCalls().length, 1);
+      let sendPromise = null;
+      await React.act(async () => {
+        sendPromise = harness.getPressHandler('copilot-live-send-btn').onPress();
+        await flushReact(2);
+      });
+      assert.ok(findNodeByTestId(dom.rootNode, 'persistent-copilot-orb-container'));
+      assert.ok(findNodeByTestId(dom.rootNode, 'copilot-activity-indicator'));
 
-      // Resolve long Markdown response
-      harness.resetScrollCalls();
+      // Resolve response -> displays reply cleanly inside the single live stage
       await React.act(async () => {
         resolveAi(
           '# Plan\n\n- Block 9-11 AM for architecture\n- Review design system\n- Complete deliverables before noon'
         );
-        await chatPromise;
+        await sendPromise;
+        await flushReact(3);
       });
-      raf.flushFrames();
-      assert.strictEqual(harness.getScrollToEndCalls().length, 1);
-
-      // Progressive reveal expansion while near bottom continues following
-      harness.resetScrollCalls();
-      harness.getVerticalScrollProps().onContentSizeChange(360, 900);
-      raf.flushFrames();
-      assert.strictEqual(harness.getScrollToEndCalls().length, 1);
-
-      // Simulate user beginning upward drag even while STILL within 80px near bottom!
-      harness.resetScrollCalls();
-      harness.getVerticalScrollProps().onScroll({
-        nativeEvent: {
-          contentOffset: { y: 300 },
-          layoutMeasurement: { height: 600 },
-          contentSize: { height: 900 },
-        },
-      });
-      harness.getVerticalScrollProps().onScrollBeginDrag();
-      harness.getVerticalScrollProps().onScroll({
-        nativeEvent: {
-          contentOffset: { y: 270 }, // only 30px upward (< 80px threshold!)
-          layoutMeasurement: { height: 600 },
-          contentSize: { height: 900 },
-        },
-      });
-      harness.getVerticalScrollProps().onContentSizeChange(360, 1080);
-      raf.flushFrames();
-      assert.strictEqual(
-        harness.getScrollToEndCalls().length,
-        0,
-        'Upward drag gesture must immediately pause auto-follow without fighting user'
+      assert.ok(findNodeByTestId(dom.rootNode, 'persistent-copilot-orb-container'));
+      assert.strictEqual(findNodeByTestId(dom.rootNode, 'copilot-activity-indicator'), null);
+      assert.ok(
+        collectDomText(findNodeByTestId(dom.rootNode, 'copilot-live-reply-text')).includes(
+          'Block 9-11 AM for architecture'
+        )
       );
-
-      // Release drag and scroll back to bottom -> resumes auto-follow
-      harness.getVerticalScrollProps().onScrollEndDrag();
-      harness.getVerticalScrollProps().onScroll({
-        nativeEvent: {
-          contentOffset: { y: 460 },
-          layoutMeasurement: { height: 600 },
-          contentSize: { height: 1080 },
-        },
-      });
-      harness.getVerticalScrollProps().onContentSizeChange(360, 1140);
-      raf.flushFrames();
-      assert.strictEqual(harness.getScrollToEndCalls().length, 1);
 
       await React.act(async () => {
         root.unmount();
@@ -1252,15 +1233,22 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
         await flushReact(8);
       });
 
-      // Step 1-2: Submit prompt -> animated Thinking... indicator appears
+      // Step 1-2: Submit prompt -> processing indicator and status pill appear
+      await React.act(async () => {
+        harness.getTextInput('copilot-live-text-input').onChangeText('Add a task to finalize roadmap');
+        await flushReact(2);
+      });
       let pendingReq = null;
       await React.act(async () => {
-        pendingReq = latestCtx.sendChatMessage('Add a task to finalize roadmap');
+        pendingReq = harness.getPressHandler('copilot-live-send-btn').onPress();
+        await flushReact(2);
       });
-      const thinkingNode = findNodeByTestId(dom.rootNode, 'copilot-activity-label');
-      assert.strictEqual(collectDomText(thinkingNode), 'Thinking...');
+      assert.ok(findNodeByTestId(dom.rootNode, 'copilot-activity-indicator'));
+      assert.ok(
+        collectDomText(findNodeByTestId(dom.rootNode, 'live-status-pill')).includes('Thinking')
+      );
 
-      // Step 3-6: Proposal arrives -> reveals text -> transitions to Awaiting your approval...
+      // Step 3: Proposal arrives -> renders interactive LiveActionCard
       await React.act(async () => {
         resolveChat(
           makeAiPayload('I prepared "Finalize roadmap" for your today schedule. Please confirm below.', {
@@ -1268,51 +1256,21 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
           })
         );
         await pendingReq;
+        await flushReact(3);
       });
-      assert.strictEqual(
-        collectDomText(findNodeByTestId(dom.rootNode, 'copilot-activity-label')),
-        'Preparing your task...'
-      );
+      assert.ok(findNodeByTestId(dom.rootNode, 'live-action-card-act-ux-1'));
 
-      await React.act(async () => {
-        await intervals.advanceSteps(6);
-      });
-      assert.strictEqual(
-        collectDomText(findNodeByTestId(dom.rootNode, 'copilot-activity-label')),
-        'Awaiting your approval...'
-      );
-
-      // Step 7-11: User confirms -> Creating your task... / Task created + reconciled
-      const confirmBtn = harness.getPressHandler('confirm-pending-task-btn');
+      // Step 4: User confirms -> Task created + reconciled into LifeOSContext
+      const confirmBtn = harness.getPressHandler('live-action-confirm-act-ux-1');
       assert.ok(confirmBtn && confirmBtn.disabled === false);
       await React.act(async () => {
         await confirmBtn.onPress();
-        await flushReact(2);
+        await flushReact(3);
       });
-      assert.strictEqual(
-        findNodeByTestId(dom.rootNode, 'copilot-activity-label'),
-        null
-      );
+      assert.strictEqual(findNodeByTestId(dom.rootNode, 'copilot-activity-indicator'), null);
       assert.ok(latestCtx.tasks.some((t) => t.id === 'task-ux-1'));
 
-      // App backgrounding settles any active stream safely
-      await React.act(async () => {
-        pendingReq = latestCtx.sendChatMessage('Draft weekly focus tips');
-      });
-      await React.act(async () => {
-        resolveChat(makeAiPayload('Here is a long multi-step focus routine for tomorrow morning and afternoon.'));
-        await pendingReq;
-      });
-      await React.act(async () => {
-        harness.emitAppStateChange('background');
-      });
-      assert.strictEqual(
-        findNodeByTestId(dom.rootNode, 'copilot-streaming-badge'),
-        null,
-        'Backgrounding must cleanly settle any active reveal'
-      );
-
-      // Logout clears active stream & chat session cleanly
+      // Logout clears live session cleanly
       await React.act(async () => {
         await latestCtx.logout();
         await flushReact(4);
@@ -1426,50 +1384,50 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
         await flushReact(8);
       });
 
-      // 6a. Interrupt active stream when a new request starts
+      // 6a. Send first prompt and receive reply
+      await React.act(async () => {
+        harness.getTextInput('copilot-live-text-input').onChangeText('First live request');
+        await flushReact(2);
+      });
       let firstReq = null;
       await React.act(async () => {
-        firstReq = latestCtx.sendChatMessage('First long request');
+        firstReq = harness.getPressHandler('copilot-live-send-btn').onPress();
+        await flushReact(2);
       });
       await React.act(async () => {
-        resolveChat(
-          makeAiPayload(
-            'First very long response designed to stay mid-reveal while user sends a second prompt right away without waiting.'
-          )
-        );
+        resolveChat(makeAiPayload('First live reply for User A.'));
         await firstReq;
+        await flushReact(3);
       });
       assert.ok(
-        findNodeByTestId(dom.rootNode, 'copilot-streaming-badge'),
-        'First long message starts progressive reveal'
+        collectDomText(findNodeByTestId(dom.rootNode, 'copilot-live-reply-text')).includes(
+          'First live reply for User A.'
+        )
       );
 
+      // Second prompt replaces the active reply cleanly
+      await React.act(async () => {
+        harness.getTextInput('copilot-live-text-input').onChangeText('Second live prompt');
+        await flushReact(2);
+      });
       let secondReq = null;
       await React.act(async () => {
-        secondReq = latestCtx.sendChatMessage('Second interrupting prompt');
+        secondReq = harness.getPressHandler('copilot-live-send-btn').onPress();
+        await flushReact(2);
       });
-      assert.strictEqual(
-        findNodeByTestId(dom.rootNode, 'copilot-streaming-badge'),
-        null,
-        'Starting a new request must cancel prior active reveal'
-      );
-      assert.strictEqual(
-        collectDomText(findNodeByTestId(dom.rootNode, 'copilot-activity-label')),
-        'Thinking...'
-      );
-
+      assert.ok(findNodeByTestId(dom.rootNode, 'copilot-activity-indicator'));
       await React.act(async () => {
         resolveChat(makeAiPayload('Second reply settled.'));
         await secondReq;
-        await new Promise((r) => setTimeout(r, PROGRESSIVE_REVEAL_INTERVAL_MS * 4));
+        await flushReact(3);
       });
-      assert.strictEqual(
-        findNodeByTestId(dom.rootNode, 'copilot-streaming-badge'),
-        null
+      assert.ok(
+        collectDomText(findNodeByTestId(dom.rootNode, 'copilot-live-reply-text')).includes(
+          'Second reply settled.'
+        )
       );
 
-      // 6b. Remounting CopilotScreen with existing ephemeral messages must NOT re-animate or jump scroll
-      harness.resetScrollCalls();
+      // 6b. Remounting CopilotScreen stays clean without uncaught timers or scroll jumps
       await React.act(async () => {
         showCopilot = false;
         root.render(React.createElement(LifeOSProvider, null, React.createElement(LifecycleHarness)));
@@ -1480,19 +1438,9 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
         root.render(React.createElement(LifeOSProvider, null, React.createElement(LifecycleHarness)));
         await flushReact(4);
       });
-      raf.flushFrames();
-      assert.strictEqual(
-        findNodeByTestId(dom.rootNode, 'copilot-streaming-badge'),
-        null,
-        'Existing ephemeral messages must not re-stream on screen remount'
-      );
-      assert.strictEqual(
-        harness.getScrollToEndCalls().length,
-        0,
-        'Remounting screen with prior messages must not force an unrequested scroll jump'
-      );
+      assert.ok(findNodeByTestId(dom.rootNode, 'persistent-copilot-orb-container'));
 
-      // 6c. Account switch User A (101) -> logout -> User B (202) isolates chat & streams
+      // 6c. Account switch User A (101) -> logout -> User B (202) isolates live state
       await React.act(async () => {
         await latestCtx.logout();
         await flushReact(4);
@@ -1504,9 +1452,9 @@ test('Stage 5.0-M3 Chat Experience & Streaming UX Suite', async (suite) => {
         await latestCtx.login({ email: 'user202@lifeos.dev', password: 'secret' });
         await flushReact(6);
       });
-      assert.strictEqual(latestCtx.chatMessages.length, 0, 'User B starts with isolated empty Copilot chat');
-      assert.strictEqual(findNodeByTestId(dom.rootNode, 'copilot-streaming-badge'), null);
-      assert.strictEqual(findNodeByTestId(dom.rootNode, 'copilot-activity-pill'), null);
+      assert.strictEqual(latestCtx.chatMessages.length, 0, 'User B starts with isolated empty Copilot');
+      assert.strictEqual(findNodeByTestId(dom.rootNode, 'copilot-live-reply-text'), null);
+      assert.ok(findNodeByTestId(dom.rootNode, 'copilot-idle-stage'));
 
       await React.act(async () => {
         root.unmount();

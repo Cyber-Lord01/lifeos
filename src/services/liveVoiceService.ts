@@ -12,8 +12,12 @@ export type LiveVoiceState =
   | 'idle'
   | 'connecting'
   | 'listening'
+  | 'processing'
   | 'thinking'
+  | 'responding'
   | 'speaking'
+  | 'executing'
+  | 'success'
   | 'muted'
   | 'error';
 
@@ -181,20 +185,25 @@ export function splitProgressiveCaption(
   };
 }
 
+const DEFAULT_WHISPER_PROMPT =
+  'LifeOS personal AI assistant. Common terms: task, Python task, reminder, calendar event, meeting, reschedule, tomorrow morning, routine, habit, finance, budget, bill, draft message, team update.';
+
 /**
  * Transcribe a recorded base64 audio clip via the authenticated Groq Whisper backend fallback.
  */
 export async function transcribeVoiceAudio(
   audioBase64: string,
   mimeType = 'audio/webm',
-  language?: string
+  language = 'en',
+  prompt = DEFAULT_WHISPER_PROMPT
 ): Promise<string> {
   const response = await apiClient.post<TranscribeAudioResponse>(
     API_ENDPOINTS.AI_TRANSCRIBE,
     {
       audio_base64: audioBase64,
       mime_type: mimeType,
-      ...(language ? { language } : {}),
+      language: language || 'en',
+      prompt: prompt || DEFAULT_WHISPER_PROMPT,
     },
     { timeoutMs: 30000 }
   );

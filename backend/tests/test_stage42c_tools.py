@@ -145,9 +145,9 @@ class TestStage42CToolRegistryAndSchemas(unittest.TestCase):
     def test_budget_constants_and_approved_tool_set(self):
         self.assertEqual(MAX_TOOL_LIST_LIMIT, 25)
         self.assertEqual(MAX_TOOL_OUTPUT_BYTES, 8192)
-        self.assertEqual(MAX_TOOL_CALLS_PER_REQUEST, 3)
+        self.assertEqual(MAX_TOOL_CALLS_PER_REQUEST, 6)
         self.assertEqual(MAX_TOOL_CALLS_PER_RESPONSE, 1)
-        self.assertEqual(MAX_PROVIDER_ROUND_TRIPS, 4)
+        self.assertEqual(MAX_PROVIDER_ROUND_TRIPS, 7)
         self.assertEqual(MAX_ORCHESTRATION_BUDGET_SECONDS, 28.0)
 
         expected_names = [
@@ -155,12 +155,18 @@ class TestStage42CToolRegistryAndSchemas(unittest.TestCase):
             "get_task",
             "prepare_task_composer",
             "propose_create_task",
+            "propose_update_task",
             "propose_complete_task",
             "list_calendar_events",
             "get_calendar_event",
             "propose_create_calendar_event",
             "propose_update_calendar_event",
             "propose_delete_calendar_event",
+            "propose_draft_message",
+            "get_finance_summary",
+            "propose_create_transaction",
+            "propose_create_bill",
+            "propose_create_subscription",
         ]
         self.assertEqual(DEFAULT_TOOL_REGISTRY.list_names(), expected_names)
         self.assertEqual(list(APPROVED_TOOL_DOMAINS.keys()), expected_names)
@@ -181,7 +187,7 @@ class TestStage42CToolRegistryAndSchemas(unittest.TestCase):
         try:
             defs = DEFAULT_TOOL_REGISTRY.list_definitions()
             serialized = [serialize_tool_definition(d) for d in defs]
-            self.assertEqual(len(serialized), 10)
+            self.assertEqual(len(serialized), 16)
             for item in serialized:
                 self.assertEqual(item["type"], "function")
                 fn = item["function"]
@@ -205,7 +211,7 @@ class TestStage42CToolRegistryAndSchemas(unittest.TestCase):
             self.assertEqual(payload["model"], "openai/gpt-oss-20b")
             self.assertEqual(payload["parallel_tool_calls"], False)
             self.assertEqual(payload["tool_choice"], "auto")
-            self.assertEqual(len(payload["tools"]), 10)
+            self.assertEqual(len(payload["tools"]), 16)
             self.assertEqual(
                 [t["function"]["name"] for t in payload["tools"]],
                 [
@@ -213,12 +219,18 @@ class TestStage42CToolRegistryAndSchemas(unittest.TestCase):
                     "get_task",
                     "prepare_task_composer",
                     "propose_create_task",
+                    "propose_update_task",
                     "propose_complete_task",
                     "list_calendar_events",
                     "get_calendar_event",
                     "propose_create_calendar_event",
                     "propose_update_calendar_event",
                     "propose_delete_calendar_event",
+                    "propose_draft_message",
+                    "get_finance_summary",
+                    "propose_create_transaction",
+                    "propose_create_bill",
+                    "propose_create_subscription",
                 ],
             )
         finally:
@@ -279,12 +291,27 @@ class TestStage42CToolRegistryAndSchemas(unittest.TestCase):
             [],
         )
         self.assertEqual(
-            DEFAULT_TOOL_REGISTRY.list_permitted_definitions(
-                UserPrivacyPermissions(
-                    allow_personal_context=True,
-                    allow_finance_context=True,
-                    allow_private_notes=True,
+            [
+                d.name
+                for d in DEFAULT_TOOL_REGISTRY.list_permitted_definitions(
+                    UserPrivacyPermissions(
+                        allow_personal_context=True,
+                        allow_finance_context=True,
+                        allow_private_notes=True,
+                    )
                 )
+            ],
+            [
+                "propose_draft_message",
+                "get_finance_summary",
+                "propose_create_transaction",
+                "propose_create_bill",
+                "propose_create_subscription",
+            ],
+        )
+        self.assertEqual(
+            DEFAULT_TOOL_REGISTRY.list_permitted_definitions(
+                UserPrivacyPermissions(allow_private_notes=True)
             ),
             [],
         )
@@ -1005,13 +1032,28 @@ class TestStage42CAuthorizationAndProvenance(_Stage42CTestBase):
         )
 
     def test_independent_permissions_and_fail_closed_enforcement(self):
-        # Missing DB permission row fails closed for both listing & executing
+        # Explicitly disabling all permissions fails closed for both listing & executing
+        update_user_ai_permissions(
+            self.db,
+            self.user_a.id,
+            {
+                "allow_personal_context": False,
+                "allow_finance_context": False,
+                "allow_private_notes": False,
+                "allow_tasks_context": False,
+                "allow_tasks_write": False,
+                "allow_calendar_context": False,
+                "allow_calendar_write": False,
+            },
+        )
         self.assertEqual(self.executor.list_available_tools(db=self.db, user_id=self.user_a.id), [])
         for tool_name, args in [
             ("list_tasks", {}),
             ("get_task", {"task_id": self.task_a.id}),
             ("list_calendar_events", {}),
             ("get_calendar_event", {"event_id": self.event_a.id}),
+            ("propose_draft_message", {"recipient": "Team", "body": "Hi"}),
+            ("get_finance_summary", {}),
         ]:
             with self.assertRaises(PrivacyPolicyBlockedError):
                 self.executor.execute(
@@ -1029,10 +1071,16 @@ class TestStage42CAuthorizationAndProvenance(_Stage42CTestBase):
                 "allow_finance_context": True,
                 "allow_private_notes": True,
                 "allow_tasks_context": False,
+                "allow_tasks_write": False,
                 "allow_calendar_context": False,
+                "allow_calendar_write": False,
             },
         )
-        self.assertEqual(self.executor.list_available_tools(db=self.db, user_id=self.user_a.id), [])
+        available_names = {
+            d.name for d in self.executor.list_available_tools(db=self.db, user_id=self.user_a.id)
+        }
+        self.assertNotIn("list_tasks", available_names)
+        self.assertNotIn("list_calendar_events", available_names)
         for tool_name in ("list_tasks", "list_calendar_events"):
             with self.assertRaises(PrivacyPolicyBlockedError):
                 self.executor.execute(
@@ -1054,7 +1102,12 @@ class TestStage42CAuthorizationAndProvenance(_Stage42CTestBase):
         update_user_ai_permissions(
             self.db,
             self.user_a.id,
-            {"allow_tasks_context": True, "allow_calendar_context": False},
+            {
+                "allow_tasks_context": True,
+                "allow_calendar_context": False,
+                "allow_personal_context": False,
+                "allow_finance_context": False,
+            },
         )
         self.assertEqual(
             [d.name for d in self.executor.list_available_tools(db=self.db, user_id=self.user_a.id)],

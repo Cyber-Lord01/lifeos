@@ -276,3 +276,89 @@ def compute_finance_summary(
         active_subscriptions_count=len(active_subs),
         monthly_subscriptions_total=cents_to_float(monthly_subs_total_cents),
     )
+
+
+def get_ai_finance_summary(
+    db,
+    user_id: int,
+    *,
+    include_recent_categories: bool = True,
+    include_bills: bool = True,
+    transaction_limit: int = 100,
+    bill_limit: int = 20,
+    subscription_limit: int = 20,
+) -> dict:
+    """Return a bounded, user-scoped read-only financial summary for AI tool handlers."""
+    txns = (
+        db.query(FinanceTransaction)
+        .filter(FinanceTransaction.user_id == user_id)
+        .order_by(FinanceTransaction.created_at.desc())
+        .limit(transaction_limit)
+        .all()
+    )
+    currency = txns[0].currency if txns else "USD"
+    total_spent_cents = sum(t.amount_cents for t in txns if t.transaction_type == "debit")
+    total_income_cents = sum(t.amount_cents for t in txns if t.transaction_type == "credit")
+
+    category_totals: dict[str, int] = {}
+    if include_recent_categories:
+        for t in txns:
+            if t.transaction_type == "debit":
+                cat = t.category or "General"
+                category_totals[cat] = category_totals.get(cat, 0) + t.amount_cents
+    top_categories = [
+        {"category": k, "amount": cents_to_float(v)}
+        for k, v in sorted(category_totals.items(), key=lambda kv: kv[1], reverse=True)[:5]
+    ]
+
+    upcoming_bills: list[dict] = []
+    if include_bills:
+        bills = (
+            db.query(FinanceBill)
+            .filter(FinanceBill.user_id == user_id)
+            .limit(bill_limit)
+            .all()
+        )
+        for b in bills:
+            if not getattr(b, "is_paid", False):
+                upcoming_bills.append(
+                    {
+                        "merchant": b.merchant,
+                        "amount": cents_to_float(b.amount_cents),
+                        "currency": b.currency,
+                        "due_date": b.due_date,
+                        "is_due_tomorrow": bool(b.is_due_tomorrow),
+                    }
+                )
+
+    subs = (
+        db.query(FinanceSubscription)
+        .filter(
+            FinanceSubscription.user_id == user_id,
+            FinanceSubscription.is_active.is_(True),
+        )
+        .limit(subscription_limit)
+        .all()
+    )
+    active_subscriptions = [
+        {
+            "name": s.name,
+            "monthly_cost": cents_to_float(s.monthly_cost_cents),
+            "currency": s.currency,
+            "cycle_interval": s.cycle_interval,
+        }
+        for s in subs
+    ]
+
+    return {
+        "currency": currency,
+        "transaction_count": len(txns),
+        "total_spent": cents_to_float(total_spent_cents),
+        "total_income": cents_to_float(total_income_cents),
+        "net_flow": cents_to_float(total_income_cents - total_spent_cents),
+        "top_spending_categories": top_categories,
+        "unpaid_bills_count": len(upcoming_bills),
+        "unpaid_bills": upcoming_bills[:8],
+        "active_subscriptions_count": len(active_subscriptions),
+        "active_subscriptions": active_subscriptions[:10],
+    }

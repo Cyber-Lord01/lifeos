@@ -539,10 +539,23 @@ class TestAIFoundation(unittest.TestCase):
 
         token, _ = self._register_and_login("stage1_stub@example.com")
         headers = {"Authorization": f"Bearer {token}"}
+        self.client.put(
+            "/api/v1/ai/permissions",
+            json={
+                "allow_tasks_context": False,
+                "allow_tasks_write": False,
+                "allow_calendar_context": False,
+                "allow_calendar_write": False,
+                "allow_finance_context": False,
+                "allow_private_notes": False,
+                "allow_personal_context": False,
+            },
+            headers=headers,
+        )
 
-        # Assert no HTTP transport calls ever fire for unimplemented Stage 3+ providers
+        # Assert no outbound async HTTP transport calls ever fire for unimplemented Stage 3+ providers
         with patch("httpx.AsyncClient.request", side_effect=AssertionError("Network prohibited")), patch(
-            "httpx.Client.request", side_effect=AssertionError("Network prohibited")
+            "httpx.AsyncClient.post", side_effect=AssertionError("Network prohibited")
         ):
             # Unimplemented secondary/third provider returns 503 provider_not_implemented
             res = self.client.post(
@@ -719,7 +732,18 @@ class TestAIFoundation(unittest.TestCase):
             self.assertEqual(res.status_code, 403, msg=prompt)
             self.assertEqual(res.json()["error_code"], "privacy_policy_blocked")
 
-        # Personal PII & private disclosures without scopes must NOT pass as Level 1
+        # Personal PII & private disclosures without scopes must NOT pass as Level 1 when personal context is disabled
+        self.client.put(
+            "/api/v1/ai/permissions",
+            json={
+                "allow_tasks_context": False,
+                "allow_calendar_context": False,
+                "allow_personal_context": False,
+                "allow_private_notes": False,
+                "allow_finance_context": False,
+            },
+            headers=headers,
+        )
         personal_prompts = [
             "Email alice.smith@company.com or call +1-555-234-5678 about Friday.",
             "I live at 42 Maple Street, Apt 4B and work at Acme Corp.",
@@ -1471,7 +1495,18 @@ class TestAIFoundation(unittest.TestCase):
         )
         self.assertEqual(allowed_api_res.status_code, 200)
 
-        # Requesting a non-general context_scope still fails closed even for capability questions
+        # Requesting a non-general context_scope still fails closed when permissions are disabled
+        self.client.put(
+            "/api/v1/ai/permissions",
+            json={
+                "allow_tasks_context": False,
+                "allow_calendar_context": False,
+                "allow_personal_context": False,
+                "allow_private_notes": False,
+                "allow_finance_context": False,
+            },
+            headers=headers,
+        )
         scoped_api_res = self.client.post(
             "/api/v1/ai/chat",
             json={

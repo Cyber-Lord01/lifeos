@@ -21,17 +21,27 @@ if TYPE_CHECKING:
     from app.models.user import User
 
 ACTION_TYPE_CREATE_TASK: Final[str] = "create_task"
+ACTION_TYPE_UPDATE_TASK: Final[str] = "update_task"
 ACTION_TYPE_COMPLETE_TASK: Final[str] = "complete_task"
 ACTION_TYPE_CREATE_CALENDAR_EVENT: Final[str] = "create_calendar_event"
 ACTION_TYPE_UPDATE_CALENDAR_EVENT: Final[str] = "update_calendar_event"
 ACTION_TYPE_DELETE_CALENDAR_EVENT: Final[str] = "delete_calendar_event"
+ACTION_TYPE_DRAFT_MESSAGE: Final[str] = "draft_message"
+ACTION_TYPE_CREATE_FINANCE_TRANSACTION: Final[str] = "create_finance_transaction"
+ACTION_TYPE_CREATE_FINANCE_BILL: Final[str] = "create_finance_bill"
+ACTION_TYPE_CREATE_FINANCE_SUBSCRIPTION: Final[str] = "create_finance_subscription"
 ALLOWED_ACTION_TYPES: Final[frozenset[str]] = frozenset(
     {
         ACTION_TYPE_CREATE_TASK,
+        ACTION_TYPE_UPDATE_TASK,
         ACTION_TYPE_COMPLETE_TASK,
         ACTION_TYPE_CREATE_CALENDAR_EVENT,
         ACTION_TYPE_UPDATE_CALENDAR_EVENT,
         ACTION_TYPE_DELETE_CALENDAR_EVENT,
+        ACTION_TYPE_DRAFT_MESSAGE,
+        ACTION_TYPE_CREATE_FINANCE_TRANSACTION,
+        ACTION_TYPE_CREATE_FINANCE_BILL,
+        ACTION_TYPE_CREATE_FINANCE_SUBSCRIPTION,
     }
 )
 
@@ -103,7 +113,7 @@ class AIActionConfirmation(Base):
         Index("ix_ai_action_confirmations_user_action", "user_id", "action_id"),
         Index("ix_ai_action_confirmations_user_status", "user_id", "status"),
         CheckConstraint(
-            "action_type IN ('create_task', 'complete_task', 'create_calendar_event', 'update_calendar_event', 'delete_calendar_event')",
+            "action_type IN ('create_task', 'update_task', 'complete_task', 'create_calendar_event', 'update_calendar_event', 'delete_calendar_event', 'draft_message', 'create_finance_transaction', 'create_finance_bill', 'create_finance_subscription')",
             name="ck_ai_action_confirmations_action_type",
         ),
         CheckConstraint(

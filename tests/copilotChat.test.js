@@ -268,8 +268,10 @@ test('Stage 3 Copilot Frontend Integration Suite', async (suite) => {
       false,
       'Legacy Stage 1 thinking indicator text must be replaced with Thinking...'
     );
-    assert.ok(copilotSrc.includes('assistantError'));
-    assert.ok(copilotSrc.includes('clearAssistantError'));
+    assert.ok(copilotSrc.includes('liveError'));
+    assert.ok(copilotSrc.includes('classifyAiChatError'));
+    assert.ok(copilotSrc.includes('LiveVoiceOrb'));
+    assert.ok(copilotSrc.includes('LiveActionCard'));
 
     const dockSrc = fs.readFileSync(
       path.join(__dirname, '..', 'src', 'components', 'copilot', 'CopilotInputDock.tsx'),

@@ -258,10 +258,15 @@ export interface BentoAction {
 
 export type AIActionType =
   | 'create_task'
+  | 'update_task'
   | 'complete_task'
   | 'create_calendar_event'
   | 'update_calendar_event'
-  | 'delete_calendar_event';
+  | 'delete_calendar_event'
+  | 'draft_message'
+  | 'create_finance_transaction'
+  | 'create_finance_bill'
+  | 'create_finance_subscription';
 
 export type AIProposedTaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type AIProposedRitualTime = 'morning' | 'afternoon' | 'evening' | 'anytime';
@@ -289,6 +294,40 @@ export interface AIPendingTaskProposal {
   due_date?: string | null;
   time_slot?: string | null;
   checklist?: AIPendingChecklistItem[];
+}
+
+export interface AIPendingTaskUpdateProposal {
+  task_id: number;
+  client_id: string;
+  title: string;
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  changed_fields: string[];
+}
+
+export interface AIPendingDraftMessageProposal {
+  recipient: string;
+  channel: 'message' | 'email' | 'slack' | 'sms';
+  subject?: string | null;
+  body: string;
+  delivery_note?: string;
+}
+
+export interface ProactiveInsightItem {
+  id: string;
+  kind: 'observation' | 'recommendation' | 'action_suggestion';
+  category: 'tasks' | 'calendar' | 'routines' | 'finance';
+  title: string;
+  summary: string;
+  suggested_prompt: string;
+  evidence_count: number;
+  severity: 'info' | 'attention' | 'urgent';
+}
+
+export interface ProactiveInsightsPayload {
+  generated_at: string;
+  timezone: string;
+  insights: ProactiveInsightItem[];
 }
 
 export interface AIPendingCompleteTaskPreview {
@@ -357,10 +396,15 @@ export interface AIPendingAction {
   status: 'pending';
   expires_at: string;
   proposed_task?: AIPendingTaskProposal;
+  proposed_task_update?: AIPendingTaskUpdateProposal;
   proposed_completion?: AIPendingCompleteTaskPreview;
   proposed_calendar_event?: AIPendingCalendarEventProposal;
   proposed_calendar_event_update?: AIPendingCalendarEventUpdateProposal;
   proposed_calendar_event_delete?: AIPendingCalendarEventDeleteProposal;
+  proposed_draft_message?: AIPendingDraftMessageProposal;
+  proposed_finance_transaction?: Record<string, unknown>;
+  proposed_finance_bill?: Record<string, unknown>;
+  proposed_finance_subscription?: Record<string, unknown>;
 }
 
 export type CopilotPendingActionStatus =
@@ -379,17 +423,24 @@ export interface CopilotPendingActionState {
   status: CopilotPendingActionStatus;
   expiresAt: string;
   proposedTask?: AIPendingTaskProposal;
+  proposedTaskUpdate?: AIPendingTaskUpdateProposal;
   proposedCompletion?: AIPendingCompleteTaskPreview;
   proposedCalendarEvent?: AIPendingCalendarEventProposal;
   proposedCalendarEventUpdate?: AIPendingCalendarEventUpdateProposal;
   proposedCalendarEventDelete?: AIPendingCalendarEventDeleteProposal;
+  proposedDraftMessage?: AIPendingDraftMessageProposal;
+  proposedFinanceTransaction?: Record<string, unknown>;
+  proposedFinanceBill?: Record<string, unknown>;
+  proposedFinanceSubscription?: Record<string, unknown>;
   confirmedAt?: string;
   executedEntityClientId?: string;
   createdTaskTitle?: string;
+  updatedTaskTitle?: string;
   completedTaskTitle?: string;
   createdEventTitle?: string;
   updatedEventTitle?: string;
   deletedEventTitle?: string;
+  approvedDraft?: Record<string, unknown> | null;
   errorMessage?: string;
   errorCode?: string;
   retryable?: boolean;

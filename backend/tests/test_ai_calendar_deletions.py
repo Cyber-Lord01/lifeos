@@ -457,6 +457,11 @@ class TestStage50M7CalendarDeleteEndToEndAndSecurity(_M7TestBase):
         ev = self._create_rich_event(user.id, client_id="cal-perm-1")
 
         # Neither read nor write enabled
+        update_user_ai_permissions(
+            self.db,
+            user.id,
+            {"allow_calendar_context": False, "allow_calendar_write": False},
+        )
         with self.assertRaises(PrivacyPolicyBlockedError):
             handle_propose_delete_calendar_event(
                 self.db, user.id, ProposeDeleteCalendarEventArgs(event_id=ev.id)

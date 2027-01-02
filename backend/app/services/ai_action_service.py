@@ -31,9 +31,14 @@ from app.models.ai_action_confirmation import (
     ACTION_STATUS_PENDING,
     ACTION_TYPE_COMPLETE_TASK,
     ACTION_TYPE_CREATE_CALENDAR_EVENT,
+    ACTION_TYPE_CREATE_FINANCE_BILL,
+    ACTION_TYPE_CREATE_FINANCE_SUBSCRIPTION,
+    ACTION_TYPE_CREATE_FINANCE_TRANSACTION,
     ACTION_TYPE_CREATE_TASK,
     ACTION_TYPE_DELETE_CALENDAR_EVENT,
+    ACTION_TYPE_DRAFT_MESSAGE,
     ACTION_TYPE_UPDATE_CALENDAR_EVENT,
+    ACTION_TYPE_UPDATE_TASK,
     ALLOWED_ACTION_TYPES,
     AIActionConfirmation,
     ensure_utc,
@@ -228,6 +233,69 @@ class PendingCreateTaskInput(BaseModel):
         return normalized
 
 
+class PendingUpdateTaskInput(BaseModel):
+    """Strictly validated canonical payload for pending 'update_task' AI confirmations."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: int = Field(..., ge=1)
+    client_id: str = Field(..., min_length=1, max_length=100)
+    title: str = Field(..., min_length=1, max_length=120)
+    before: Dict[str, Any] = Field(default_factory=dict)
+    after: Dict[str, Any] = Field(default_factory=dict)
+    changed_fields: List[str] = Field(..., min_length=1)
+
+
+class PendingDraftMessageInput(BaseModel):
+    """Strictly validated canonical payload for pending 'draft_message' AI confirmations."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    recipient: str = Field(..., min_length=1, max_length=120)
+    channel: Literal["message", "email", "slack", "sms"] = "message"
+    subject: Optional[str] = Field(default=None, max_length=160)
+    body: str = Field(..., min_length=1, max_length=2000)
+    delivery_note: str = Field(
+        default=(
+            "LifeOS prepares and approves message drafts locally. "
+            "External sending requires a connected messaging integration."
+        ),
+        max_length=300,
+    )
+
+
+class PendingCreateFinanceTransactionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., min_length=1, max_length=160)
+    amount: float = Field(..., gt=0, le=1_000_000_000)
+    transaction_type: Literal["debit", "credit"] = "debit"
+    category: str = Field(default="General", min_length=1, max_length=80)
+    currency: str = Field(default="USD", min_length=3, max_length=10)
+    merchant: Optional[str] = Field(default=None, max_length=160)
+    date: str = Field(default="Today", max_length=60)
+
+
+class PendingCreateFinanceBillInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    merchant: str = Field(..., min_length=1, max_length=160)
+    amount: float = Field(..., gt=0, le=1_000_000_000)
+    currency: str = Field(default="USD", min_length=3, max_length=10)
+    due_date: str = Field(..., min_length=1, max_length=60)
+    category: str = Field(default="utilities", min_length=1, max_length=30)
+    is_auto_pay: bool = False
+
+
+class PendingCreateFinanceSubscriptionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, max_length=160)
+    monthly_cost: float = Field(..., gt=0, le=1_000_000_000)
+    currency: str = Field(default="USD", min_length=3, max_length=10)
+    cycle_interval: Literal["monthly", "yearly"] = "monthly"
+
+
 @dataclass(frozen=True)
 class ConfirmActionResult:
     """Result returned upon atomic confirmation and execution of a pending AI action."""
@@ -236,6 +304,8 @@ class ConfirmActionResult:
     confirmed_at: datetime
     task: Optional[Task] = None
     calendar_event: Optional[CalendarEvent] = None
+    approved_draft: Optional[Dict[str, Any]] = None
+    finance_record: Optional[Dict[str, Any]] = None
 
 
 def normalize_create_task_payload(
@@ -550,10 +620,12 @@ def verify_confirmation_payload_integrity(
     record: AIActionConfirmation,
 ) -> Union[
     PendingCreateTaskInput,
+    PendingUpdateTaskInput,
     PendingCompleteTaskInput,
     PendingCreateCalendarEventInput,
     PendingUpdateCalendarEventInput,
     PendingDeleteCalendarEventInput,
+    PendingDraftMessageInput,
 ]:
     """
     Re-verify stored action type, canonical JSON serialization, SHA-256 digest,
@@ -587,11 +659,15 @@ def verify_confirmation_payload_integrity(
         if record.action_type == ACTION_TYPE_CREATE_TASK:
             validated: Union[
                 PendingCreateTaskInput,
+                PendingUpdateTaskInput,
                 PendingCompleteTaskInput,
                 PendingCreateCalendarEventInput,
                 PendingUpdateCalendarEventInput,
                 PendingDeleteCalendarEventInput,
+                PendingDraftMessageInput,
             ] = PendingCreateTaskInput.model_validate(parsed)
+        elif record.action_type == ACTION_TYPE_UPDATE_TASK:
+            validated = PendingUpdateTaskInput.model_validate(parsed)
         elif record.action_type == ACTION_TYPE_COMPLETE_TASK:
             validated = PendingCompleteTaskInput.model_validate(parsed)
         elif record.action_type == ACTION_TYPE_CREATE_CALENDAR_EVENT:
@@ -600,6 +676,14 @@ def verify_confirmation_payload_integrity(
             validated = PendingUpdateCalendarEventInput.model_validate(parsed)
         elif record.action_type == ACTION_TYPE_DELETE_CALENDAR_EVENT:
             validated = PendingDeleteCalendarEventInput.model_validate(parsed)
+        elif record.action_type == ACTION_TYPE_DRAFT_MESSAGE:
+            validated = PendingDraftMessageInput.model_validate(parsed)
+        elif record.action_type == ACTION_TYPE_CREATE_FINANCE_TRANSACTION:
+            validated = PendingCreateFinanceTransactionInput.model_validate(parsed)
+        elif record.action_type == ACTION_TYPE_CREATE_FINANCE_BILL:
+            validated = PendingCreateFinanceBillInput.model_validate(parsed)
+        elif record.action_type == ACTION_TYPE_CREATE_FINANCE_SUBSCRIPTION:
+            validated = PendingCreateFinanceSubscriptionInput.model_validate(parsed)
         else:
             raise AIActionConflictError("Unsupported or tampered AI action type.")
         canonical = serialize_canonical_payload(validated.model_dump(mode="json"))
@@ -1317,6 +1401,29 @@ def confirm_pending_action(
                     raise PrivacyPolicyBlockedError(
                         "Task creation by AI is disabled in Privacy Settings."
                     )
+            elif record.action_type == ACTION_TYPE_UPDATE_TASK:
+                if not effective_permissions.allow_tasks_context:
+                    raise PrivacyPolicyBlockedError(
+                        "Task update by AI requires Tasks context access in Privacy Settings."
+                    )
+                if not effective_permissions.allow_tasks_write:
+                    raise PrivacyPolicyBlockedError(
+                        "Task update by AI requires AI task write permission in Privacy Settings."
+                    )
+            elif record.action_type == ACTION_TYPE_DRAFT_MESSAGE:
+                if not effective_permissions.allow_personal_context:
+                    raise PrivacyPolicyBlockedError(
+                        "Message drafting by AI requires Personal Context access in Privacy Settings."
+                    )
+            elif record.action_type in (
+                ACTION_TYPE_CREATE_FINANCE_TRANSACTION,
+                ACTION_TYPE_CREATE_FINANCE_BILL,
+                ACTION_TYPE_CREATE_FINANCE_SUBSCRIPTION,
+            ):
+                if not effective_permissions.allow_finance_context:
+                    raise PrivacyPolicyBlockedError(
+                        "Finance operations by AI require Finance-Context Access in Privacy Settings."
+                    )
             else:
                 raise AIActionConflictError("Unsupported or tampered AI action type.")
 
@@ -1349,6 +1456,8 @@ def confirm_pending_action(
             confirmed_at = utc_now()
             db_task: Optional[Task] = None
             db_event: Optional[CalendarEvent] = None
+            approved_draft: Optional[Dict[str, Any]] = None
+            finance_record: Optional[Dict[str, Any]] = None
             executed_client_id: str
             if record.action_type == ACTION_TYPE_CREATE_TASK:
                 assert isinstance(validated_payload, PendingCreateTaskInput)
@@ -1356,6 +1465,136 @@ def confirm_pending_action(
                 task_in = build_task_create_from_pending(validated_payload, client_id=client_id)
                 db_task = task_service.upsert_task(db, user_id, task_in, commit=False)
                 executed_client_id = db_task.client_id
+            elif record.action_type == ACTION_TYPE_UPDATE_TASK:
+                assert isinstance(validated_payload, PendingUpdateTaskInput)
+                target_task = (
+                    db.query(Task)
+                    .filter(
+                        Task.id == validated_payload.task_id,
+                        Task.user_id == user_id,
+                    )
+                    .first()
+                )
+                if target_task is None or target_task.client_id != validated_payload.client_id:
+                    raise AIActionConflictError(
+                        "Task can no longer be updated because it was deleted or modified."
+                    )
+                after = validated_payload.after
+                changed = set(validated_payload.changed_fields)
+                if "title" in changed and after.get("title"):
+                    target_task.title = str(after["title"])
+                if "description" in changed:
+                    target_task.description = after.get("description")
+                if "priority" in changed and after.get("priority"):
+                    target_task.priority = str(after["priority"])
+                if "due_date" in changed:
+                    raw_due = after.get("due_date")
+                    target_task.due_date = (
+                        _parse_snapshot_due_date_for_match(str(raw_due))
+                        if raw_due is not None
+                        else None
+                    )
+                if "time_slot" in changed:
+                    target_task.time_slot = after.get("time_slot")
+                if "schedule_bucket" in changed and after.get("schedule_bucket"):
+                    target_task.schedule_bucket = str(after["schedule_bucket"])
+                target_task.updated_at = datetime.now()
+                db.flush()
+                db_task = target_task
+                executed_client_id = target_task.client_id
+            elif record.action_type == ACTION_TYPE_DRAFT_MESSAGE:
+                assert isinstance(validated_payload, PendingDraftMessageInput)
+                approved_draft = validated_payload.model_dump(mode="json")
+                executed_client_id = f"draft-{record.action_id}"
+            elif record.action_type == ACTION_TYPE_CREATE_FINANCE_TRANSACTION:
+                from app.models.finance import FinanceTransaction
+
+                assert isinstance(validated_payload, PendingCreateFinanceTransactionInput)
+                cid = f"finai-{record.action_id}"
+                amount_cents = int(round(validated_payload.amount * 100))
+                tx = FinanceTransaction(
+                    user_id=user_id,
+                    client_id=cid,
+                    title=validated_payload.title,
+                    merchant=validated_payload.merchant,
+                    amount_cents=amount_cents,
+                    currency=validated_payload.currency,
+                    category=validated_payload.category,
+                    transaction_type=validated_payload.transaction_type,
+                    date=validated_payload.date,
+                    month_key=datetime.now().strftime("%Y-%m"),
+                    is_today=True,
+                )
+                db.add(tx)
+                db.flush()
+                executed_client_id = cid
+                finance_record = {
+                    "kind": "transaction",
+                    "id": tx.id,
+                    "client_id": cid,
+                    "title": tx.title,
+                    "amount": validated_payload.amount,
+                    "currency": tx.currency,
+                    "category": tx.category,
+                    "transaction_type": tx.transaction_type,
+                }
+            elif record.action_type == ACTION_TYPE_CREATE_FINANCE_BILL:
+                from app.models.finance import FinanceBill
+
+                assert isinstance(validated_payload, PendingCreateFinanceBillInput)
+                cid = f"billai-{record.action_id}"
+                amount_cents = int(round(validated_payload.amount * 100))
+                bill = FinanceBill(
+                    user_id=user_id,
+                    client_id=cid,
+                    merchant=validated_payload.merchant,
+                    amount_cents=amount_cents,
+                    currency=validated_payload.currency,
+                    due_date=validated_payload.due_date,
+                    category=validated_payload.category,
+                    is_auto_pay=validated_payload.is_auto_pay,
+                    is_paid=False,
+                )
+                db.add(bill)
+                db.flush()
+                executed_client_id = cid
+                finance_record = {
+                    "kind": "bill",
+                    "id": bill.id,
+                    "client_id": cid,
+                    "merchant": bill.merchant,
+                    "amount": validated_payload.amount,
+                    "currency": bill.currency,
+                    "due_date": bill.due_date,
+                }
+            elif record.action_type == ACTION_TYPE_CREATE_FINANCE_SUBSCRIPTION:
+                from app.models.finance import FinanceSubscription
+
+                assert isinstance(validated_payload, PendingCreateFinanceSubscriptionInput)
+                cid = f"subai-{record.action_id}"
+                cost_cents = int(round(validated_payload.monthly_cost * 100))
+                sub = FinanceSubscription(
+                    user_id=user_id,
+                    client_id=cid,
+                    name=validated_payload.name,
+                    price_label=f"{validated_payload.currency} {validated_payload.monthly_cost:.2f}/mo",
+                    monthly_cost_cents=cost_cents,
+                    currency=validated_payload.currency,
+                    cycle_interval=validated_payload.cycle_interval,
+                    is_active=True,
+                )
+                db.add(sub)
+                db.flush()
+                executed_client_id = cid
+                finance_record = {
+                    "kind": "subscription",
+                    "id": sub.id,
+                    "client_id": cid,
+                    "name": sub.name,
+                    "monthly_cost": validated_payload.monthly_cost,
+                    "currency": sub.currency,
+                    "cycle_interval": sub.cycle_interval,
+                }
             elif record.action_type == ACTION_TYPE_COMPLETE_TASK:
                 assert isinstance(validated_payload, PendingCompleteTaskInput)
                 expected_updated_dt = datetime.fromisoformat(validated_payload.expected_updated_at)
@@ -1719,6 +1958,8 @@ def confirm_pending_action(
                 confirmed_at=confirmed_at,
                 task=db_task,
                 calendar_event=db_event,
+                approved_draft=approved_draft,
+                finance_record=finance_record,
             )
         except OperationalError as exc:
             db.rollback()
@@ -1802,3 +2043,338 @@ def cancel_pending_action(
     raise AIActionConflictError(
         "AI action confirmation could not be cancelled due to concurrent updates."
     )
+
+
+def create_pending_update_task_confirmation(
+    db: Session,
+    user_id: int,
+    payload: PendingUpdateTaskInput,
+    *,
+    expires_in_minutes: int = DEFAULT_ACTION_EXPIRY_MINUTES,
+    check_permission: bool = True,
+    ephemeral_mode: bool = False,
+    commit: bool = True,
+) -> AIActionConfirmation:
+    """Persist a server-owned pending AI action confirmation for 'update_task'."""
+    if check_permission:
+        effective_permissions = ai_permission_service.resolve_effective_privacy_permissions(
+            db,
+            user_id,
+            ephemeral_mode=bool(ephemeral_mode),
+        )
+        if effective_permissions.ephemeral_mode:
+            raise PrivacyPolicyBlockedError("Task updates by AI are blocked in ephemeral mode.")
+        if not effective_permissions.allow_tasks_context or not effective_permissions.allow_tasks_write:
+            raise PrivacyPolicyBlockedError(
+                "Task updates by AI require Tasks context and write permissions in Privacy Settings."
+            )
+
+    validated = PendingUpdateTaskInput.model_validate(payload.model_dump(mode="python"))
+    canonical_json = serialize_canonical_payload(validated.model_dump(mode="json"))
+    payload_hash = compute_payload_hash(canonical_json)
+    created_at = utc_now()
+    expires_at = created_at + timedelta(minutes=expires_in_minutes)
+
+    record = AIActionConfirmation(
+        action_id=generate_server_action_id(),
+        user_id=user_id,
+        action_type=ACTION_TYPE_UPDATE_TASK,
+        status=ACTION_STATUS_PENDING,
+        payload_json=canonical_json,
+        payload_hash=payload_hash,
+        created_at=created_at,
+        expires_at=expires_at,
+        confirmed_at=None,
+        executed_entity_client_id=None,
+    )
+    db.add(record)
+    if commit:
+        db.commit()
+        db.refresh(record)
+    else:
+        db.flush()
+    return record
+
+
+def create_pending_draft_message_confirmation(
+    db: Session,
+    user_id: int,
+    payload: PendingDraftMessageInput,
+    *,
+    expires_in_minutes: int = DEFAULT_ACTION_EXPIRY_MINUTES,
+    runtime_permissions: Optional[Any] = None,
+    runtime_restrictions: Optional[RuntimePrivacyRestrictions] = None,
+    ephemeral_mode: bool = False,
+    commit: bool = True,
+) -> AIActionConfirmation:
+    """Persist a server-owned pending AI action confirmation for 'draft_message'."""
+    effective_permissions = ai_permission_service.resolve_effective_privacy_permissions(
+        db,
+        user_id,
+        runtime_restrictions=runtime_restrictions,
+        ephemeral_mode=bool(ephemeral_mode),
+    )
+    if runtime_permissions is not None:
+        allow_personal = bool(
+            effective_permissions.allow_personal_context
+            and getattr(runtime_permissions, "allow_personal_context", True)
+        )
+        is_ephemeral = bool(
+            effective_permissions.ephemeral_mode
+            or getattr(runtime_permissions, "ephemeral_mode", False)
+        )
+    else:
+        allow_personal = bool(effective_permissions.allow_personal_context)
+        is_ephemeral = bool(effective_permissions.ephemeral_mode)
+    if ephemeral_mode or is_ephemeral:
+        raise PrivacyPolicyBlockedError("Message draft proposals are blocked in ephemeral mode.")
+    if not allow_personal:
+        raise PrivacyPolicyBlockedError(
+            "Message drafting by AI requires Personal Context access in Privacy Settings."
+        )
+
+    validated = PendingDraftMessageInput.model_validate(payload.model_dump(mode="python"))
+    canonical_json = serialize_canonical_payload(validated.model_dump(mode="json"))
+    payload_hash = compute_payload_hash(canonical_json)
+    created_at = utc_now()
+    expires_at = created_at + timedelta(minutes=expires_in_minutes)
+
+    record = AIActionConfirmation(
+        action_id=generate_server_action_id(),
+        user_id=user_id,
+        action_type=ACTION_TYPE_DRAFT_MESSAGE,
+        status=ACTION_STATUS_PENDING,
+        payload_json=canonical_json,
+        payload_hash=payload_hash,
+        created_at=created_at,
+        expires_at=expires_at,
+        confirmed_at=None,
+        executed_entity_client_id=None,
+    )
+    db.add(record)
+    if commit:
+        db.commit()
+        db.refresh(record)
+    else:
+        db.flush()
+    return record
+
+
+def update_pending_action_payload(
+    db: Session,
+    user_id: int,
+    action_id: str,
+    updates: Dict[str, Any],
+) -> Tuple[AIActionConfirmation, Dict[str, Any]]:
+    """
+    Update editable fields of a still-pending AI action in place (PATCH).
+    Enforces ownership, pending+unexpired status, strict schema re-validation,
+    and SHA-256 payload hash recomputation without creating duplicate actions.
+    """
+    if not isinstance(updates, dict) or not updates:
+        raise InvalidAIRequestError("At least one field update is required.")
+
+    record = get_owned_action_confirmation(db, user_id, action_id)
+    now_utc = utc_now()
+    _ensure_pending_and_unexpired(
+        db,
+        record,
+        user_id=user_id,
+        action_id=action_id,
+        now_utc=now_utc,
+        conflict_message="AI action confirmation can no longer be edited.",
+    )
+
+    validated = verify_confirmation_payload_integrity(record)
+    current_dict = validated.model_dump(mode="json")
+
+    if record.action_type == ACTION_TYPE_CREATE_TASK:
+        allowed_fields = {
+            "title",
+            "description",
+            "priority",
+            "due_date",
+            "time_slot",
+            "schedule_bucket",
+            "category",
+            "domain",
+            "ritual_time",
+        }
+        merged = dict(current_dict)
+        for key, val in updates.items():
+            if key in allowed_fields:
+                merged[key] = val
+        effective_tz = get_effective_user_timezone(db, user_id)
+        revalidated = normalize_create_task_payload(merged, effective_timezone=effective_tz)
+    elif record.action_type == ACTION_TYPE_UPDATE_TASK:
+        allowed_fields = {"title", "description", "priority", "due_date", "time_slot", "schedule_bucket"}
+        after_dict = dict(current_dict.get("after") or {})
+        changed = set(current_dict.get("changed_fields") or [])
+        for key, val in updates.items():
+            if key in allowed_fields:
+                after_dict[key] = val
+                changed.add(key)
+        merged = dict(current_dict)
+        merged["after"] = after_dict
+        merged["changed_fields"] = sorted(changed)
+        if "title" in after_dict and after_dict["title"]:
+            merged["title"] = str(after_dict["title"])
+        revalidated = PendingUpdateTaskInput.model_validate(merged)
+    elif record.action_type == ACTION_TYPE_CREATE_CALENDAR_EVENT:
+        allowed_fields = {"title", "date", "start_time", "end_time", "category", "description", "location"}
+        merged = dict(current_dict)
+        for key, val in updates.items():
+            if key in allowed_fields:
+                merged[key] = val
+        if "start_time" in updates or "end_time" in updates:
+            start_m, norm_start = parse_and_normalize_calendar_clock_time(
+                merged["start_time"], field_name="start_time"
+            )
+            end_m, norm_end = parse_and_normalize_calendar_clock_time(
+                merged["end_time"], field_name="end_time"
+            )
+            if end_m <= start_m:
+                raise InvalidAIRequestError("end_time must be after start_time.")
+            merged["start_time"] = norm_start
+            merged["end_time"] = norm_end
+            merged["duration_minutes"] = end_m - start_m
+        revalidated = normalize_create_calendar_event_payload(merged)
+    elif record.action_type == ACTION_TYPE_UPDATE_CALENDAR_EVENT:
+        allowed_fields = {"title", "date", "start_time", "end_time", "category", "description", "location"}
+        after_dict = dict(current_dict.get("after") or {})
+        changed = set(current_dict.get("changed_fields") or [])
+        for key, val in updates.items():
+            if key in allowed_fields:
+                after_dict[key] = val
+                changed.add(key)
+        if "start_time" in updates or "end_time" in updates:
+            start_m, norm_start = parse_and_normalize_calendar_clock_time(
+                after_dict["start_time"], field_name="start_time"
+            )
+            end_m, norm_end = parse_and_normalize_calendar_clock_time(
+                after_dict["end_time"], field_name="end_time"
+            )
+            if end_m <= start_m:
+                raise InvalidAIRequestError("end_time must be after start_time.")
+            after_dict["start_time"] = norm_start
+            after_dict["end_time"] = norm_end
+            after_dict["duration_minutes"] = end_m - start_m
+            changed.update({"start_time", "end_time"})
+        merged = dict(current_dict)
+        merged["after"] = after_dict
+        merged["changed_fields"] = sorted(changed)
+        revalidated = normalize_update_calendar_event_payload(merged)
+    elif record.action_type == ACTION_TYPE_DRAFT_MESSAGE:
+        allowed_fields = {"recipient", "channel", "subject", "body"}
+        merged = dict(current_dict)
+        for key, val in updates.items():
+            if key in allowed_fields:
+                merged[key] = val
+        revalidated = PendingDraftMessageInput.model_validate(merged)
+    elif record.action_type == ACTION_TYPE_CREATE_FINANCE_TRANSACTION:
+        allowed_fields = {"title", "amount", "transaction_type", "category", "currency", "merchant", "date"}
+        merged = dict(current_dict)
+        for key, val in updates.items():
+            if key in allowed_fields:
+                merged[key] = val
+        revalidated = PendingCreateFinanceTransactionInput.model_validate(merged)
+    elif record.action_type == ACTION_TYPE_CREATE_FINANCE_BILL:
+        allowed_fields = {"merchant", "amount", "currency", "due_date", "category", "is_auto_pay"}
+        merged = dict(current_dict)
+        for key, val in updates.items():
+            if key in allowed_fields:
+                merged[key] = val
+        revalidated = PendingCreateFinanceBillInput.model_validate(merged)
+    elif record.action_type == ACTION_TYPE_CREATE_FINANCE_SUBSCRIPTION:
+        allowed_fields = {"name", "monthly_cost", "currency", "cycle_interval"}
+        merged = dict(current_dict)
+        for key, val in updates.items():
+            if key in allowed_fields:
+                merged[key] = val
+        revalidated = PendingCreateFinanceSubscriptionInput.model_validate(merged)
+    else:
+        raise InvalidAIRequestError(f"Pending action type '{record.action_type}' does not support inline editing.")
+
+    new_payload_dict = revalidated.model_dump(mode="json")
+    new_canonical_json = serialize_canonical_payload(new_payload_dict)
+    new_hash = compute_payload_hash(new_canonical_json)
+
+    updated_rows = (
+        db.query(AIActionConfirmation)
+        .filter(
+            AIActionConfirmation.id == record.id,
+            AIActionConfirmation.user_id == user_id,
+            AIActionConfirmation.status == ACTION_STATUS_PENDING,
+            AIActionConfirmation.expires_at > now_utc,
+        )
+        .update(
+            {
+                AIActionConfirmation.payload_json: new_canonical_json,
+                AIActionConfirmation.payload_hash: new_hash,
+            },
+            synchronize_session=False,
+        )
+    )
+    if updated_rows != 1:
+        raise AIActionConflictError("AI action confirmation can no longer be edited.")
+    db.commit()
+    db.expire(record)
+    refreshed = get_owned_action_confirmation(db, user_id, action_id)
+    return refreshed, new_payload_dict
+
+
+def create_pending_finance_confirmation(
+    db: Session,
+    user_id: int,
+    action_type: str,
+    payload: Union[
+        PendingCreateFinanceTransactionInput,
+        PendingCreateFinanceBillInput,
+        PendingCreateFinanceSubscriptionInput,
+    ],
+    *,
+    expires_in_minutes: int = DEFAULT_ACTION_EXPIRY_MINUTES,
+    check_permission: bool = True,
+    ephemeral_mode: bool = False,
+    commit: bool = True,
+) -> AIActionConfirmation:
+    """Persist a pending finance transaction, bill, or subscription proposal strictly gated by allow_finance_context."""
+    if check_permission:
+        effective_permissions = ai_permission_service.resolve_effective_privacy_permissions(
+            db,
+            user_id,
+            ephemeral_mode=bool(ephemeral_mode),
+        )
+        if effective_permissions.ephemeral_mode:
+            raise PrivacyPolicyBlockedError("Finance proposals are blocked in ephemeral mode.")
+        if not effective_permissions.allow_finance_context:
+            raise PrivacyPolicyBlockedError(
+                "Finance proposals by AI require Finance-Context Access in Privacy Settings."
+            )
+
+    canonical_json = serialize_canonical_payload(payload.model_dump(mode="json"))
+    payload_hash = compute_payload_hash(canonical_json)
+    created_at = utc_now()
+    expires_at = created_at + timedelta(minutes=expires_in_minutes)
+
+    record = AIActionConfirmation(
+        action_id=generate_server_action_id(),
+        user_id=user_id,
+        action_type=action_type,
+        status=ACTION_STATUS_PENDING,
+        payload_json=canonical_json,
+        payload_hash=payload_hash,
+        created_at=created_at,
+        expires_at=expires_at,
+        confirmed_at=None,
+        executed_entity_client_id=None,
+    )
+    db.add(record)
+    if commit:
+        db.commit()
+        db.refresh(record)
+    else:
+        db.flush()
+    return record
+
+

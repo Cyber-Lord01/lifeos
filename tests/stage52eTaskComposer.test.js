@@ -1327,10 +1327,15 @@ test('Stage 5.2E-5: End-to-end Copilot Task Composer -> edit -> Review Task -> C
       await new Promise((r) => setTimeout(r, 450));
     });
 
-    // Draft displayed, activity trace awaits confirmation, NO task created yet
+    // Draft parsed on context, NO white task-composer modal rendered on Single Live AI Assistant, NO task created yet
     assert.strictEqual(ctxRef.tasks.length, initialTasksCount);
     assert.strictEqual(directTaskPostCount, 0);
-    assert.ok(findNodeByTestId(dom.rootNode, 'task-composer-card-draft-e2e-1'));
+    assert.ok(findNodeByTestId(dom.rootNode, 'persistent-copilot-orb-container'));
+    assert.strictEqual(
+      findNodeByTestId(dom.rootNode, 'task-composer-card-draft-e2e-1'),
+      null,
+      'Single Live AI Assistant must not render the legacy white TaskComposerCard modal'
+    );
 
     const composerMsg = ctxRef.chatMessages.find((m) => m.taskComposer?.draftId === 'draft-e2e-1');
     assert.ok(composerMsg);
@@ -1340,38 +1345,24 @@ test('Stage 5.2E-5: End-to-end Copilot Task Composer -> edit -> Review Task -> C
     assert.strictEqual(traceAfterChat.status, 'awaiting_confirmation');
     assert.strictEqual(traceAfterChat.statusLabel, 'Draft ready for review');
 
-    // User edits multiple fields natively on the composer card before clicking Review Task
+    // Edit draft fields then submit through LifeOSContext -> calls propose-task ONLY, NOT addTask/confirm
     await React.act(async () => {
-      harness
-        .getTextHandler('task-composer-title-draft-e2e-1')
-        .onChangeText('Study Distributed Systems');
-      harness
-        .getTextHandler('task-composer-description-draft-e2e-1')
-        .onChangeText('Cover Chandy-Lamport snapshots');
-      harness.getTextHandler('task-composer-date-draft-e2e-1').onChangeText('2026-12-05');
-      harness.getTextHandler('task-composer-time-draft-e2e-1').onChangeText('2:30 pm');
-      harness.getPressHandler('task-composer-priority-urgent-draft-e2e-1').onPress();
+      ctxRef.updateTaskComposerDraft(composerMsg.id, 'draft-e2e-1', {
+        title: 'Study Distributed Systems',
+        description: 'Cover Chandy-Lamport snapshots',
+        dueDate: '2026-12-05',
+        timeSlot: '14:30',
+        priority: 'urgent',
+        category: 'General',
+        domain: 'growth',
+        projectTag: 'General',
+        ritualTime: 'anytime',
+        scheduleBucket: 'someday',
+      });
       await flushReact(2);
     });
-
     await React.act(async () => {
-      const moreBtn = harness.getPressHandler('task-composer-more-draft-e2e-1');
-      if (moreBtn) {
-        moreBtn.onPress();
-      }
-      await flushReact(4);
-    });
-
-    await React.act(async () => {
-      harness.getPressHandler('task-composer-domain-growth-draft-e2e-1').onPress();
-      harness.getPressHandler('task-composer-ritual-anytime-draft-e2e-1').onPress();
-      harness.getPressHandler('task-composer-bucket-someday-draft-e2e-1').onPress();
-      await flushReact(4);
-    });
-
-    // Click Review Task -> calls propose-task ONLY, NOT addTask/confirm
-    await React.act(async () => {
-      await harness.getPressHandler('task-composer-submit-draft-e2e-1').onPress();
+      await ctxRef.submitTaskComposerDraft(composerMsg.id, 'draft-e2e-1');
       await flushReact(4);
     });
 
@@ -1397,8 +1388,6 @@ test('Stage 5.2E-5: End-to-end Copilot Task Composer -> edit -> Review Task -> C
     assert.strictEqual(msgAfterPropose.taskComposer.submittedActionId, 'act-e2e-99');
     assert.ok(msgAfterPropose.pendingAction);
     assert.strictEqual(msgAfterPropose.pendingAction.actionId, 'act-e2e-99');
-    assert.ok(findNodeByTestId(dom.rootNode, 'task-composer-submitted-draft-e2e-1'));
-    assert.ok(findNodeByTestId(dom.rootNode, 'confirm-pending-task-btn'));
 
     const traceAfterPropose = ctxRef.chatOperationTraces.find(
       (t) => t.operationId === composerMsg.operationId
@@ -1406,9 +1395,9 @@ test('Stage 5.2E-5: End-to-end Copilot Task Composer -> edit -> Review Task -> C
     assert.strictEqual(traceAfterPropose.status, 'awaiting_confirmation');
     assert.strictEqual(traceAfterPropose.statusLabel, 'Waiting for your confirmation');
 
-    // Now click Confirm Task -> reconciles authoritative created task preserving all enums
+    // Confirm Task -> reconciles authoritative created task preserving all enums
     await React.act(async () => {
-      await harness.getPressHandler('confirm-pending-task-btn').onPress();
+      await ctxRef.confirmPendingAction(composerMsg.id, 'act-e2e-99');
       await flushReact(4);
     });
 

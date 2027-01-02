@@ -517,6 +517,36 @@ class AIPendingCalendarEventDeleteProposal(BaseModel):
     event: CalendarEventSnapshotState
 
 
+class AIPendingTaskUpdateProposal(BaseModel):
+    """Minimized before/after preview for a pending Task update or reschedule confirmation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: int = Field(..., ge=1)
+    client_id: str = Field(..., min_length=1, max_length=100)
+    title: str = Field(..., min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=500)
+    before_due_date: Optional[str] = None
+    after_due_date: Optional[str] = None
+    before_time_slot: Optional[str] = None
+    after_time_slot: Optional[str] = None
+    priority: Literal["low", "medium", "high", "urgent"] = "medium"
+    schedule_bucket: Literal["today", "upcoming", "someday"] = "today"
+    changed_fields: List[str] = Field(default_factory=list)
+
+
+class AIPendingDraftMessageProposal(BaseModel):
+    """Editable message draft preview awaiting user approval (copy/share boundary)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    recipient: str = Field(..., min_length=1, max_length=120)
+    channel: Optional[str] = Field(default="Message", max_length=40)
+    subject: Optional[str] = Field(default=None, max_length=160)
+    body: str = Field(..., min_length=1, max_length=2000)
+    delivery_note: Optional[str] = Field(default=None, max_length=300)
+
+
 class AIPendingAction(BaseModel):
     """Minimized server-authoritative pending confirmation metadata returned to orchestrator/chat."""
 
@@ -525,71 +555,50 @@ class AIPendingAction(BaseModel):
     action_id: str
     action_type: Literal[
         "create_task",
+        "update_task",
         "complete_task",
         "create_calendar_event",
         "update_calendar_event",
         "delete_calendar_event",
+        "draft_message",
+        "create_finance_transaction",
+        "create_finance_bill",
+        "create_finance_subscription",
     ] = "create_task"
     status: Literal["pending"] = "pending"
     expires_at: datetime
     proposed_task: Optional[AIPendingTaskProposal] = None
+    proposed_task_update: Optional[AIPendingTaskUpdateProposal] = None
     proposed_completion: Optional[AIPendingCompleteTaskPreview] = None
     proposed_calendar_event: Optional[AIPendingCalendarEventProposal] = None
     proposed_calendar_event_update: Optional[AIPendingCalendarEventUpdateProposal] = None
     proposed_calendar_event_delete: Optional[AIPendingCalendarEventDeleteProposal] = None
+    proposed_draft_message: Optional[AIPendingDraftMessageProposal] = None
+    proposed_finance_transaction: Optional[Dict[str, Any]] = None
+    proposed_finance_bill: Optional[Dict[str, Any]] = None
+    proposed_finance_subscription: Optional[Dict[str, Any]] = None
 
     @model_validator(mode="after")
     def validate_action_payload_shape(self) -> "AIPendingAction":
-        if self.action_type == "create_task":
-            if (
-                self.proposed_task is None
-                or self.proposed_completion is not None
-                or self.proposed_calendar_event is not None
-                or self.proposed_calendar_event_update is not None
-                or self.proposed_calendar_event_delete is not None
-            ):
-                raise ValueError("create_task pending action requires proposed_task only.")
-        elif self.action_type == "complete_task":
-            if (
-                self.proposed_completion is None
-                or self.proposed_task is not None
-                or self.proposed_calendar_event is not None
-                or self.proposed_calendar_event_update is not None
-                or self.proposed_calendar_event_delete is not None
-            ):
-                raise ValueError("complete_task pending action requires proposed_completion only.")
-        elif self.action_type == "create_calendar_event":
-            if (
-                self.proposed_calendar_event is None
-                or self.proposed_task is not None
-                or self.proposed_completion is not None
-                or self.proposed_calendar_event_update is not None
-                or self.proposed_calendar_event_delete is not None
-            ):
+        expected_field_by_type = {
+            "create_task": "proposed_task",
+            "update_task": "proposed_task_update",
+            "complete_task": "proposed_completion",
+            "create_calendar_event": "proposed_calendar_event",
+            "update_calendar_event": "proposed_calendar_event_update",
+            "delete_calendar_event": "proposed_calendar_event_delete",
+            "draft_message": "proposed_draft_message",
+            "create_finance_transaction": "proposed_finance_transaction",
+            "create_finance_bill": "proposed_finance_bill",
+            "create_finance_subscription": "proposed_finance_subscription",
+        }
+        expected_field = expected_field_by_type[self.action_type]
+        if getattr(self, expected_field) is None:
+            raise ValueError(f"{self.action_type} pending action requires {expected_field}.")
+        for field_name in expected_field_by_type.values():
+            if field_name != expected_field and getattr(self, field_name) is not None:
                 raise ValueError(
-                    "create_calendar_event pending action requires proposed_calendar_event only."
-                )
-        elif self.action_type == "update_calendar_event":
-            if (
-                self.proposed_calendar_event_update is None
-                or self.proposed_task is not None
-                or self.proposed_completion is not None
-                or self.proposed_calendar_event is not None
-                or self.proposed_calendar_event_delete is not None
-            ):
-                raise ValueError(
-                    "update_calendar_event pending action requires proposed_calendar_event_update only."
-                )
-        elif self.action_type == "delete_calendar_event":
-            if (
-                self.proposed_calendar_event_delete is None
-                or self.proposed_task is not None
-                or self.proposed_completion is not None
-                or self.proposed_calendar_event is not None
-                or self.proposed_calendar_event_update is not None
-            ):
-                raise ValueError(
-                    "delete_calendar_event pending action requires proposed_calendar_event_delete only."
+                    f"{self.action_type} pending action requires {expected_field} only."
                 )
         return self
 
@@ -1034,6 +1043,7 @@ class NormalizedAIResponse(BaseModel):
     persisted: bool = False
     is_mock: bool = False
     pending_action: Optional[AIPendingAction] = None
+    pending_actions: List[AIPendingAction] = Field(default_factory=list)
     task_composer: Optional[AITaskComposerDraft] = None
     recommendation: Optional[AIRecommendationResponse] = None
     approval_prompt: Optional[AIApprovalPromptResponse] = None

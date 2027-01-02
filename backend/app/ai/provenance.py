@@ -20,12 +20,18 @@ TRUSTED_DOMAIN_TOOL_SOURCES: Final[Dict[str, ContextSource]] = {
     "get_task": ContextSource.TASKS,
     "prepare_task_composer": ContextSource.TASKS_WRITE,
     "propose_create_task": ContextSource.TASKS_WRITE,
+    "propose_update_task": ContextSource.TASKS_WRITE,
     "propose_complete_task": ContextSource.TASKS_WRITE,
     "list_calendar_events": ContextSource.CALENDAR,
     "get_calendar_event": ContextSource.CALENDAR,
     "propose_create_calendar_event": ContextSource.CALENDAR_WRITE,
     "propose_update_calendar_event": ContextSource.CALENDAR_WRITE,
     "propose_delete_calendar_event": ContextSource.CALENDAR_WRITE,
+    "propose_draft_message": ContextSource.GENERAL,
+    "get_finance_summary": ContextSource.FINANCE_TRANSACTIONS,
+    "propose_create_transaction": ContextSource.FINANCE_TRANSACTIONS,
+    "propose_create_bill": ContextSource.FINANCE_BILLS,
+    "propose_create_subscription": ContextSource.FINANCE_SUBSCRIPTIONS,
 }
 
 # Authoritative mapping for non-mutating UI presentation tools rendered in Copilot.

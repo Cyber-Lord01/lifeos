@@ -517,10 +517,9 @@ class AIOrchestrator:
                 runtime_restrictions=runtime_restrictions,
                 runtime_permissions=effective_permissions,
             )
-            wants_task_composer = any(
-                t.name == "prepare_task_composer" for t in permitted_tools
-            ) and is_explicit_task_composer_request(
-                last_user_text, has_active_draft=has_active_draft
+            wants_task_composer = (
+                has_active_draft
+                and any(t.name == "prepare_task_composer" for t in permitted_tools)
             )
             wants_recommendation = (
                 not effective_permissions.ephemeral_mode
@@ -542,6 +541,7 @@ class AIOrchestrator:
                         "get_task",
                         "list_calendar_events",
                         "get_calendar_event",
+                        "get_finance_summary",
                     }
                 )
                 if wants_task_composer:
@@ -559,7 +559,9 @@ class AIOrchestrator:
                         PRESENT_APPROVAL_PROMPT_TOOL_DEF,
                     ]
                 else:
-                    active_tools = permitted_tools
+                    active_tools = [
+                        t for t in permitted_tools if t.name != "prepare_task_composer"
+                    ]
                 base_tool_choice: Optional[Union[AIToolChoice, Literal["auto", "none", "required"]]] = (
                     "auto" if model_caps.supports_tool_choice else None
                 )
@@ -596,9 +598,12 @@ class AIOrchestrator:
                 in (
                     "prepare_task_composer",
                     "propose_create_task",
+                    "propose_update_task",
                     "propose_create_calendar_event",
                     "propose_update_calendar_event",
                     "propose_delete_calendar_event",
+                    "propose_draft_message",
+                    "get_finance_summary",
                 )
                 for tool in active_tools
             )
@@ -616,24 +621,24 @@ class AIOrchestrator:
         last_privacy_result = privacy_result
         round_trips_used = 0
         final_response: Optional[NormalizedAIResponse] = None
-        pending_action: Optional[AIPendingAction] = None
+        pending_actions: List[AIPendingAction] = []
         task_composer: Optional[AITaskComposerDraft] = None
         recommendation_card: Optional[AIRecommendationResponse] = None
         approval_card: Optional[AIApprovalPromptResponse] = None
-        proposal_succeeded = False
+        _MAX_PROPOSALS_PER_TURN = 3
         composer_succeeded = False
         proposal_rollback_needed = False
         budget_exhausted = False
 
         def _rollback_uncommitted_proposal() -> None:
-            nonlocal pending_action, task_composer, recommendation_card, approval_card, proposal_rollback_needed
+            nonlocal pending_actions, task_composer, recommendation_card, approval_card, proposal_rollback_needed
             if proposal_rollback_needed and db is not None:
                 try:
                     db.rollback()
                 except Exception:
                     pass
                 proposal_rollback_needed = False
-            pending_action = None
+            pending_actions = []
             task_composer = None
             recommendation_card = None
             approval_card = None
@@ -802,10 +807,15 @@ class AIOrchestrator:
                 assert db is not None
                 _write_proposal_tools = (
                     "propose_create_task",
+                    "propose_update_task",
                     "propose_complete_task",
                     "propose_create_calendar_event",
                     "propose_update_calendar_event",
                     "propose_delete_calendar_event",
+                    "propose_draft_message",
+                    "propose_create_transaction",
+                    "propose_create_bill",
+                    "propose_create_subscription",
                 )
                 allow_write_error_provenance = (
                     not effective_permissions.ephemeral_mode
@@ -815,7 +825,7 @@ class AIOrchestrator:
                             and effective_permissions.allow_tasks_write
                         )
                         or (
-                            tc.name == "propose_complete_task"
+                            tc.name in ("propose_complete_task", "propose_update_task")
                             and effective_permissions.allow_tasks_write
                             and effective_permissions.allow_tasks_context
                         )
@@ -829,18 +839,19 @@ class AIOrchestrator:
                             and effective_permissions.allow_calendar_write
                             and effective_permissions.allow_calendar_context
                         )
+                        or tc.name == "propose_draft_message"
                     )
                 )
-                error_provenance_source = (
-                    ContextSource.CALENDAR_WRITE
-                    if tc.name
-                    in (
-                        "propose_create_calendar_event",
-                        "propose_update_calendar_event",
-                        "propose_delete_calendar_event",
-                    )
-                    else ContextSource.TASKS_WRITE
-                )
+                if tc.name in (
+                    "propose_create_calendar_event",
+                    "propose_update_calendar_event",
+                    "propose_delete_calendar_event",
+                ):
+                    error_provenance_source = ContextSource.CALENDAR_WRITE
+                elif tc.name == "propose_draft_message":
+                    error_provenance_source = ContextSource.GENERAL
+                else:
+                    error_provenance_source = ContextSource.TASKS_WRITE
 
                 def _build_backend_error_tool_result(
                     error_content: Dict[str, Any],
@@ -876,36 +887,18 @@ class AIOrchestrator:
                             ),
                         }
                     )
-                elif tc.name in _write_proposal_tools and proposal_succeeded:
+                elif tc.name in _write_proposal_tools and len(pending_actions) >= _MAX_PROPOSALS_PER_TURN:
                     duplicate_proposal_blocked = True
-                    if tc.name in (
-                        "propose_create_calendar_event",
-                        "propose_update_calendar_event",
-                        "propose_delete_calendar_event",
-                    ):
-                        tool_result = _build_backend_error_tool_result(
-                            {
-                                "error": True,
-                                "error_code": "duplicate_calendar_proposal_blocked",
-                                "message": (
-                                    "Only one proposal may be created per chat request. "
-                                    "A pending proposal has already been prepared; respond to the user "
-                                    "describing that single pending proposal instead of calling a proposal tool again."
-                                ),
-                            }
-                        )
-                    else:
-                        tool_result = _build_backend_error_tool_result(
-                            {
-                                "error": True,
-                                "error_code": "duplicate_task_proposal_blocked",
-                                "message": (
-                                    "Only one task proposal may be created per chat request. "
-                                    "A pending task proposal has already been prepared; respond to the user "
-                                    "describing that single pending proposal instead of calling a task proposal tool again."
-                                ),
-                            }
-                        )
+                    tool_result = _build_backend_error_tool_result(
+                        {
+                            "error": True,
+                            "error_code": "max_proposals_per_turn_reached",
+                            "message": (
+                                f"At most {_MAX_PROPOSALS_PER_TURN} pending proposals may be prepared per turn. "
+                                "Respond to the user summarizing the prepared actions so they can approve them."
+                            ),
+                        }
+                    )
                 else:
                     if tc.name in UI_CARD_TOOL_NAMES:
                         tool_result = execute_ui_card_tool(tc, user_id=user_id)
@@ -978,8 +971,7 @@ class AIOrchestrator:
                             http_status=500,
                             retryable=False,
                         )
-                    pending_action = candidate_pending
-                    proposal_succeeded = True
+                    pending_actions.append(candidate_pending)
                     proposal_rollback_needed = True
                 elif tc.name == "present_recommendation" and not tool_result.is_error:
                     candidate_rec = getattr(tool_result, "_recommendation", None)
@@ -1014,7 +1006,7 @@ class AIOrchestrator:
 
             if budget_exhausted:
                 _rollback_uncommitted_proposal()
-            elif domain_loop_enabled and pending_action is not None:
+            elif domain_loop_enabled and pending_actions:
                 if (
                     final_response.tool_calls
                     or final_response.content is None
@@ -1022,7 +1014,7 @@ class AIOrchestrator:
                 ):
                     _rollback_uncommitted_proposal()
                     raise ProviderUnavailableError(
-                        "AI assistant did not produce a valid completion for the task proposal.",
+                        "AI assistant did not produce a valid completion for the proposed action(s).",
                         provider=provider.provider_id,
                         retryable=False,
                     )
@@ -1032,12 +1024,13 @@ class AIOrchestrator:
                 except SQLAlchemyError:
                     _rollback_uncommitted_proposal()
                     raise AIError(
-                        "Task proposal could not be persisted safely.",
+                        "Proposed action(s) could not be persisted safely.",
                         error_code="proposal_persistence_failed",
                         http_status=500,
                         retryable=False,
                     ) from None
-                final_response.pending_action = pending_action
+                final_response.pending_actions = list(pending_actions)
+                final_response.pending_action = pending_actions[0]
             elif domain_loop_enabled and task_composer is not None:
                 if (
                     final_response.tool_calls
@@ -1055,7 +1048,7 @@ class AIOrchestrator:
                 domain_loop_enabled
                 and wants_task_composer
                 and task_composer is None
-                and pending_action is None
+                and not pending_actions
                 and not budget_exhausted
                 and db is not None
                 and not final_response.tool_calls

@@ -241,11 +241,11 @@ class TestStage50M4PermissionsAndRegistration(_M4TestBase):
             ["list_tasks", "get_task"],
         )
 
-        # 3. Write-only (`allow_tasks_context=False`, `allow_tasks_write=True`) -> ONLY prepare_task_composer advertised
+        # 3. Write-only (`allow_tasks_context=False`, `allow_tasks_write=True`) -> ONLY create-task tools (NO propose_complete_task)
         perms_write_only = UserPrivacyPermissions(allow_tasks_context=False, allow_tasks_write=True)
         self.assertEqual(
             [d.name for d in DEFAULT_TOOL_REGISTRY.list_permitted_definitions(perms_write_only)],
-            ["prepare_task_composer"],
+            ["prepare_task_composer", "propose_create_task"],
         )
 
         # Executor and handler must fail closed in write-only mode too
@@ -270,11 +270,18 @@ class TestStage50M4PermissionsAndRegistration(_M4TestBase):
                 ProposeCompleteTaskArgs(task_id=task.id),
             )
 
-        # 4. Both True -> advertised task tools (list_tasks, get_task, prepare_task_composer, propose_complete_task)
+        # 4. Both True -> all tasks read/write tools
         perms_both = UserPrivacyPermissions(allow_tasks_context=True, allow_tasks_write=True)
         self.assertEqual(
             [d.name for d in DEFAULT_TOOL_REGISTRY.list_permitted_definitions(perms_both)],
-            ["list_tasks", "get_task", "prepare_task_composer", "propose_complete_task"],
+            [
+                "list_tasks",
+                "get_task",
+                "prepare_task_composer",
+                "propose_create_task",
+                "propose_update_task",
+                "propose_complete_task",
+            ],
         )
 
         # 5. Ephemeral mode -> empty list and fail-closed handler
@@ -786,12 +793,11 @@ class TestStage50M4ProposalAndExecutionLifecycle(_M4TestBase):
             json={"message": "Complete quarterly report"},
         )
         self.assertEqual(res.status_code, 200, res.text)
-        self.assertEqual(self.db.query(AIActionConfirmation).count(), 1)
+        self.assertEqual(self.db.query(AIActionConfirmation).count(), 2)
         self.assertEqual(res.json()["pending_action"]["action_type"], "complete_task")
+        self.assertEqual(len(res.json().get("pending_actions") or []), 2)
 
         # Verify Level 3 privacy check ran cleanly without false block on due_date inside proposed_completion
-        final_messages = mock_provider.recorded_requests[2].messages
-        self.assertTrue(any(m.role == "tool" and "duplicate_task_proposal_blocked" in m.content for m in final_messages))
         self.assertEqual(res.json()["privacy_level"], int(PrivacyLevel.PERSONAL))
         self.assertEqual(mock_provider.recorded_requests[2].privacy_level, PrivacyLevel.PERSONAL)
 

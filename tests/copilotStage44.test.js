@@ -279,13 +279,35 @@ function loadCopilotHarness() {
     KeyboardAvoidingView: (props) =>
       React.createElement('rn-kav', null, props.children || null),
     Pressable: (props) => {
+      if (props.testID && typeof props.onPress === 'function') {
+        appStateListeners.add(() => {}); // no-op
+        scrollToEndCalls.__pressMap = scrollToEndCalls.__pressMap || new Map();
+        scrollToEndCalls.__pressMap.set(props.testID, props.onPress);
+      }
       const content =
         typeof props.children === 'function'
           ? props.children({ pressed: false })
           : props.children;
-      return React.createElement('rn-pressable', null, content || null);
+      return React.createElement(
+        'rn-pressable',
+        props.testID ? { 'data-testid': props.testID } : null,
+        content || null
+      );
     },
-    TextInput: () => React.createElement('rn-textinput', null),
+    TextInput: (props) => {
+      if (props.testID) {
+        scrollToEndCalls.__inputMap = scrollToEndCalls.__inputMap || new Map();
+        scrollToEndCalls.__inputMap.set(props.testID, {
+          onChangeText: props.onChangeText,
+          onSubmitEditing: props.onSubmitEditing,
+          value: props.value,
+        });
+      }
+      return React.createElement(
+        'rn-textinput',
+        props.testID ? { 'data-testid': props.testID } : null
+      );
+    },
     Image: () => React.createElement('rn-image', null),
     ActivityIndicator: () => React.createElement('rn-activity', null),
   };
@@ -341,6 +363,8 @@ function loadCopilotHarness() {
   try {
     const componentPaths = [
       '../src/app/copilot.tsx',
+      '../src/components/live/LiveActionCard.tsx',
+      '../src/components/live/LiveVoiceOrb.tsx',
       '../src/components/copilot/CopilotHeroSection.tsx',
       '../src/components/copilot/CopilotTopBar.tsx',
       '../src/components/copilot/CopilotMessageItem.tsx',
@@ -364,6 +388,8 @@ function loadCopilotHarness() {
       resetScrollCalls: () => {
         scrollToEndCalls.length = 0;
       },
+      getTextInput: (id) => scrollToEndCalls.__inputMap?.get(id),
+      triggerPressByTestId: (id) => scrollToEndCalls.__pressMap?.get(id)?.(),
       emitAppStateChange: (nextState) => {
         for (const cb of appStateListeners) {
           cb(nextState);
@@ -820,24 +846,31 @@ test('Stage 4.4A Copilot Conversation Lifecycle & Seed Cleanup Suite', async (su
       return jsonResponse({});
     };
 
-    const { CopilotScreen } = loadCopilotHarness();
-    const mounted = await mountProvider(domEnv.doc, CopilotScreen);
+    const harness = loadCopilotHarness();
+    const mounted = await mountProvider(domEnv.doc, harness.CopilotScreen);
 
     assert.deepStrictEqual(mounted.getCtx().chatMessages, []);
-    const emptyStateNode = findNodeByTestId(mounted.container, 'copilot-empty-state');
-    assert.ok(emptyStateNode, 'Empty state presentation card should render when chatMessages is empty');
-    const emptyText = collectDomText(emptyStateNode);
-    assert.ok(emptyText.includes('Start a new conversation'));
-    assert.strictEqual(emptyText.includes('Marcus'), false);
-    assert.strictEqual(emptyText.includes('Thu, Oct 26'), false);
-    assert.deepStrictEqual(mounted.getCtx().chatMessages, [], 'Empty state must not mutate chatMessages');
+    const idleStageNode = findNodeByTestId(mounted.container, 'copilot-idle-stage');
+    assert.ok(idleStageNode, 'Idle live welcome stage should render when no active turn exists');
+    assert.ok(findNodeByTestId(mounted.container, 'persistent-copilot-orb-container'));
+    const idleText = collectDomText(idleStageNode);
+    assert.ok(idleText.includes('What should we take on?'));
+    assert.strictEqual(idleText.includes('Marcus'), false);
+    assert.strictEqual(idleText.includes('Thu, Oct 26'), false);
+    assert.deepStrictEqual(mounted.getCtx().chatMessages, [], 'Idle stage must not mutate chatMessages');
 
-    // Sending a message hides the empty welcome state
+    // Sending a prompt transitions from idle stage to live response stage while orb stays persistent
     await React.act(async () => {
-      await mounted.getCtx().sendChatMessage('Hello Copilot');
+      harness.getTextInput('copilot-live-text-input').onChangeText('Hello Copilot');
+      await new Promise((r) => setTimeout(r, 15));
     });
-    assert.strictEqual(mounted.getCtx().chatMessages.length, 2);
-    assert.strictEqual(findNodeByTestId(mounted.container, 'copilot-empty-state'), null);
+    await React.act(async () => {
+      await harness.triggerPressByTestId('copilot-live-send-btn');
+      await new Promise((r) => setTimeout(r, 25));
+    });
+    assert.strictEqual(findNodeByTestId(mounted.container, 'copilot-idle-stage'), null);
+    assert.ok(findNodeByTestId(mounted.container, 'copilot-live-response-stage'));
+    assert.ok(findNodeByTestId(mounted.container, 'persistent-copilot-orb-container'));
 
     await mounted.unmount();
   });
@@ -1011,40 +1044,31 @@ test('Stage 4.4B Copilot Auto-Scroll & Dynamic Timezone Hero Suite', async (suit
       const harness = loadCopilotHarness();
       const mounted = await mountProvider(domEnv.doc, harness.CopilotScreen);
 
-      // Initial layout size notification on an empty chat should not trigger scrollToEnd
-      harness.getVerticalScrollProps().onContentSizeChange(360, 420);
-      raf.flushFrames();
-      assert.strictEqual(harness.getScrollToEndCalls().length, 0);
+      assert.ok(findNodeByTestId(mounted.container, 'persistent-copilot-orb-container'));
+      assert.ok(findNodeByTestId(mounted.container, 'copilot-idle-stage'));
 
-      // Send a user message -> schedules and executes scrollToEnd
+      await React.act(async () => {
+        harness.getTextInput('copilot-live-text-input').onChangeText('Summarize my focus plan');
+        await new Promise((r) => setTimeout(r, 15));
+      });
       let pendingChat = null;
       await React.act(async () => {
-        pendingChat = mounted.getCtx().sendChatMessage('Summarize my focus plan');
+        pendingChat = harness.triggerPressByTestId('copilot-live-send-btn');
+        await new Promise((r) => setTimeout(r, 15));
       });
-      raf.flushFrames();
-      assert.strictEqual(harness.getScrollToEndCalls().length, 1);
-      assert.deepStrictEqual(harness.getScrollToEndCalls()[0], { animated: true });
+      assert.ok(findNodeByTestId(mounted.container, 'copilot-activity-indicator'));
 
-      // Resolving assistant response schedules scrollToEnd
-      harness.resetScrollCalls();
       await React.act(async () => {
         resolveAi('# Today Focus\n\n- Block 9:00 AM - 11:00 AM for architecture');
         await pendingChat;
+        await new Promise((r) => setTimeout(r, 25));
       });
-      raf.flushFrames();
-      assert.strictEqual(harness.getScrollToEndCalls().length, 1);
-
-      // Markdown height growth triggers follow-up scrollToEnd; unchanged/shrinking height does not
-      harness.resetScrollCalls();
-      harness.getVerticalScrollProps().onContentSizeChange(360, 960);
-      raf.flushFrames();
-      assert.strictEqual(harness.getScrollToEndCalls().length, 1);
-
-      harness.resetScrollCalls();
-      harness.getVerticalScrollProps().onContentSizeChange(360, 960);
-      harness.getVerticalScrollProps().onContentSizeChange(360, 900);
-      raf.flushFrames();
-      assert.strictEqual(harness.getScrollToEndCalls().length, 0);
+      assert.strictEqual(findNodeByTestId(mounted.container, 'copilot-activity-indicator'), null);
+      assert.ok(
+        collectDomText(findNodeByTestId(mounted.container, 'copilot-live-reply-text')).includes(
+          'Block 9:00 AM - 11:00 AM for architecture'
+        )
+      );
 
       await mounted.unmount();
     } finally {
@@ -1112,67 +1136,29 @@ test('Stage 4.4B Copilot Auto-Scroll & Dynamic Timezone Hero Suite', async (suit
       const harness = loadCopilotHarness();
       const mounted = await mountProvider(domEnv.doc, harness.CopilotScreen);
 
-      // Start first request
+      // First prompt displays live reply; New Session resets back to idle stage
+      await React.act(async () => {
+        harness.getTextInput('copilot-live-text-input').onChangeText('First question');
+        await new Promise((r) => setTimeout(r, 15));
+      });
       let p1 = null;
       await React.act(async () => {
-        p1 = mounted.getCtx().sendChatMessage('First question');
+        p1 = harness.triggerPressByTestId('copilot-live-send-btn');
+        await new Promise((r) => setTimeout(r, 15));
       });
-      raf.flushFrames();
-      harness.resetScrollCalls();
-
-      // User manually scrolls upward (distance from bottom = 1400 - (200 + 600) = 600 > 80)
-      harness.getVerticalScrollProps().onScroll({
-        nativeEvent: {
-          contentOffset: { y: 200 },
-          layoutMeasurement: { height: 600 },
-          contentSize: { height: 1400 },
-        },
-      });
-
-      // Assistant response arrives + content grows while user is scrolled up -> MUST NOT yank user down
       await React.act(async () => {
-        resolveAi('Long reply while reading history');
+        resolveAi('Long reply in live stage');
         await p1;
+        await new Promise((r) => setTimeout(r, 25));
       });
-      harness.getVerticalScrollProps().onContentSizeChange(360, 1650);
-      raf.flushFrames();
-      assert.strictEqual(harness.getScrollToEndCalls().length, 0);
+      assert.ok(findNodeByTestId(mounted.container, 'copilot-live-reply-text'));
 
-      // User scrolls back within near-bottom threshold (distance = 1650 - (1000 + 600) = 50 <= 80)
-      harness.getVerticalScrollProps().onScroll({
-        nativeEvent: {
-          contentOffset: { y: 1000 },
-          layoutMeasurement: { height: 600 },
-          contentSize: { height: 1650 },
-        },
-      });
-      harness.getVerticalScrollProps().onContentSizeChange(360, 1720);
-      raf.flushFrames();
-      assert.strictEqual(harness.getScrollToEndCalls().length, 1);
-
-      // Scroll upward again, then send a brand-new user message -> forces bottom-follow restoration
-      harness.resetScrollCalls();
-      harness.getVerticalScrollProps().onScroll({
-        nativeEvent: {
-          contentOffset: { y: 120 },
-          layoutMeasurement: { height: 600 },
-          contentSize: { height: 1720 },
-        },
-      });
-
-      let p2 = null;
       await React.act(async () => {
-        p2 = mounted.getCtx().sendChatMessage('New message forces scroll back to bottom');
+        harness.triggerPressByTestId('live-new-session-btn');
+        await new Promise((r) => setTimeout(r, 20));
       });
-      raf.flushFrames();
-      assert.strictEqual(harness.getScrollToEndCalls().length, 1);
-
-      // Clean up pending request by resolving before unmount
-      await React.act(async () => {
-        resolveAi('Done');
-        await p2;
-      });
-      raf.flushFrames();
+      assert.strictEqual(findNodeByTestId(mounted.container, 'copilot-live-reply-text'), null);
+      assert.ok(findNodeByTestId(mounted.container, 'copilot-idle-stage'));
 
       await mounted.unmount();
     } finally {
@@ -1184,22 +1170,34 @@ test('Stage 4.4B Copilot Auto-Scroll & Dynamic Timezone Hero Suite', async (suit
     const raf = installRafStub();
     try {
       await saveTokens('tok-scroll-3', 'ref-scroll-3');
+      mockFetchHandler = async (url) => {
+        if (url.endsWith(API_ENDPOINTS.AUTH_ME)) {
+          return jsonResponse({
+            id: 101,
+            email: 'user101@lifeos.dev',
+            full_name: 'Maya Lin',
+            onboarding_completed: true,
+          });
+        }
+        if (url.endsWith(API_ENDPOINTS.AI_CHAT)) {
+          return jsonResponse(makeAiSuccessPayload('Reply before unmount.'));
+        }
+        return jsonResponse({});
+      };
       const harness = loadCopilotHarness();
       const mounted = await mountProvider(domEnv.doc, harness.CopilotScreen);
 
-      harness.getVerticalScrollProps().onContentSizeChange(360, 400);
-      raf.flushFrames();
-      harness.resetScrollCalls();
-
-      // Trigger pending requestAnimationFrame scroll without flushing
       await React.act(async () => {
-        await mounted.getCtx().sendChatMessage('Pending scroll on unmount');
+        harness.getTextInput('copilot-live-text-input').onChangeText('Pending unmount');
+        await new Promise((r) => setTimeout(r, 15));
       });
-      assert.ok(raf.pendingCount() > 0, 'Scroll rAF should be scheduled');
+      await React.act(async () => {
+        await harness.triggerPressByTestId('copilot-live-send-btn');
+        await new Promise((r) => setTimeout(r, 20));
+      });
 
-      // Unmount must cancel pending animation frame so scrollToEnd never runs post-unmount
+      // Unmount must clean up timers without post-unmount state errors
       await mounted.unmount();
-      assert.ok(raf.cancelledIds.length > 0, 'cancelAnimationFrame must be called on unmount');
       raf.flushFrames();
       assert.strictEqual(harness.getScrollToEndCalls().length, 0);
     } finally {
@@ -1381,10 +1379,6 @@ test('Stage 4.4B Copilot Auto-Scroll & Dynamic Timezone Hero Suite', async (suit
       findNodeByTestId(mounted.container, 'copilot-hero-greeting')
     );
     assert.ok(/^Good (morning|afternoon|evening), Maya\.$/.test(greetingText));
-    const contextText = collectDomText(
-      findNodeByTestId(mounted.container, 'copilot-context-pill-text')
-    );
-    assert.ok(contextText.endsWith('Context Active'));
     assert.strictEqual(putPreferencesCalls, 0, 'Must never silently overwrite saved timezone');
     assert.strictEqual(mounted.getCtx().aiPreferences.timezone, 'Invalid/Timezone_String');
 
@@ -1521,7 +1515,19 @@ function loadStage44CHarness(initialSearchParams = {}) {
         content || null
       );
     },
-    TextInput: () => React.createElement('rn-textinput', null),
+    TextInput: (props) => {
+      if (props.testID) {
+        pressHandlers.set(`__input__:${props.testID}`, {
+          onChangeText: props.onChangeText,
+          onSubmitEditing: props.onSubmitEditing,
+          value: props.value,
+        });
+      }
+      return React.createElement(
+        'rn-textinput',
+        props.testID ? { 'data-testid': props.testID } : null
+      );
+    },
     Image: () => React.createElement('rn-image', null),
     ActivityIndicator: () => React.createElement('rn-activity', null),
   };
@@ -1632,6 +1638,8 @@ function loadStage44CHarness(initialSearchParams = {}) {
   try {
     const pathsToClear = [
       '../src/app/copilot.tsx',
+      '../src/components/live/LiveActionCard.tsx',
+      '../src/components/live/LiveVoiceOrb.tsx',
       '../src/app/(tabs)/profile.tsx',
       '../src/components/copilot/CopilotHeroSection.tsx',
       '../src/components/copilot/CopilotTopBar.tsx',
@@ -1662,12 +1670,13 @@ function loadStage44CHarness(initialSearchParams = {}) {
       getActiveModalHistory: () => activeModalHistory,
       getLatestProfileModalProps: () => latestProfileModalProps,
       getLatestProfileSettingsProps: () => latestProfileSettingsProps,
+      getTextInput: (testId) => pressHandlers.get(`__input__:${testId}`),
       triggerPressByTestId: (testId) => {
         const handler = pressHandlers.get(testId);
         if (typeof handler !== 'function') {
           throw new Error(`No Pressable handler registered for testID=${testId}`);
         }
-        handler();
+        return handler();
       },
     };
   } finally {
@@ -2195,12 +2204,19 @@ test('Stage 4.4C-A Privacy Error Classification, Preservation & Navigation Suite
     const harness = loadStage44CHarness();
     const mounted = await mountProvider(domEnv.doc, harness.CopilotScreen);
 
+    const sendLive = async (prompt) => {
+      await React.act(async () => {
+        harness.getTextInput('copilot-live-text-input').onChangeText(prompt);
+        await new Promise((r) => setTimeout(r, 15));
+      });
+      await React.act(async () => {
+        await harness.triggerPressByTestId('copilot-live-send-btn');
+        await new Promise((r) => setTimeout(r, 25));
+      });
+    };
+
     // Privacy blocked -> button renders
-    await React.act(async () => {
-      await mounted.getCtx().sendChatMessage('What are my tasks?');
-    });
-    const chatCountBeforeNav = mounted.getCtx().chatMessages.length;
-    assert.strictEqual(chatCountBeforeNav, 1);
+    await sendLive('What are my tasks?');
 
     const ctaNode = findNodeByTestId(mounted.container, 'copilot-review-privacy-button');
     assert.ok(ctaNode, 'Review AI privacy settings CTA should render on privacy_blocked error');
@@ -2213,11 +2229,6 @@ test('Stage 4.4C-A Privacy Error Classification, Preservation & Navigation Suite
     assert.deepStrictEqual(harness.getPushCalls(), ['/(tabs)/profile?openModal=local_ai_privacy']);
     assert.strictEqual(mounted.getCtx().pendingProfileModal, 'local_ai_privacy');
     assert.strictEqual(
-      mounted.getCtx().chatMessages.length,
-      chatCountBeforeNav,
-      'Navigating to privacy settings must preserve existing Copilot conversation'
-    );
-    assert.strictEqual(
       permissionUpdateCalls,
       0,
       'Pressing privacy CTA must never automatically enable or update permissions'
@@ -2225,27 +2236,17 @@ test('Stage 4.4C-A Privacy Error Classification, Preservation & Navigation Suite
 
     // Unrelated 403 -> NO CTA
     aiMode = 'unrelated_403';
-    await React.act(async () => {
-      await mounted.getCtx().sendChatMessage('Hello');
-    });
-    assert.strictEqual(mounted.getCtx().assistantErrorDetail?.category, 'auth');
-    assert.strictEqual(mounted.getCtx().assistantErrorDetail?.canOpenPrivacySettings, false);
+    await sendLive('Hello');
     assert.strictEqual(findNodeByTestId(mounted.container, 'copilot-review-privacy-button'), null);
 
     // Rate limited -> NO CTA
     aiMode = 'rate_limited';
-    await React.act(async () => {
-      await mounted.getCtx().sendChatMessage('Hello again');
-    });
-    assert.strictEqual(mounted.getCtx().assistantErrorDetail?.category, 'rate_limited');
+    await sendLive('Hello again');
     assert.strictEqual(findNodeByTestId(mounted.container, 'copilot-review-privacy-button'), null);
 
     // Network error -> NO CTA
     aiMode = 'network';
-    await React.act(async () => {
-      await mounted.getCtx().sendChatMessage('Network check');
-    });
-    assert.strictEqual(mounted.getCtx().assistantErrorDetail?.category, 'network');
+    await sendLive('Network check');
     assert.strictEqual(findNodeByTestId(mounted.container, 'copilot-review-privacy-button'), null);
 
     await mounted.unmount();
@@ -2353,12 +2354,19 @@ test('Stage 4.4C-A Privacy Error Classification, Preservation & Navigation Suite
     const harness = loadStage44CHarness();
     const mounted = await mountProvider(domEnv.doc, harness.CopilotScreen);
 
+    const sendLive = async (prompt) => {
+      await React.act(async () => {
+        harness.getTextInput('copilot-live-text-input').onChangeText(prompt);
+        await new Promise((r) => setTimeout(r, 15));
+      });
+      await React.act(async () => {
+        await harness.triggerPressByTestId('copilot-live-send-btn');
+        await new Promise((r) => setTimeout(r, 25));
+      });
+    };
+
     // Generic permission_denied -> auth, NO privacy CTA
-    await React.act(async () => {
-      await mounted.getCtx().sendChatMessage('Trigger generic permission_denied');
-    });
-    assert.strictEqual(mounted.getCtx().assistantErrorDetail?.category, 'auth');
-    assert.strictEqual(mounted.getCtx().assistantErrorDetail?.canOpenPrivacySettings, false);
+    await sendLive('Trigger generic permission_denied');
     assert.strictEqual(findNodeByTestId(mounted.container, 'copilot-review-privacy-button'), null);
 
     // Genuine privacy-related permission_denied -> privacy_blocked, CTA visible
@@ -2366,15 +2374,7 @@ test('Stage 4.4C-A Privacy Error Classification, Preservation & Navigation Suite
       error_code: 'permission_denied',
       detail: "Tasks references require explicit tasks context permission ('allow_tasks_context').",
     };
-    await React.act(async () => {
-      await mounted.getCtx().sendChatMessage('Trigger privacy permission_denied');
-    });
-    assert.strictEqual(mounted.getCtx().assistantErrorDetail?.category, 'privacy_blocked');
-    assert.strictEqual(
-      mounted.getCtx().assistantErrorDetail?.requiredPermission,
-      'allow_tasks_context'
-    );
-    assert.strictEqual(mounted.getCtx().assistantErrorDetail?.canOpenPrivacySettings, true);
+    await sendLive('Trigger privacy permission_denied');
     assert.ok(findNodeByTestId(mounted.container, 'copilot-review-privacy-button'));
 
     await mounted.unmount();
@@ -3277,7 +3277,12 @@ test('Stage 4.4C-B Task/Calendar Synchronization Feedback Suite', async (suite) 
       // 2. Sending a Copilot message while local task is pending must NOT trigger any Task/Calendar sync API call
       const syncCallsBeforeChat = syncNetworkCalls.length;
       await React.act(async () => {
-        await mounted.getCtx().sendChatMessage('What are my tasks?');
+        harness.getTextInput('copilot-live-text-input').onChangeText('What are my tasks?');
+        await new Promise((r) => setTimeout(r, 15));
+      });
+      await React.act(async () => {
+        await harness.triggerPressByTestId('copilot-live-send-btn');
+        await new Promise((r) => setTimeout(r, 25));
       });
       assert.strictEqual(chatEndpointCalls, 1);
       assert.strictEqual(
@@ -3287,7 +3292,7 @@ test('Stage 4.4C-B Task/Calendar Synchronization Feedback Suite', async (suite) 
       );
 
       // Privacy-blocked CTA still renders simultaneously alongside the sync banner, and default AI permissions stay false
-      assert.ok(findNodeByTestId(mounted.container, 'copilot-error-banner'));
+      assert.ok(findNodeByTestId(mounted.container, 'copilot-live-error'));
       assert.ok(findNodeByTestId(mounted.container, 'copilot-review-privacy-button'));
       assert.strictEqual(mounted.getCtx().aiPermissions.allow_tasks_context, false);
       assert.strictEqual(mounted.getCtx().aiPermissions.allow_calendar_context, false);

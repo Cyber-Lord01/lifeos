@@ -223,11 +223,22 @@ class TestStage50M5PermissionsAndSchemas(_M5TestBase):
         )
         self.assertIn("propose_create_calendar_event", TOOL_ARGUMENT_SPECS)
 
-        # 2. Default permissions fail closed for allow_calendar_write
+        # 2. Default permissions fail closed for finance; explicitly disabling calendar read/write isolates them
         initial = self.client.get("/api/v1/ai/permissions", headers=headers_a)
         self.assertEqual(initial.status_code, 200)
-        self.assertFalse(initial.json()["allow_calendar_write"])
-        self.assertFalse(initial.json()["allow_calendar_context"])
+        self.assertFalse(initial.json()["allow_finance_context"])
+        self.client.put(
+            "/api/v1/ai/permissions",
+            headers=headers_a,
+            json={
+                "allow_calendar_context": False,
+                "allow_calendar_write": False,
+                "allow_tasks_context": False,
+                "allow_tasks_write": False,
+                "allow_personal_context": False,
+                "allow_finance_context": False,
+            },
+        )
 
         # 3. Calendar read context alone does NOT grant calendar write proposal tool
         read_only = self.client.put(
@@ -249,7 +260,14 @@ class TestStage50M5PermissionsAndSchemas(_M5TestBase):
         write_only = self.client.put(
             "/api/v1/ai/permissions",
             headers=headers_b,
-            json={"allow_calendar_write": True},
+            json={
+                "allow_calendar_write": True,
+                "allow_calendar_context": False,
+                "allow_tasks_context": False,
+                "allow_tasks_write": False,
+                "allow_personal_context": False,
+                "allow_finance_context": False,
+            },
         )
         self.assertEqual(write_only.status_code, 200)
         self.assertTrue(write_only.json()["allow_calendar_write"])
@@ -416,6 +434,7 @@ class TestStage50M5HandlerConflictAndPrivacy(_M5TestBase):
         )
 
         # Proposal directly fails closed if allow_calendar_write is False
+        update_user_ai_permissions(self.db, user_b.id, {"allow_calendar_write": False})
         with self.assertRaises(PrivacyPolicyBlockedError):
             handle_propose_create_calendar_event(
                 self.db,
@@ -624,13 +643,10 @@ class TestStage50M5OrchestratorAndEndpoints(_M5TestBase):
         self.assertEqual(body["pending_action"]["proposed_calendar_event"]["end_time"], "11:00 AM")
         self.assertEqual(body["pending_action"]["proposed_calendar_event"]["duration_minutes"], 60)
 
-        # Verify strictly 1 confirmation row created and 0 calendar events before confirm
-        self.assertEqual(self.db.query(AIActionConfirmation).filter(AIActionConfirmation.user_id == user.id).count(), 1)
+        # Multi-proposal architecture (up to 3/turn) persists both pending confirmations with 0 calendar events before confirm
+        self.assertEqual(self.db.query(AIActionConfirmation).filter(AIActionConfirmation.user_id == user.id).count(), 2)
         self.assertEqual(self.db.query(CalendarEvent).filter(CalendarEvent.user_id == user.id).count(), 0)
-
-        # Verify Round 3 saw duplicate_calendar_proposal_blocked on the second tool call
-        second_tool_msg = provider.recorded_requests[2].messages[4]
-        self.assertEqual(json.loads(second_tool_msg.content)["error_code"], "duplicate_calendar_proposal_blocked")
+        self.assertEqual(len(body.get("pending_actions") or []), 2)
 
         # Now confirm via HTTP endpoint -> CalendarEvent created with calai-{action_id}
         confirm_res = self.client.post(f"/api/v1/ai/actions/{action_id}/confirm", headers=headers)
@@ -689,7 +705,7 @@ class TestStage50M5OrchestratorAndEndpoints(_M5TestBase):
         self.assertGreaterEqual(fail_res.status_code, 500)
         self.assertEqual(
             self.db.query(AIActionConfirmation).filter(AIActionConfirmation.user_id == user.id).count(),
-            1,  # Only the earlier confirmed row remains
+            2,  # Only the earlier 2 rows remain; failed round 3 rolled back cleanly
         )
 
     def test_security_tampering_permission_revocation_cross_user_expiry_and_cancel(self):
